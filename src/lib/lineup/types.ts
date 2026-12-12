@@ -75,6 +75,14 @@ export interface ExcludedEntry { id: string; name: string; reason: string; held:
 /** What one document states about a model's availability and type. */
 export interface Confirmation { lifecycle: Lifecycle; modelClass: ModelClass }
 export type ConfirmationResult = Confirmation | { error: string };
+/**
+ * A model filed outside the current-lineup section. `lifecycle` and
+ * `modelClass` carry what the lineup document states about it there, read
+ * from the same reviewed structured slots as for a lineup entry (a badge, a
+ * row annotation, the heading of a group such as previous or shut-down
+ * models). Leave them out when nothing is stated.
+ */
+export interface AlsoListed { id: string; url: string; lifecycle?: Lifecycle; modelClass?: ModelClass }
 export interface DiscoveryResult {
   models: DiscoveredModel[];
   watch: WatchEntry[];
@@ -86,7 +94,7 @@ export interface DiscoveryResult {
    * delisted, so it stays while its own page still confirms it. `url` is in
    * the same form as `DiscoveredModel.url`.
    */
-  alsoListed?: { id: string; url: string }[];
+  alsoListed?: AlsoListed[];
 }
 
 // ---- Per-field enrichment ---------------------------------------------------

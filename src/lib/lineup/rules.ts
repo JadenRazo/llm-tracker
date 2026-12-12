@@ -79,20 +79,26 @@ export function lifecycleWord(model: Pick<DiscoveredModel, "id" | "name">): stri
 export function needsConfirmation(model: DiscoveredModel, previous: PreviousLineup | null): boolean {
   if (!MODEL_ID.test(model.id)) return false;
   if (previous?.entries.some((m) => m.id === model.id)) return true;
-  return !statedOut(model) && !model.undecided;
+  // A lifecycle word in the ID or name is decided by the page (a stated preview) or held; reading
+  // the page lets a preview listed first step aside for its generally available sibling.
+  return !statedOut(model) && (!model.undecided || lifecycleWord(model) !== null);
 }
 
 /**
  * Published models that left the current-lineup section while the lineup
  * document still files them further down (see `DiscoveryResult.alsoListed`),
- * in their stored order. The provider has not delisted them.
+ * in their stored order. The provider has not delisted them. Each carries what
+ * the lineup document states about it now, not what was stored.
  */
 export function stillFiled(result: DiscoveryResult, previous: PreviousLineup | null, allowed: (url: string) => boolean = () => true): DiscoveredModel[] {
   if (!previous || !result.alsoListed?.length) return [];
   // A sighting outside first-party sources is not a listing.
   const listed = new Set(result.models.filter((m) => publishable(m.evidence, allowed)).map((m) => m.id));
-  const ids = new Set(result.alsoListed.map((a) => a.id)), urls = new Set(result.alsoListed.map((a) => a.url));
-  return previous.entries.filter((m) => !listed.has(m.id) && (ids.has(m.id) || urls.has(m.url)));
+  const byId = new Map(result.alsoListed.map((a) => [a.id, a])), byUrl = new Map(result.alsoListed.map((a) => [a.url, a]));
+  return previous.entries.flatMap((m) => {
+    const filed = listed.has(m.id) ? undefined : byId.get(m.id) ?? byUrl.get(m.url);
+    return filed ? [{ ...m, lifecycle: filed.lifecycle ?? "unknown", modelClass: filed.modelClass ?? m.modelClass }] : [];
+  });
 }
 
 /** Ask each such model's own page, in the provider's order. A page that cannot be read is an error for that model only. */
@@ -204,15 +210,21 @@ export function buildLineup(result: DiscoveryResult, allowed: (url: string) => b
     seen.add(m.id);
     const id = m.id.slice(0, 100), name = m.name.trim().slice(0, 120) || id, position = base + index;
     const page = confirmed.get(m.id);
-    const status = page && !("error" in page) ? resolveStatus({ lifecycle: "unknown", modelClass: m.modelClass }, page) : null;
+    const pageSays = page && !("error" in page) ? page : null;
+    const keep = (reason: string) => { entries.push({ ...earlier.get(m.id)!, position }); carried.add(m.id); excluded.push({ id, name, reason, held: true, position, shown: true }); };
+    // The same removal rule as in the current section: what the document says there about the
+    // model (a deprecated or shut-down marker) removes it once its own page agrees, and holds it until then.
+    if (statedOut(m)) {
+      const reason = m.modelClass === "other" ? "Not a general text model" : `Provider marks it ${m.lifecycle}`;
+      if (pageSays && statedOut(pageSays)) excluded.push({ id, name, reason, held: false, position });
+      else keep(`The lineup document now reads as "${reason}", but the model's own page does not say so`);
+      return;
+    }
+    const status = pageSays ? resolveStatus(m, pageSays) : null;
     if (status?.modelClass === "other") excluded.push({ id, name, reason: "Not a general text model", held: false, position });
     else if (status?.lifecycle === "preview" || status?.lifecycle === "deprecated") excluded.push({ id, name, reason: `Provider marks it ${status.lifecycle}`, held: false, position });
-    else {
-      entries.push({ ...m, position });
-      if (status?.lifecycle === "ga" && status.modelClass === "chat") return;
-      carried.add(m.id);
-      excluded.push({ id, name, reason: "Filed in an older section of the lineup document, and its own page could not confirm it in this run", held: true, position, shown: true });
-    }
+    else if (status?.lifecycle === "ga" && status.modelClass === "chat") entries.push({ ...earlier.get(m.id)!, position });
+    else keep("Filed in an older section of the lineup document, and its own page could not confirm it in this run");
   });
   // The provider's order; at the same place, a model confirmed in this run comes before a carried one.
   entries.sort((a, b) => a.position - b.position || Number(carried.has(a.id)) - Number(carried.has(b.id)));

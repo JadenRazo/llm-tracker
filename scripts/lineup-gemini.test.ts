@@ -744,3 +744,40 @@ test("a new generation on top with one generally available model becomes the fla
   // A first run has nothing stored, so only the new generation is published.
   assert.deepEqual(runWith(docs).lineup.entries.map((m) => m.id), ["gemini-9-xenon"]);
 });
+
+// ---- Round 8: what the page states about a model filed below the current section --------
+
+test("a model still filed below a newer family and marked deprecated there is removed or held, never quietly published (review 7 A1)", () => {
+  const previous = previousOf(todayLineup());
+  const xenon = cardOf(fixture("models-invented.md"), "Gemini 9 Xenon");
+  const launched = (body: string) => sectionAbove(body, '## Gemini 9  {% id="gemini-9" %}', xenon);
+  const deprecatedRow = (body: string) => change(body, "[Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen)\n", "[Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen) (Deprecated)\n");
+  const shutDown = (body: string) => change(withoutHydrogen(body), "  * Endpoint\n\n  ---\n\n  * [Gemini Robotics ER 1.6]",
+    "  * Endpoint\n\n  ---\n\n  * [Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen) (Shut down)\n  * Fast everyday model.\n  * \x60gemini-4-hydrogen\x60\n\n  ---\n\n  * [Gemini Robotics ER 1.6]");
+  const hydrogenRow = "  * \x60gemini-4-hydrogen\x60\n  * November 12, 2026\n  * No shutdown date announced";
+  const dated = change(fixture("deprecations.md"), hydrogenRow, "  * \x60gemini-4-hydrogen\x60\n  * November 12, 2026\n  * June 1, 2027");
+  const run = (lineup: string, deprecations = fixture("deprecations.md")) => runWith({ ...today(), [LINEUP]: lineup, [DEPRECATIONS]: deprecations, [page("gemini-9-xenon")]: fixture("gemini-9-xenon.md") }, previous);
+  const hydrogen = (r: ReturnType<typeof run>) => r.lineup.excluded.find((e) => e.id === "gemini-4-hydrogen");
+  // The section below the new family states it: alsoListed carries the reviewed value.
+  const filed = discover({ ...today(), [LINEUP]: launched(deprecatedRow(fixture("models.md"))) }).alsoListed?.find((m) => m.id === "gemini-4-hydrogen");
+  assert.deepEqual(filed, { id: "gemini-4-hydrogen", url: page("gemini-4-hydrogen"), lifecycle: "deprecated" });
+  assert.deepEqual(adapter.confirmationDocuments({ ...discover(today()).models[2], lifecycle: "deprecated" }), [page("gemini-4-hydrogen"), DEPRECATIONS]);
+  // (a) With a dated deprecations row for its ID, the two documents agree: removed as stated.
+  const a = run(launched(deprecatedRow(fixture("models.md"))), dated);
+  assert.deepEqual([a.error, a.lineup.flagshipId, a.lineup.entries.map((m) => m.id)], [null, "gemini-9-xenon", ["gemini-9-xenon", "gemini-4-carbon", "gemini-4-neon"]]);
+  assert.deepEqual([hydrogen(a)?.held, hydrogen(a)?.reason], [false, "Provider marks it deprecated"]);
+  // (b) Without one (today's row announces no shutdown date), it stays shown and is held, naming the lineup document.
+  const b = run(launched(deprecatedRow(fixture("models.md"))));
+  assert.deepEqual([b.error, b.lineup.entries.map((m) => m.id)], [null, ["gemini-9-xenon", ...TODAY_IDS]]);
+  assert.deepEqual([hydrogen(b)?.held, hydrogen(b)?.shown], [true, true]);
+  assert.match(hydrogen(b)?.reason ?? "", /lineup document/);
+  // (c) Moved to the previous-models group as "(Shut down)": removed with a dated row, held without one.
+  const c1 = run(launched(shutDown(fixture("models.md"))), dated), c2 = run(launched(shutDown(fixture("models.md"))));
+  assert.deepEqual([c1.error, c1.lineup.entries.map((m) => m.id), hydrogen(c1)?.held], [null, ["gemini-9-xenon", "gemini-4-carbon", "gemini-4-neon"], false]);
+  assert.deepEqual([c2.error, hydrogen(c2)?.held, hydrogen(c2)?.shown], [null, true, true]);
+  // (d) Control, without the new family: the annotation and the dated row remove it the same way.
+  const d = runWith({ ...today(), [LINEUP]: deprecatedRow(fixture("models.md")), [DEPRECATIONS]: dated }, previous);
+  assert.deepEqual([d.error, d.lineup.flagshipId, d.lineup.entries.map((m) => m.id), hydrogen(d)?.held], [null, "gemini-4-carbon", TODAY_IDS.slice(0, 2), false]);
+  // Today's documents: nothing below the current family is stated about a published model.
+  assert.deepEqual(heldEntries(runWith(today(), previous).lineup), []);
+});

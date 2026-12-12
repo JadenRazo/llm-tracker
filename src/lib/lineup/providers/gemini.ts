@@ -5,7 +5,7 @@
 // and line-by-line work, regular expressions only with bounded repetition).
 
 import { lifecycleWord, statedOut } from "../rules";
-import type { Confirmation, DetailContext, DiscoveredModel, DiscoveryResult, Evidence, FieldValues, Lifecycle, ModelClass, ProviderAdapter, WatchEntry } from "../types";
+import type { AlsoListed, Confirmation, DetailContext, DiscoveredModel, DiscoveryResult, Evidence, FieldValues, Lifecycle, ModelClass, ProviderAdapter, WatchEntry } from "../types";
 
 const ORIGIN = "https://aistudio.google.com";
 const LINEUP = `${ORIGIN}/docs/models.md`;
@@ -533,18 +533,32 @@ function discover(doc: (url: string) => string | null, seenAt: string): Discover
  * above the family, one section per model, a new generation on top).
  */
 const MAX_ALSO_LISTED = 500;
-function alsoListed(later: Section[], skip: Set<string>): { id: string; url: string }[] {
-  const found = new Map<string, string>(), bySlug = new Map<string, string>();
-  const add = (id: string, slug: string) => { if (!skip.has(id) && !found.has(id) && found.size < MAX_ALSO_LISTED) found.set(id, pageUrl(slug)); };
+const NO_STATEMENTS = new Map<string, Statement[]>();
+function alsoListed(later: Section[], skip: Set<string>): AlsoListed[] {
+  const found = new Map<string, { slug: string; states: Listed[] }>(), bySlug = new Map<string, string>();
+  // What each filing states, from the same reviewed slots and exact values as a lineup entry
+  // (badge, row annotation such as "Deprecated" or "Shut down", API line). Unreviewed values
+  // state nothing here: the rule only uses this to remove or hold a published model.
+  const add = (id: string, slug: string, card: Card | null, row: Annotation | undefined) => {
+    if (skip.has(id) || !MODEL_ID_SHAPE.test(id)) return;
+    let hit = found.get(id);
+    if (!hit) { if (found.size >= MAX_ALSO_LISTED) return; hit = { slug, states: [] }; found.set(id, hit); }
+    hit.states.push(listed(card, id, "", row, NO_STATEMENTS));
+  };
   for (const section of later) for (const t of blocks(section.body, "{% table", "{% /table %}")) {
-    for (const [id, row] of annotations(t.inner)) if (row.name && row.slug) { add(id, row.slug); bySlug.set(row.slug, id); }
+    for (const [id, row] of annotations(t.inner)) if (row.name && row.slug) { add(id, row.slug, null, row); bySlug.set(row.slug, id); }
   }
   for (const section of later) for (const card of cards(section.body)) {
     const id = card.code ?? (card.slug ? bySlug.get(card.slug) : undefined);
-    if (id && card.slug && /^[a-z0-9][a-z0-9._-]{0,99}$/.test(id)) add(id, card.slug);
+    if (id && card.slug) add(id, card.slug, card, undefined);
   }
-  return [...found].map(([id, url]) => ({ id, url }));
+  return [...found].map(([id, { slug, states }]) => {
+    const lifecycles = states.map((s) => s.lifecycle);
+    const lifecycle: Lifecycle = lifecycles.includes("deprecated") ? "deprecated" : lifecycles.includes("preview") ? "preview" : lifecycles.includes("ga") ? "ga" : "unknown";
+    return { id, url: pageUrl(slug), ...(lifecycle !== "unknown" ? { lifecycle } : {}), ...(states.some((s) => s.modelClass === "other") ? { modelClass: "other" as const } : {}) };
+  });
 }
+const MODEL_ID_SHAPE = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 
 // ---- Model page --------------------------------------------------------------
 
