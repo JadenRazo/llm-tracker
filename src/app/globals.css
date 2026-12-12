@@ -34,6 +34,21 @@
 /* A field the latest check could not confirm: pending reads muted, a kept value carries its own date. */
 [data-field-state="pending"] { color: var(--color-text-muted); }
 .field-caveat { display: block; margin-top: 2px; color: var(--color-gold); font: 400 12px/1.6 var(--font-sans); }
+/* Home page: one column per provider, the flagship card, then the rest of its lineup as a
+   compact secondary list (no card chrome). The subgrid keeps the cards one height and the
+   lists level across columns, whatever their lengths. */
+.lineup-column { display: grid; grid-row: span 2; grid-template-rows: subgrid; min-width: 0; }
+.lineup-more { min-width: 0; padding-inline: 4px; }
+.lineup-more-heading { margin-bottom: 4px; color: var(--color-text-muted); font: 500 12px/1.5 var(--font-sans); }
+.lineup-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; padding: 12px 0; border-top: 1px solid var(--color-border); }
+.lineup-row-name { justify-self: start; max-width: 100%; font: 500 14px/1.5 var(--font-sans); overflow-wrap: anywhere; }
+.lineup-row-name:hover { color: var(--provider-accent); }
+.lineup-row-tagline { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--color-text-muted); font-size: 12px; line-height: 1.6; }
+.lineup-row-specs { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 4px; }
+.lineup-row-specs > div { min-width: 0; }
+.lineup-row-specs dt { color: var(--color-text-muted); font-size: 12px; }
+.lineup-row-specs dd { font: 400 12px/1.6 var(--font-mono); }
+.lineup-nowrap { white-space: nowrap; }
 .task-guide { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.6fr); gap: 40px; border-top: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); padding: 32px 0; margin: 36px 0 48px; }
 .task-guide h2 { font-size: 28px; line-height: 1.25; }
 .task-guide-intro > p:last-child { margin-top: 12px; color: var(--color-text-muted); font-size: 14px; }
@@ -216,6 +231,7 @@
 }
 @media (max-width: 767px) {
   .frontier-cards, .task-guide, .profile-grid, .profile-pricing, .profile-compare > div { grid-template-columns: minmax(0, 1fr); }
+  .lineup-column { grid-row: auto; display: flex; flex-direction: column; gap: 12px; }
   .frontier-quick-links { display: grid; margin-bottom: 24px; border-block: 1px solid var(--color-border); }
   .frontier-quick-links a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 10px 0; color: var(--provider-accent); font-size: 15px; }
   .frontier-quick-links a + a { border-top: 1px solid var(--color-border); }

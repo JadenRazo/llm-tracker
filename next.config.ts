@@ -82,9 +82,12 @@ const nextConfig: NextConfig = {
       // emitted `stale-while-revalidate=31535700` (Next's default `expireTime`),
       // which let CloudFront serve one unlucky empty response for up to a year.
       {
+        // A newly listed model must be visible within 15 minutes. Discovery polls
+        // every 10 minutes, so the edge may hold the home page for at most
+        // 120 + 60 seconds: s-maxage plus this stale-while-revalidate window.
         source: "/",
         headers: [
-          { key: "Cache-Control", value: "public, s-maxage=120, stale-while-revalidate=300" },
+          { key: "Cache-Control", value: "public, s-maxage=120, stale-while-revalidate=60" },
         ],
       },
       {

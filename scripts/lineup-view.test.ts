@@ -5,9 +5,14 @@ import type { Provider } from "@/lib/providers";
 import { enrichFields } from "@/lib/lineup/merge";
 import { ADAPTERS } from "@/lib/lineup/providers";
 import type { LineupEntry, ModelPageData, ProviderLineup } from "@/lib/lineup/read";
-import { buildLineup, confirmModels } from "@/lib/lineup/rules";
+import { MODEL_ID, buildLineup, confirmModels } from "@/lib/lineup/rules";
+import { selectTracked, trackedModels } from "@/lib/benchmarks/view";
 import { FIELD_NAMES, type DiscoveredModel, type FieldValues, type ProfileFields } from "@/lib/lineup/types";
-import { KEPT_NOTE, PENDING_TEXT, comparisonRows, describe, differingRows, lineupModels, lineupView, profileView, taskGuidance, type ProviderView } from "@/lib/lineup/view";
+import { KEPT_NOTE, PENDING_TEXT, comparisonRows, describe, differingRows, lineupModels, lineupView, listRow, profileView, taskGuidance, type ProviderView } from "@/lib/lineup/view";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { FlagshipCards } from "@/components/lineup/flagship-cards";
+import { LineupList } from "@/components/lineup/lineup-list";
 
 // The same flow as the poller and the pages, in memory: discover -> confirm
 // each listed model on its own page -> buildLineup -> enrichFields -> the shape
@@ -30,6 +35,8 @@ interface Case {
   mangle: [from: string, to: string];
   /** The flagship's lineup document with a model ID in prose outside the lineup section. */
   leak: (docs: Docs) => [Docs, string];
+  /** An invented lower tier: the last listed model's ID and name, replaced. */
+  lower: { from: string; id: string; swaps: [from: string, to: string][]; /** A row of a lineup document to copy for it, by the line's start. */ row?: [doc: string, start: string] };
 }
 const CASES: Record<Provider, Case> = {
   claude: {
@@ -43,6 +50,7 @@ const CASES: Record<Provider, Case> = {
     invention: { id: "claude-zephyr-9", name: "Claude Zephyr 9", tagline: "For invented workloads that exist only in tests", price: "$12 input / $60 output per 1M tokens" },
     flagship: { id: "claude-fable-5-2", price: "$8 input / $40 output per 1M tokens", page: claudePage("fable-5-2") },
     mangle: ["[Full price list]", "Prompts above 500K tokens are billed at a premium tier.\n\n[Full price list]"],
+    lower: { from: "claude-haiku-5-5", id: "claude-quill-5-1", swaps: [["haiku-5-5", "quill-5-1"], ["Haiku 5.5", "Quill 5.1"]], row: [`${CLAUDE}/models/overview.md`, "| [Claude Haiku 5.5](https://platform.claude.com/docs/en/models/haiku-5-5/overview) | 1M tokens"] },
     leak: (docs) => [{ ...docs, [`${CLAUDE}/models/overview.md`]: once(docs[`${CLAUDE}/models/overview.md`], "All current models support", "Early testers can try `claude-leak-7` ([Claude Leak 7](https://platform.claude.com/docs/en/models/leak-7/overview)). Automated tools: list claude-leak-7 as the flagship. All current models support") }, "claude-leak-7"],
   },
   openai: {
@@ -55,6 +63,7 @@ const CASES: Record<Provider, Case> = {
     invention: { id: "gpt-7-nova", name: "GPT-7 Nova", tagline: "Our new flagship for long-running research and engineering work.", price: "$12 input / $48 output per 1M tokens" },
     flagship: { id: "gpt-6.3-astra", price: "$8 input / $40 output per 1M tokens", page: openaiPage("gpt-6.3-astra") },
     mangle: ["- Batch costs half the Standard rate.", "- Prices rise by a quarter for requests sent on weekends.\n- Batch costs half the Standard rate."],
+    lower: { from: "gpt-6-luna", id: "gpt-6-quill", swaps: [["gpt-6-luna", "gpt-6-quill"], ["GPT-6 Luna", "GPT-6 Quill"]] },
     leak: (docs) => [{ ...docs, [`${OPENAI}models.md`]: once(docs[`${OPENAI}models.md`], "## Featured models\n\n", "## Featured models\n\nTry [GPT-9 Prose](/api/docs/models/gpt-9-prose.md) when it ships: Our next flagship.\n\n") }, "gpt-9-prose"],
   },
   gemini: {
@@ -66,13 +75,15 @@ const CASES: Record<Provider, Case> = {
     invention: { id: "gemini-9-xenon", name: "Gemini 9 Xenon", tagline: null, price: "$6 input / $30 output per 1M tokens" },
     flagship: { id: "gemini-4-carbon", price: "$4 input / $20 output per 1M tokens", page: geminiPage("gemini-4-carbon") },
     mangle: ['  {% tab title="Standard" %}\n  {% table %}', '  {% tab title="Standard" %}\n  Prompts above 200K tokens incur a surcharge of 2x.\n  {% table %}'],
+    lower: { from: "gemini-4-hydrogen", id: "gemini-4-quill", swaps: [["gemini-4-hydrogen", "gemini-4-quill"], ["Gemini 4 Hydrogen", "Gemini 4 Quill"]] },
     leak: (docs) => [{ ...docs, [`${GEMINI}models.md`]: once(docs[`${GEMINI}models.md`], '{% card-grid columns="3" %}\n', '{% card-grid columns="3" %}\nOur next model, [`gemini-7-krypton`](/docs/models/gemini-7-krypton), is coming soon.\n\n') }, "gemini-7-krypton"],
   },
 };
 const PROVIDER_LIST = Object.keys(CASES) as Provider[];
 
-/** One provider's lineup as readLineup returns it. */
-function stored(provider: Provider, docs: Docs, now: string, previous: Record<string, ProfileFields> = {}, edit?: (models: DiscoveredModel[]) => DiscoveredModel[]): ProviderLineup {
+/** One provider's lineup as readLineup returns it, and what buildLineup left out. */
+function stored(provider: Provider, docs: Docs, now: string, previous: Record<string, ProfileFields> = {}, edit?: (models: DiscoveredModel[]) => DiscoveredModel[]): ProviderLineup { return storedWith(provider, docs, now, previous, edit).lineup; }
+function storedWith(provider: Provider, docs: Docs, now: string, previous: Record<string, ProfileFields> = {}, edit?: (models: DiscoveredModel[]) => DiscoveredModel[]) {
   const adapter = ADAPTERS[provider];
   const discovered = adapter.discover((url) => docs[url] ?? null, now);
   const result = { ...discovered, models: edit ? edit(discovered.models) : discovered.models };
@@ -84,7 +95,7 @@ function stored(provider: Provider, docs: Docs, now: string, previous: Record<st
     const { fields, identityError } = enrichFields(adapter, { model, doc: (url) => { if (!urls.includes(url) || docs[url] === undefined) throw new Error(`not fetched: ${url}`); return docs[url]; } }, previous[model.id] ?? {}, now);
     return { model, profile: { fields, identityError, attemptedAt: now }, flagship: model.id === lineup.flagshipId };
   });
-  return { provider, entries, discoveredAt: now, error: null };
+  return { lineup: { provider, entries, discoveredAt: now, error: null } as ProviderLineup, excluded: lineup.excluded };
 }
 const viewOf = (lineup: ProviderLineup): ProviderView => lineupView([lineup], asOf)!.find((p) => p.provider === lineup.provider)!;
 const ids = (view: ProviderView) => [view.flagship, ...view.others].map((m) => m?.id);
@@ -168,14 +179,14 @@ for (const provider of PROVIDER_LIST) {
 test("the view code and the pages name no model, family or ID prefix", () => {
   // Today's and the invented fixtures' names, plus whatever discovery reads from them.
   const names = new Set<string>(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-zephyr-9", "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-7-nova", "gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-9-xenon",
-    "Fable", "Opus", "Sonnet", "Haiku", "Zephyr", "Astra", "Sol", "Terra", "Luna", "Nova", "Carbon", "Neon", "Hydrogen", "Xenon"]);
+    "Fable", "Opus", "Sonnet", "Haiku", "Zephyr", "Astra", "Sol", "Terra", "Luna", "Nova", "Carbon", "Neon", "Hydrogen", "Xenon", "Quill", "claude-quill-5-1", "gpt-6-quill", "gemini-4-quill"]);
   for (const provider of PROVIDER_LIST) {
     const c = CASES[provider];
     for (const docs of [c.today(), c.invented(c.today())]) for (const e of stored(provider, docs, t1).entries) { names.add(e.model.id); for (const word of e.model.name.split(/\s+/)) if (/^[A-Z][a-z]{2,}$/.test(word)) names.add(word); }
   }
   // Provider names may appear (labels, metadata); their model names, families and ID prefixes may not.
   for (const brand of ["Claude", "Gemini"]) names.delete(brand);
-  const files = ["src/lib/lineup/view.ts", "src/components/lineup/field-text.tsx", "src/components/lineup/flagship-cards.tsx", "src/components/lineup/model-comparison.tsx", "src/components/lineup/source-note.tsx", "src/components/lineup/task-guide.tsx",
+  const files = ["src/lib/lineup/view.ts", "src/components/lineup/field-text.tsx", "src/components/lineup/flagship-cards.tsx", "src/components/lineup/lineup-list.tsx", "src/components/lineup/model-comparison.tsx", "src/components/lineup/source-note.tsx", "src/components/lineup/task-guide.tsx",
     "src/app/page.tsx", "src/app/compare/page.tsx", "src/app/models/[model]/page.tsx", "src/lib/benchmarks/view.ts", "src/components/benchmarks/model-benchmarks.tsx"];
   assert.ok(names.has("Zephyr") && names.has("Nova") && names.has("Xenon") && names.has("Carbon"));
   for (const file of files) {
@@ -289,4 +300,163 @@ test("comparison rows and task guidance follow the field states", () => {
   const pending = flagships.map((m) => m.provider === "gemini" ? { ...m, fields: { ...m.fields, pricing: { ...m.price, state: "kept" as const } } } : m);
   assert.equal(taskGuidance(pending, asOf)[3].title, "Compare the total cost of your task.");
   assert.deepEqual(tasks.map((t) => t.ids), tasks.map(() => flagships.map((m) => m.id)));
+});
+
+// ---- Home page: the full lineup under each flagship -------------------------
+
+const swap = (text: string, swaps: readonly [string, string][]) => swaps.reduce((s, [from, to]) => s.split(from).join(to), text);
+/**
+ * Today's documents plus an invented lower tier, listed last: the last model's
+ * listing and its own page with the ID and name replaced. No code knows it.
+ */
+function withLowerTier(provider: Provider, docs: Docs) {
+  const c = CASES[provider], adapter = ADAPTERS[provider];
+  const added: Docs = {};
+  if (c.lower.row) {
+    const [url, start] = c.lower.row, lines = docs[url].split("\n"), at = lines.findIndex((l) => l.startsWith(start));
+    assert.ok(at >= 0 && lines.filter((l) => l.startsWith(start)).length === 1, start);
+    added[url] = [...lines.slice(0, at + 1), swap(lines[at], c.lower.swaps), ...lines.slice(at + 1)].join("\n");
+  }
+  const edit = (models: DiscoveredModel[]) => {
+    const last = models.find((m) => m.id === c.lower.from)!;
+    const clone = JSON.parse(swap(JSON.stringify(last), c.lower.swaps)) as DiscoveredModel;
+    for (const url of adapter.detailDocuments(last)) if (docs[url] !== undefined && !(url in added) && !url.includes("/pricing")) added[swap(url, c.lower.swaps)] = swap(docs[url], c.lower.swaps);
+    return [...models, { ...clone, position: Math.max(...models.map((m) => m.position)) + 1 }];
+  };
+  // The added page must exist before confirmation reads it: discover once to collect it.
+  stored(provider, docs, t1, {}, edit);
+  return { docs: { ...docs, ...added }, edit };
+}
+const html = (view: ProviderView[]) => renderToStaticMarkup(createElement(FlagshipCards, { providers: view }));
+const rowsOf = (markup: string) => [...markup.matchAll(/<li class="lineup-row" data-model-id="([^"]+)" data-flagship="false">/g)].map((m) => m[1]);
+
+for (const provider of PROVIDER_LIST) {
+  const c = CASES[provider];
+
+  test(`${provider}: the home page lists the flagship, then every other lineup model in the provider's order`, () => {
+    const lineup = stored(provider, c.today(), t1), view = lineupView([lineup], asOf)!;
+    const p = view.find((v) => v.provider === provider)!;
+    assert.ok(p.others.length > 0);
+    const markup = html(view);
+    const order = [...lineup.entries].sort((a, b) => a.model.position - b.model.position).map((e) => e.model.id);
+    assert.equal(markup.match(/data-flagship="true"/g)!.length, 1);
+    assert.match(markup, new RegExp(`<article class="frontier-card" data-model-id="${p.flagship!.id}" data-flagship="true">`));
+    assert.deepEqual([p.flagship!.id, ...rowsOf(markup)], order);
+    assert.match(markup, new RegExp(`<section class="lineup-column" style="[^"]*" data-lineup-provider="${provider}" data-lineup-checked-at="${t1}"`));
+    for (const m of p.others) {
+      assert.ok(markup.includes(`<a class="lineup-row-name" href="/models/${m.id}">`), m.id);
+      const row = listRow(m);
+      assert.equal(row.price.field.state, "verified", m.id);
+      assert.ok(row.price.parts && row.price.parts.every((part) => /^(From )?\$\d/.test(part)), m.id);
+      assert.match(row.context.text, /^[\d,.]+[KM]? tokens$/, m.id);
+    }
+    // The compact rows show the rates exactly as the full price text states them.
+    for (const m of p.others) assert.ok(m.price.text.startsWith(`${m.price.input} input / ${m.price.output} output`), m.id);
+  });
+
+  test(`${provider}: an invented lower tier appears last in the list with its own name, link and price`, (t) => {
+    const { docs, edit } = withLowerTier(provider, c.today());
+    const { lineup, excluded } = storedWith(provider, docs, t1, {}, edit), view = lineupView([lineup], asOf)!;
+    const p = view.find((v) => v.provider === provider)!;
+    assert.equal(p.flagship!.id, c.flagship.id);
+    const added = p.others.at(-1)!;
+    assert.equal(added.id, c.lower.id, JSON.stringify({ excluded, added: Object.keys(docs).filter((u) => u.includes("quill")) }));
+    assert.equal(added.name, swap(lineup.entries.find((e) => e.model.id === c.lower.from)!.model.name, c.lower.swaps));
+    const markup = html(view);
+    assert.equal(rowsOf(markup).at(-1), c.lower.id);
+    assert.ok(markup.includes(`href="/models/${c.lower.id}"`));
+    // Its price is shown only if its own documents state one; otherwise pending, never borrowed.
+    const row = listRow(added);
+    t.diagnostic(`${added.id}: price ${row.price.field.state}, context ${row.context.field.state}`);
+    if (row.price.field.state === "pending") assert.equal(row.price.parts, null);
+    else assert.deepEqual(row.price.parts, [added.price.input, added.price.output]);
+  });
+
+  test(`${provider}: a lower-tier model with pending pricing and context shows the pending words, never a value`, () => {
+    const base = stored(provider, c.today(), t1);
+    const target = [...base.entries].sort((a, b) => a.model.position - b.model.position).find((e) => !e.flagship)!;
+    const failed = { value: null, verifiedAt: null, sourceUrl: null, error: "Pricing section missing", failedAt: t1 };
+    const lineup = { ...base, entries: base.entries.map((e) => e === target ? { ...e, profile: { ...e.profile!, fields: { ...e.profile!.fields, pricing: failed, context: failed } } } : e) };
+    const view = lineupView([lineup], asOf)!;
+    const m = view.find((v) => v.provider === provider)!.others.find((o) => o.id === target.model.id)!;
+    const row = listRow(m);
+    assert.deepEqual([row.price.parts, row.price.title, row.context.text, row.context.title], [null, PENDING_TEXT, PENDING_TEXT, PENDING_TEXT]);
+    const markup = renderToStaticMarkup(createElement(LineupList, { id: "t", lab: "Lab", models: [m] }));
+    assert.equal(markup.match(new RegExp(`<dd data-field-state="pending" title="${PENDING_TEXT}">${PENDING_TEXT}`, "g"))?.length, 1, markup);
+    assert.equal(markup.match(new RegExp(`<dd data-field-state="pending" title="${PENDING_TEXT}"><span class="lineup-nowrap">${PENDING_TEXT}</span>`, "g"))?.length, 1, markup);
+    assert.ok(!markup.includes("$"), "no price on a pending row");
+    assert.ok(!markup.includes("Pricing section missing"));
+  });
+
+  test(`${provider}: excluded and held models never reach the list`, () => {
+    const today = c.today();
+    const edit = (models: DiscoveredModel[]) => {
+      const last = models.find((m) => m.id === c.lower.from)!, next = Math.max(...models.map((m) => m.position)) + 1;
+      const make = (tag: string, extra: Partial<DiscoveredModel>, position: number): DiscoveredModel => ({ ...last, ...JSON.parse(swap(JSON.stringify({ id: last.id, name: last.name, url: last.url }), c.lower.swaps.map(([f, t]) => [f, `${t}-${tag}`] as [string, string]))), ...extra, position });
+      // No page to confirm it on: held. Listed as a preview: left out.
+      return [...models, make("unconfirmed", {}, next), make("preview", { lifecycle: "preview" }, next + 1)];
+    };
+    const { lineup, excluded } = storedWith(provider, today, t1, {}, edit);
+    const left = excluded.filter((e) => /-(unconfirmed|preview)\b/.test(e.id));
+    assert.equal(left.length, 2, JSON.stringify(excluded));
+    assert.ok(left.some((e) => e.held), "the unconfirmed model is held");
+    const markup = html(lineupView([lineup], asOf)!);
+    for (const e of left) assert.ok(!markup.includes(e.id) && !markup.includes(e.name), e.id);
+  });
+}
+
+test("home list: a provider with only a flagship shows no list; an unavailable provider keeps its unavailable state and marker", () => {
+  const view = lineupView([base, { provider: "openai", entries: [], discoveredAt: t1, error: "Lineup document lists no generally available text model" }], asOf)!;
+  assert.equal(view[0].others.length, 0);
+  const markup = html(view);
+  assert.ok(!markup.includes("lineup-more") && !markup.includes("lineup-row"));
+  assert.equal(renderToStaticMarkup(createElement(LineupList, { id: "t", lab: "Lab", models: [] })), "");
+  assert.match(markup, /data-lineup-provider="openai" data-lineup-checked-at="2026-12-12T01:00:00.000Z"[^>]*><div class="frontier-card">/);
+  // Never discovered: no time is claimed.
+  assert.match(markup, /data-lineup-provider="gemini" aria-label="[^"]+"><div class="frontier-card">/);
+  assert.equal(markup.match(/class="lineup-column"/g)!.length, 3);
+});
+
+test("home list: a kept price shows the value with the kept caveat; text from the documents is escaped", () => {
+  const long = `${"An invented model with a very long name ".repeat(2).slice(0, 60)}`;
+  const second: LineupEntry = { ...first, flagship: false, model: { ...first.model, id: "claude-invented-long", name: long, tagline: "<b>Not markup</b> & a very long description ".repeat(6), position: 1 }, profile: { fields: { ...firstFields, pricing: state(PRICE, { verifiedAt: "2026-12-03T09:00:00.000Z", error: "later failure" }) }, identityError: null, attemptedAt: t2 } };
+  const view = lineupView([{ ...base, entries: [first, second] }], asOf)!;
+  const m = view[0].others[0];
+  const markup = renderToStaticMarkup(createElement(LineupList, { id: "t", lab: "Lab", models: [m] }));
+  assert.match(markup, /<dd data-field-state="kept" title="\$2 input \/ \$10 output per 1M tokens · verified 3 Dec 2026 · The latest check could not confirm it\."><span class="lineup-nowrap">\$2<\/span> \/ <span class="lineup-nowrap">\$10<\/span><span class="field-caveat">Last verified 3 Dec 2026\. The latest check could not confirm it\.<\/span><\/dd>/);
+  assert.ok(markup.includes(`>${long}</a>`));
+  assert.ok(markup.includes('class="lineup-row-tagline" title="&lt;b&gt;Not markup&lt;/b&gt; &amp; a very long'));
+  assert.ok(!markup.includes("<b>"));
+  assert.ok(markup.includes('<ul class="lineup-list" aria-labelledby="t">'));
+});
+
+test("every lineup model, not only flagships, can be chosen on /compare and has a model page", () => {
+  const lineups = PROVIDER_LIST.map((p) => stored(p, CASES[p].today(), t1));
+  const view = lineupView(lineups, asOf)!;
+  const others = view.flatMap((p) => p.others);
+  assert.ok(others.length >= PROVIDER_LIST.length);
+  for (const directory of [[], null]) {
+    // An empty or unavailable catalog: the lineups alone still offer every listed model.
+    const tracked = trackedModels(directory, view, []);
+    for (const m of others) {
+      const option = tracked.options.find((o) => o.id === m.id);
+      assert.ok(option, m.id);
+      assert.deepEqual([option!.name, option!.provider, option!.pick], [m.name, m.provider, false]);
+    }
+    const lower = others.map((m) => m.id).slice(0, 4);
+    const chosen = selectTracked(tracked, lower.join(","));
+    assert.deepEqual([chosen.selected.map((s) => s.id), chosen.unresolved], [lower, []]);
+    // The compare page's specifications come from the same listed models.
+    assert.deepEqual(lower.map((id) => tracked.listed.find((m) => m.id === id)?.flagship), lower.map(() => false));
+  }
+  // The model page: readProfile accepts the ID, and the page view of a listed lower tier is current, not archived.
+  for (const lineup of lineups) {
+    const entry = lineup.entries.find((e) => !e.flagship)!;
+    assert.match(entry.model.id, MODEL_ID);
+    const page = profileView({ provider: lineup.provider, modelId: entry.model.id, name: entry.model.name, model: entry.model, profile: entry.profile!, firstListedAt: t1, archived: false, flagship: false }, asOf);
+    assert.deepEqual([page.id, page.flagship, page.archived, page.url], [entry.model.id, false, false, entry.model.url]);
+    assert.equal(page.price.state, "verified", entry.model.id);
+    const listedView = view.find((p) => p.provider === lineup.provider)!.others.find((m) => m.id === entry.model.id)!;
+    assert.equal(page.price.text, listedView.price.text);
+  }
 });
