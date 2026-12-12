@@ -84,7 +84,19 @@ why. `/api/health` shows the reason under `frontier.providers[].error`:
   under the text-token price table matches no reviewed template. On 2026-11-17
   OpenAI reworded all four notes for GPT-6.2 Astra, so the profile stayed on
   GPT-6 Astra until templates for the new wording were added.
+- `Claude pricing section missing or ambiguous` means the model page no longer
+  has a price list the adapter recognizes. Anthropic replaced the page's
+  definition lists with headed lists under "Specifications" on 2026-12-11.
+- `Unrecognized modality list` means an input or output type is new. In
+  December 2026 Google began listing "Documents (PDF, Office, OpenDocument)".
+- `OpenAI PDF support rule changed` means the file-inputs guide no longer
+  carries the reviewed sentence that ties PDF input to image input.
 - `Official document returned HTTP 301` means the document moved.
+
+One refresh reports only the first check that fails. On 2026-12-12 the OpenAI
+page for GPT-6.3 Astra had three reworded pricing notes and a reworded PDF
+sentence; health named only the first note. After a repair, run the adapter
+against the captured documents again before assuming one change was the cause.
 
 Because the deployment gate needs all three profiles current, a rewording blocks
 releases until its adapter is repaired. For the same reason a rollback to code

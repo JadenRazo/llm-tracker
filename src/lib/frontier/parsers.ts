@@ -11,7 +11,10 @@ function count(raw: string): number {
   return Number(match[1].replaceAll(",", "")) * ({ k: 1e3, m: 1e6 }[match[2]?.toLowerCase() as "k" | "m"] ?? 1);
 }
 function modalities(raw: string): FrontierFacts["inputs"] {
-  const parts = clean(raw).toLowerCase().replace(/\band\b/g, ",").split(/[,/]/).map((p) => p.trim().replace(/images$/, "image")).filter(Boolean);
+  // Since 2026-12 Gemini writes "Documents (PDF, Office, OpenDocument)". Only the
+  // PDF it names is recorded; a document list without PDF stays unrecognized.
+  const text = clean(raw).toLowerCase().replace(/\bdocuments? \(([^)]*)\)/g, (whole, list: string) => /(?:^|,\s*)pdf(?:\s*,|$)/.test(list.trim()) ? "pdf" : whole);
+  const parts = text.replace(/\band\b/g, ",").split(/[,/]/).map((p) => p.trim().replace(/images$/, "image")).filter(Boolean);
   need(parts.length && parts.every((p) => ["text", "image", "audio", "video", "pdf"].includes(p)), "Unrecognized modality list");
   return [...new Set(parts)] as FrontierFacts["inputs"];
 }
@@ -105,6 +108,70 @@ export function scheduledRate(raw: string): { initial: number; change?: { date: 
   return { initial: Number(match[1]), change: { date: start, value: Number(match[3]) } };
 }
 
+const CLAUDE_PRICE_KEYS = ["Input", "Output", "5m cache write", "1h cache write", "Cache read", "Batch API"].sort();
+function checkClaudePriceKeys(prices: Map<string, string>, items: number) {
+  need(items === CLAUDE_PRICE_KEYS.length && JSON.stringify([...prices.keys()].sort()) === JSON.stringify(CLAUDE_PRICE_KEYS), "Claude: unrecognized pricing field");
+}
+function checkClaudePriceValues(prices: Map<string, string>) {
+  for (const [key, text] of prices) {
+    if (key === "Batch API") need(/^\d+% discount on input and output$/.test(text), "Claude: unrecognized batch pricing qualifier");
+    else exactRate(text);
+  }
+}
+/** Labelled values of a Claude model page, and its own price list, in either published layout. */
+function claudeSpecifications($: cheerio.CheerioAPI): { pairs: Map<string, string>; prices: Map<string, string> } {
+  const pairs = new Map<string, string>(), prices = new Map<string, string>();
+  const priceLists = $("main dl").filter((_, el) => $(el).find("dt").toArray().some((dt) => clean($(dt).text()) === "Input"));
+  if (priceLists.length) {
+    // Layout until 2026-12-11: definition lists, pricing in its own <dl>.
+    need(priceLists.length === 1, "Claude pricing section missing or ambiguous");
+    priceLists.find("dt").each((_, el) => { prices.set(clean($(el).text()), clean($(el).next("dd").text())); });
+    checkClaudePriceKeys(prices, priceLists.find("dt").length);
+    need(priceLists.find("dd").length === CLAUDE_PRICE_KEYS.length, "Claude: unexpected pricing value");
+    checkClaudePriceValues(prices);
+    const priceRemainder = priceLists.clone(); priceRemainder.find("dt,dd").remove();
+    need(!clean(priceRemainder.text()), "Claude: unrecognized pricing footnote");
+    const priceSurrounding = priceLists.parent().parent().clone(); priceSurrounding.find("dl").remove();
+    need(/^Pricing\s*Full price list$/.test(clean(priceSurrounding.text())), "Claude: unrecognized pricing section or qualifier");
+    $("main dt").each((_, el) => { pairs.set(clean($(el).text()), clean($(el).next("dd").text())); });
+    return { pairs, prices };
+  }
+  // Layout from 2026-12-11: one "Specifications" block of headed lists. Each
+  // item is a label and a value; the "Pricing" list is this model's price list.
+  const heading = $("main h2").filter((_, el) => clean($(el).text()) === "Specifications");
+  need(heading.length === 1, "Claude pricing section missing or ambiguous");
+  const region = heading.next();
+  const pricing = region.find("h3").filter((_, el) => clean($(el).text()) === "Pricing");
+  need(pricing.length === 1, "Claude pricing section missing or ambiguous");
+  const section = pricing.parent();
+  let priceItems = 0;
+  region.find("li").each((_, li) => {
+    const parts = $(li).children().length === 1 ? $(li).children("span").children("span") : $();
+    need(parts.length === 2, "Claude: unrecognized specification item");
+    const label = clean(parts.eq(0).text()), text = clean(parts.eq(1).text());
+    need(label && text, "Claude: unrecognized specification item");
+    need(!pairs.has(label), `Claude specification repeated: ${label.slice(0, 60)}`);
+    pairs.set(label, text);
+    if (section.find("li").toArray().includes(li)) { prices.set(label, text); priceItems++; }
+  });
+  checkClaudePriceKeys(prices, priceItems);
+  checkClaudePriceValues(prices);
+  const surrounding = section.clone(); surrounding.find("ul").remove();
+  need(/^Pricing\s*Full price list$/.test(clean(surrounding.text())), "Claude: unrecognized pricing section or qualifier");
+  // The summary strip at the top repeats four values. They must agree with the lists.
+  const glance = new Map<string, string>();
+  $("main header dl dt").each((_, el) => { glance.set(clean($(el).text()), clean($(el).next("dd").text())); });
+  for (const [shown, key] of [["Input pricing", "Input"], ["Output pricing", "Output"]] as const) {
+    const summary = glance.get(shown);
+    if (summary !== undefined) need(exactRate(summary) === exactRate(prices.get(key) ?? ""), "Claude: summary and specification prices differ");
+  }
+  for (const key of ["Context window", "Max output"]) {
+    const summary = glance.get(key), listed = pairs.get(key);
+    if (summary !== undefined && listed !== undefined) need(count(summary) === count(listed), "Claude: summary and specification limits differ");
+  }
+  return { pairs, prices };
+}
+
 export function parseFrontier(provider: FrontierProvider, candidate: Candidate, documents: SourceDocument[]): FrontierFacts {
   const doc = (url: string) => { const found = documents.find((d) => d.url === url); need(found, `Missing document: ${url}`); return found.body; };
   const detail = doc(candidate.url);
@@ -143,48 +210,48 @@ export function parseFrontier(provider: FrontierProvider, candidate: Candidate, 
     for (const line of pricing.split("\n").map((s) => s.trim()).filter((s) => s && !s.startsWith("|"))) {
       const long = line.match(/^- Prompts with more than ([\d,.]+[KM]?) input tokens are priced at ([\d.]+)x input and cache rates and ([\d.]+)x output for the full request\.$/);
       const longDoubled = line.match(/^- For requests with more than ([\d,.]+[KM]?) input tokens, input and cache rates double and output costs ([\d.]+) times the short-context rate for the full request\.$/);
-      if (long || longDoubled) {
+      // GPT-6.3 states the long-context prices in dollars. They are kept only when
+      // each is an exact multiple of this page's own standard rate.
+      const longStated = line.match(/^- Above ([\d,]+) input tokens, long-context rates apply to the entire request\. Standard input costs \$([\d.]+), cached input costs \$([\d.]+), and output costs \$([\d.]+) per million tokens\. Cache writes cost \$[\d.]+ for \d+ minutes or \$[\d.]+ for \d+ hours per million tokens\.$/);
+      if (longStated) {
+        need(!longContext, "Conflicting long-context prices");
+        const multiple = (stated: string, base: number) => {
+          const value = Math.round((Number(stated) / base) * 1000) / 1000;
+          need(base > 0 && value >= 1 && Math.abs(value * base - Number(stated)) < 1e-9, "OpenAI long-context price is not an exact multiple of the standard rate; review needed");
+          return value;
+        };
+        const inputMultiplier = multiple(longStated[2], rate("Input"));
+        need(multiple(longStated[3], rate("Cached input")) === inputMultiplier, "OpenAI long-context input and cache multiples differ; review needed");
+        longContext = { above: count(longStated[1]), inputMultiplier, outputMultiplier: multiple(longStated[4], rate("Output")) };
+      } else if (long || longDoubled) {
         need(!longContext, "Conflicting long-context prices");
         longContext = long ? { above: count(long[1]), inputMultiplier: Number(long[2]), outputMultiplier: Number(long[3]) }
           : { above: count(longDoubled![1]), inputMultiplier: 2, outputMultiplier: Number(longDoubled![2]) };
       } else if (/^- Batch and Flex are priced at [\d.]+% of Standard rates\. Fast mode is priced at [\d.]+x the applicable rates\.$/.test(line)) { tiers.add("Batch"); tiers.add("Flex"); tiers.add("Fast mode"); }
-      else if (/^- Batch costs [\d.]+% of Standard rates\. Fast mode costs (?:twice|[\d.]+ times) the Standard rate for the same context length\.$/.test(line)) { tiers.add("Batch"); tiers.add("Fast mode"); }
+      else if (/^- Batch costs (?:[\d.]+% of Standard rates|half the Standard rate)\. Fast mode costs (?:twice|[\d.]+ times) the Standard rate for the same context length\.$/.test(line)) { tiers.add("Batch"); tiers.add("Fast mode"); }
       else if (/^- Ultrafast costs [\d.]+ times the Standard rate through [A-Z][a-z]+ \d{1,2}, \d{4}, and [\d.]+ times the Standard rate starting [A-Z][a-z]+ \d{1,2}, \d{4} \(Pacific time\)\.$/.test(line)) tiers.add("Ultrafast");
       else need(/^- Cache writes are billed at [\d.]+x the uncached input token rate\.$/.test(line)
-        || /^- The cache write price is for \d+ minutes of retention\. A \d+-hour cache write costs \$[\d.]+ per million tokens for short-context requests at Standard pricing\.$/.test(line),
+        || /^- The cache write price (?:is for|covers) \d+ minutes of retention\. A \d+-hour cache write costs \$[\d.]+ per million tokens for short-context requests at Standard pricing\.$/.test(line),
         `Unrecognized OpenAI pricing qualifier: ${line.replace(/[^\x20-\x7E]/g, "?").slice(0, 80)}`);
     }
     // Name only the processing tiers this model's page actually lists.
     const separate = ["Caching", ...["Batch", "Flex", "Fast mode", "Ultrafast"].filter((t) => tiers.has(t))];
     const pricingNote = tiers.size ? `Standard text-token rates. ${separate.slice(0, -1).join(", ")} and ${separate.at(-1)} have separate rates, as do tools.` : "Standard text-token rates. Caching and tools have separate rates.";
-    const reasoning = detail.match(/`reasoning\.effort` supports ([^\n]+)\./)?.[1];
+    const reasoning = detail.match(/`reasoning\.effort` supports ([^\n]+)\./)?.[1]
+      ?? detail.match(/^For a fixed \[reasoning effort\]\([^)\s]*\), choose ((?:`[a-z]+`(?:, (?:or )?| or )?)+)\./m)?.[1];
     const levels = reasoning ? [...reasoning.matchAll(/`([a-z]+)`/g)].map((m) => m[1]) : null;
     if (input.includes("image")) {
-      need(/PDF parsing that includes text and page images requires models with vision capabilities/.test(doc(AUXILIARY.openaiPdf)), "OpenAI PDF support rule changed");
+      // Reworded in 2026-12; both sentences tie PDF input to image input.
+      need(/PDF parsing that includes text and page images requires models with vision capabilities|PDF parsing with text and page images requires a \[model that accepts image inputs\]\(/.test(doc(AUXILIARY.openaiPdf)), "OpenAI PDF support rule changed");
       input.push("pdf");
     }
     facts = { inputs: input, outputs: output, context: { tokens: context, kind: "total", ...(maxInput ? { maxInput: count(maxInput) } : {}) }, output: { tokens: maxOutput }, reasoning: { levels, default: null, mode: section.includes("Reasoning token support") ? "Reasoning supported" : null }, pricing: { input: rate("Input"), output: rate("Output"), changes: [], ...(longContext ? { longContext } : {}), note: pricingNote }, access: "OpenAI API" };
   } else if (provider === "claude") {
     const $ = html(detail);
     $("main p, main li, main aside").each((_, element) => rejectUnknownPriceConditions(clean($(element).text()), "Claude"));
-    const priceLists = $("main dl").filter((_, el) => $(el).find("dt").toArray().some((dt) => clean($(dt).text()) === "Input"));
-    need(priceLists.length === 1, "Claude pricing section missing or ambiguous");
-    const priceKeys = ["Input", "Output", "5m cache write", "1h cache write", "Cache read", "Batch API"].sort();
-    need(JSON.stringify(priceLists.find("dt").map((_, el) => clean($(el).text())).get().sort()) === JSON.stringify(priceKeys), "Claude: unrecognized pricing field");
-    need(priceLists.find("dd").length === priceKeys.length, "Claude: unexpected pricing value");
-    priceLists.find("dt").each((_, el) => {
-      const text = clean($(el).next("dd").text());
-      if (clean($(el).text()) === "Batch API") need(/^\d+% discount on input and output$/.test(text), "Claude: unrecognized batch pricing qualifier");
-      else exactRate(text);
-    });
-    const priceRemainder = priceLists.clone(); priceRemainder.find("dt,dd").remove();
-    need(!clean(priceRemainder.text()), "Claude: unrecognized pricing footnote");
-    const priceSurrounding = priceLists.parent().parent().clone(); priceSurrounding.find("dl").remove();
-    need(/^Pricing\s*Full price list$/.test(clean(priceSurrounding.text())), "Claude: unrecognized pricing section or qualifier");
-    const pairs = new Map<string, string>();
-    $("main dt").each((_, el) => { pairs.set(clean($(el).text()), clean($(el).next("dd").text())); });
+    const { pairs, prices } = claudeSpecifications($);
     const value = (key: string) => { const v = pairs.get(key); need(v, `Claude specification missing: ${key}`); return v; };
-    const price = (key: string) => exactRate(clean(priceLists.find("dt").filter((_, el) => clean($(el).text()) === key).next("dd").text()));
+    const price = (key: string) => exactRate(prices.get(key) ?? "");
     need(value("Claude API") === candidate.id, "Claude detail identity mismatch");
     need(clean($("h1").first().text()).startsWith(candidate.name), "Claude detail name mismatch");
     need(/^Active(?: \(latest\))?$/.test(value("Status")), "Claude model is not active");
