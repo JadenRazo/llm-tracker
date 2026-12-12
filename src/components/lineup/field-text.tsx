@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { FieldView } from "@/lib/lineup/view";
 
 /**
@@ -5,8 +6,8 @@ import type { FieldView } from "@/lib/lineup/view";
  * check could not confirm it; a verified value has its date as a tooltip on
  * the element that carries data-field-state.
  */
-export function FieldText({ field, text = field.text }: { field: FieldView; text?: string }) {
-  return <>{text}{field.state === "kept" && <span className="field-caveat">{`Last ${field.dated}. ${field.note}`}</span>}</>;
+export function FieldText({ field, text = field.text, children }: { field: FieldView; text?: string; children?: ReactNode }) {
+  return <>{children ?? text}{field.state === "kept" && <span className="field-caveat">{`Last ${field.dated}. ${field.note}`}</span>}</>;
 }
 
 /** Attributes for the element that holds one field. */

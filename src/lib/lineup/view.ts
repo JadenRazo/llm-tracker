@@ -231,6 +231,25 @@ export function lineupView(lineups: readonly ProviderLineup[] | null, asOf: stri
   });
 }
 
+export interface ListRow {
+  id: string; name: string; tagline: string | null;
+  /** parts: the input and output rates as stated ("$2", "From $0.10"); null when pending. */
+  price: { field: FieldView; parts: [input: string, output: string] | null; title: string };
+  /** text: the window in short form ("1M tokens"), or exactly PENDING_TEXT. */
+  context: { field: FieldView; text: string; title: string };
+}
+/** The full text of a field with its date, for a tooltip; exactly PENDING_TEXT when pending. */
+const fieldTitle = (f: FieldView) => (f.state === "pending" ? PENDING_TEXT : [f.text, f.dated, f.note].filter(Boolean).join(" · "));
+/** One compact row of the home page list: short forms of the price and the context window. */
+export function listRow(m: ModelView): ListRow {
+  const price = m.price, context = m.fields.context;
+  return {
+    id: m.id, name: m.name, tagline: m.tagline,
+    price: { field: price, parts: price.state !== "pending" && price.input && price.output ? [price.input, price.output] : null, title: fieldTitle(price) },
+    context: { field: context, text: context.state !== "pending" && m.values.context ? `${compactTokens(m.values.context.tokens)} tokens` : PENDING_TEXT, title: fieldTitle(context) },
+  };
+}
+
 /** Every model shown in the lineups, flagships first in provider order, then the rest. */
 export function lineupModels(view: readonly ProviderView[] | null): ModelView[] {
   return (view ?? []).flatMap((p) => (p.flagship ? [p.flagship, ...p.others] : []));

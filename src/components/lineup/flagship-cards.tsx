@@ -5,8 +5,13 @@ import { LABS } from "@/lib/model-directory";
 import { getProviderStyle } from "@/lib/provider-meta";
 import type { ProviderView } from "@/lib/lineup/view";
 import { FieldText, fieldProps } from "./field-text";
+import { LineupList } from "./lineup-list";
 
-/** One card per provider: the first model of its current lineup. */
+/**
+ * One column per provider: the flagship card (the first model of its current
+ * lineup), then the rest of the lineup as a compact list. The column root
+ * carries the provider and the time of its last successful discovery.
+ */
 export function FlagshipCards({ providers }: { providers: readonly ProviderView[] }) {
   const listed = providers.filter((p) => p.flagship);
   return (
@@ -15,12 +20,14 @@ export function FlagshipCards({ providers }: { providers: readonly ProviderView[
       {listed.map(({ flagship: m }) => <Link key={m!.id} href={`/models/${m!.id}`} style={getProviderStyle(m!.provider)}><span className="provider-label"><span className="provider-dot" aria-hidden />{m!.name}</span><ArrowUpRight size={16} aria-hidden /></Link>)}
     </nav>
     <div className="frontier-cards">
-      {providers.map(({ provider, flagship: m }) => {
+      {providers.map(({ provider, flagship: m, others, discoveredAt }) => {
         const lab = LABS[provider];
-        if (!m) return <div key={provider} className="frontier-card" style={getProviderStyle(provider)}><DataUnavailable what={`The ${lab} lineup`} /></div>;
+        const column = { className: "lineup-column", style: getProviderStyle(provider), "data-lineup-provider": provider, "data-lineup-checked-at": discoveredAt ?? undefined };
+        if (!m) return <section key={provider} {...column} aria-label={`${lab} lineup`}><div className="frontier-card"><DataUnavailable what={`The ${lab} lineup`} /></div></section>;
         const context = m.fields.context, price = m.price;
         return (
-          <article className="frontier-card" key={m.id} style={getProviderStyle(provider)} data-model-id={m.id} data-flagship="true">
+          <section key={provider} {...column} aria-label={`${lab} lineup`}>
+          <article className="frontier-card" data-model-id={m.id} data-flagship="true">
             <div className="frontier-lab"><span className="provider-dot" aria-hidden />{lab}</div>
             <h3><Link href={`/models/${m.id}`}>{m.name}<ArrowUpRight size={20} aria-hidden /></Link></h3>
             <p className="frontier-focus">First in {lab}’s current lineup</p>
@@ -32,6 +39,8 @@ export function FlagshipCards({ providers }: { providers: readonly ProviderView[
             <p className="frontier-price-note">{price.cardNote}</p>
             <Link href={`/models/${m.id}`} className="frontier-card-link">Strengths &amp; tradeoffs <ArrowRight size={17} aria-hidden /></Link>
           </article>
+          <LineupList id={`lineup-more-${provider}`} lab={lab} models={others} />
+          </section>
         );
       })}
     </div>
