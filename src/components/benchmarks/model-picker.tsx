@@ -14,7 +14,7 @@ export interface PickerOption {
   lab: string;
   /** How many of the default benchmarks have an independent result for it. */
   coverage: number;
-  /** The tracker's verified pick for its lab. */
+  /** The first model of its lab's current lineup. */
   pick: boolean;
 }
 
@@ -73,7 +73,7 @@ export function ModelPicker({ options, selected, defaultCount }: { options: read
                     <li key={model.id}>
                       <button type="button" onClick={() => { setQuery(""); go([...selected, model.id]); }}>
                         <span><strong>{model.name}</strong><code>{model.id}</code></span>
-                        <small>{model.pick ? "Current pick · " : ""}{model.coverage ? `${model.coverage} of ${defaultCount} benchmarks` : "No results yet"}</small>
+                        <small>{model.pick ? "Flagship · " : ""}{model.coverage ? `${model.coverage} of ${defaultCount} benchmarks` : "No results yet"}</small>
                       </button>
                     </li>
                   ))}

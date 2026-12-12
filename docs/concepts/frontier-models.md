@@ -22,7 +22,7 @@ The source-reviewed picks are Fable 5.1, Astra and Argon. “Frontier” here me
 provider's broadly documented demanding-work model, not necessarily its newest
 or cheapest release. Anthropic's default recommendation, Opus 5.5, is explained
 in Fable's tradeoff. Provider specifications and prices are factual; task guidance
-is explicitly editorial. [Content maintenance](../../content/frontier-models.md)
+is explicitly editorial. [Content maintenance](../model-discovery-runbook.md)
 records official sources and the manual update contract.
 
 Acceptance: visible model names at the start; functional profile and comparison

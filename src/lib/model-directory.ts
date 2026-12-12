@@ -1,7 +1,7 @@
 // Every tracked model, not only the one verified pick per provider.
 //
 // The frontier layer profiles a single model per lab. When a lab launches two
-// models at once (GPT-6.2 Astra and GPT-6.2 Sol), the second is in the catalog
+// models at once, the second is in the catalog
 // within one poll but had no page and could not be linked to. This module reads
 // the catalog row so every tracked model resolves to something.
 
@@ -19,8 +19,14 @@ export const CATALOG_MODEL_ID = /^[a-z0-9][a-z0-9._-]{1,99}$/;
 
 export const LABS: Record<Provider, string> = { claude: "Anthropic", openai: "OpenAI", gemini: "Google DeepMind" };
 
-/** The official page to check a catalog fact against. */
-export function officialModelPage(provider: Provider, id: string): { label: string; url: string } {
+/**
+ * The official page to check a catalog fact against. `stored` is the page URL
+ * read from the provider's own lineup (a lineup entry or profile, already on the
+ * adapter's allowlist); it wins whenever one exists. The templates below are only
+ * the fallback for catalog-only models, which no lineup document has linked.
+ */
+export function officialModelPage(provider: Provider, id: string, stored?: string | null): { label: string; url: string } {
+  if (stored) return { label: "Official model page", url: stored };
   if (provider === "openai") return { label: "OpenAI model page", url: `https://developers.openai.com/api/docs/models/${id}` };
   if (provider === "gemini") return { label: "Gemini API model page", url: `https://aistudio.google.com/docs/models/${id}` };
   return { label: "Claude model lineup", url: "https://platform.claude.com/docs/en/models/overview" };

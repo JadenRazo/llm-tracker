@@ -8,13 +8,13 @@ import { parseModelIndex, parseModelDetail, runOpenaiModels } from "@/lib/source
 import { runGeminiModels } from "@/lib/sources/gemini/gemini_models";
 import { CATALOG_MODEL_ID, catalogPrice, officialModelPage, readCatalogModel } from "@/lib/model-directory";
 import { staleSources, type SourceState } from "@/lib/source-health";
-import { requestedModelIds } from "@/lib/frontier/read";
+import { requestedIds as requestedModelIds } from "@/lib/benchmarks/selection";
 import { isUnknownPath } from "@/middleware";
 import { resetDatabase, state } from "./fixtures/catalog-database";
 
-const launch = JSON.parse(readFileSync("scripts/fixtures/frontier/openai-2026-11-17.json", "utf8")).documents as { url: string; body: string }[];
+const launch = JSON.parse(readFileSync("scripts/fixtures/model-discovery/openai-2026-11-17.json", "utf8")).documents as { url: string; body: string }[];
 const openaiIndex = launch[0].body;
-const geminiLineup = (JSON.parse(readFileSync("scripts/fixtures/frontier/documents.json", "utf8")).providers.gemini as { url: string; body: string }[])[0].body;
+const geminiLineup = (JSON.parse(readFileSync("scripts/fixtures/model-discovery/documents.json", "utf8")).providers.gemini as { url: string; body: string }[])[0].body;
 
 /** Serve one body for the index URL; anything else is a 404. Records request headers. */
 function serve(index: string, body: string, etag?: string) {
@@ -162,4 +162,7 @@ test("a catalog lookup separates found, not found and unavailable", async () => 
   assert.deepEqual([catalogPrice("8.0000"), catalogPrice("0.4000"), catalogPrice(null), catalogPrice("n/a")], ["8", "0.4", null, null]);
   assert.equal(officialModelPage("openai", "gpt-6.2-sol").url, "https://developers.openai.com/api/docs/models/gpt-6.2-sol");
   assert.equal(officialModelPage("gemini", "gemini-4-carbon").url, "https://aistudio.google.com/docs/models/gemini-4-carbon");
+  // The page the lineup itself links to wins over the template.
+  assert.deepEqual(officialModelPage("claude", "claude-zephyr-9", "https://platform.claude.com/docs/en/models/zephyr-9/overview"), { label: "Official model page", url: "https://platform.claude.com/docs/en/models/zephyr-9/overview" });
+  assert.equal(officialModelPage("openai", "gpt-7-nova", null).url, "https://developers.openai.com/api/docs/models/gpt-7-nova");
 });

@@ -6,14 +6,18 @@
 // stays focused on data fetching + composition.
 
 import type { Event } from "@/lib/db/schema";
+import type { ProviderLineup } from "@/lib/lineup/read";
 
 // ---------------------------------------------------------------------------
 // Public types
 // ---------------------------------------------------------------------------
 
 export interface ModelAnnouncement {
+  /** The lineup model the announcement names, as the lineup lists it. */
+  modelId: string;
   name: string;
-  tier: "Opus" | "Sonnet" | "Haiku";
+  /** The news row's cleaned headline. */
+  title: string;
   publishedAt: Date;
   summary: string;
   url: string | null;
@@ -44,8 +48,6 @@ function firstSentence(body: string, cap = 160): string {
 // ---------------------------------------------------------------------------
 // Model announcements / news
 // ---------------------------------------------------------------------------
-
-const MODEL_RE = /Introducing Claude (Opus|Sonnet|Haiku)(?:\s+[\d.]+)?/i;
 
 /** Some anthropic_news rows are scraped into one long string where the title,
  *  a category chip, a date, and the lead paragraph are concatenated. Split
@@ -96,7 +98,7 @@ export function parseNewsRow(ev: Pick<Event, "title" | "bodyMd">): ParsedNews {
   //   "<headline><summary>". Split on the heuristic that the headline ends
   //   when a sentence-like segment begins (uppercase word followed by
   //   lowercase prose, often after a product/feature name).
-  // Case B: "Introducing Claude Opus 4.7ProductApr 16, 2026Our latest Opus …"
+  // Case B: "Introducing <model name>ProductApr 16, 2026Our latest …"
   //   The category+date chunk is sandwiched in the middle.
   const chipMatch = raw.match(CATEGORY_DATE_RE);
 
@@ -159,37 +161,45 @@ export function parseNewsRow(ev: Pick<Event, "title" | "bodyMd">): ParsedNews {
   };
 }
 
-/**
- * Picks the most recent "Introducing Claude <tier>" announcement. Returns
- * null if no matching row exists. Tier is derived from the match so callers
- * can style the callout by tier colour.
- */
-export function extractLatestModel(newsEvents: Event[]): ModelAnnouncement | null {
-  let best: { ev: Event; match: RegExpMatchArray; when: Date } | null = null;
-
-  for (const ev of newsEvents) {
-    const m = ev.title.match(MODEL_RE);
-    if (!m) continue;
-    const when = bestWhen(ev);
-    if (!best || when.getTime() > best.when.getTime()) {
-      best = { ev, match: m, when };
-    }
+/** True when `name` occurs in `text` as a whole name, case-insensitively: not
+ *  inside a longer word, and not as the start of a longer version ("5" in "5.5"). */
+export function containsName(text: string, name: string): boolean {
+  const hay = text.toLowerCase(), needle = name.trim().toLowerCase();
+  if (!needle) return false;
+  for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + 1)) {
+    const after = hay.slice(i + needle.length);
+    if (/[a-z0-9]/.test(hay[i - 1] ?? "") || /^[a-z0-9]/.test(after) || /^[.,]\d/.test(after)) continue;
+    return true;
   }
+  return false;
+}
 
+/**
+ * The model announcement for one provider: the newest of that provider's news
+ * rows whose headline names a model of its current lineup, preferring a row
+ * that names the flagship. Names come from the lineup (readLineup), longest
+ * first, so a longer name is never read as a shorter one it contains. null
+ * when the lineup is unavailable or no row names a lineup model: never a guess.
+ */
+export function extractLatestModel(newsEvents: readonly Event[], lineup: ProviderLineup | null): ModelAnnouncement | null {
+  if (!lineup?.entries.length) return null;
+  const models = [...lineup.entries].filter((e) => e.model.name.trim()).sort((a, b) => b.model.name.length - a.model.name.length);
+  let best: { ev: Event; entry: (typeof models)[number]; title: string; summary: string; when: Date } | null = null;
+  for (const ev of newsEvents) {
+    if (ev.provider !== lineup.provider) continue;
+    const parsed = parseNewsRow(ev);
+    const entry = models.find((e) => containsName(parsed.title, e.model.name));
+    if (!entry) continue;
+    const when = bestWhen(ev);
+    if (!best || (entry.flagship !== best.entry.flagship ? entry.flagship : when.getTime() > best.when.getTime())) best = { ev, entry, title: parsed.title, summary: parsed.summary, when };
+  }
   if (!best) return null;
-
-  const parsed = parseNewsRow(best.ev);
-  // The parsed title retains the "Introducing Claude …" phrase. Extract the
-  // exact "Claude <Tier> <version>" slug so the card can lead with the name.
-  const nameMatch = parsed.title.match(/Claude\s+(Opus|Sonnet|Haiku)(?:\s+[\d.]+)?/i);
-  const name = nameMatch ? nameMatch[0].replace(/\s+/g, " ") : parsed.title;
-  const tier = best.match[1] as ModelAnnouncement["tier"];
-
   return {
-    name,
-    tier,
+    modelId: best.entry.model.id,
+    name: best.entry.model.name,
+    title: best.title,
     publishedAt: best.when,
-    summary: parsed.summary || firstSentence(best.ev.bodyMd ?? "", 160),
+    summary: best.summary || firstSentence(best.ev.bodyMd ?? "", 160),
     url: best.ev.url,
   };
 }

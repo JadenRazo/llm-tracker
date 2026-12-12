@@ -44,7 +44,7 @@ in a separate tier. The parser accepts the exact reviewed footnote, keeps
 non-Standard restrictions separate, and records the current token/tool billing
 note. Unknown qualifiers and restrictions still reject publication.
 
-The captured pricing excerpt in `scripts/fixtures/frontier/` and focused
+The captured pricing excerpt (then in `scripts/fixtures/frontier/`, since retired with that pipeline) and focused
 regressions cover the new markup, old markup, altered footnotes, unrecognized
 surcharges and Standard access restrictions. No release gate is relaxed.
 

@@ -7,7 +7,7 @@
 
 import { benchmark as definition, BENCHMARKS, type BenchmarkDefinition, type BenchmarkKey } from "./registry";
 import { EFFORTS, EFFORT_NOT_STATED, type BenchmarkRow } from "./feeds";
-import { modelMatcher, type TrackedModel } from "./identity";
+import { canonicalModelKey, modelMatcher, type TrackedModel } from "./identity";
 import { REPORTED_SCORES, type ReportedScore } from "./provider-reported";
 
 export interface ComparedModel extends TrackedModel { provider: "claude" | "openai" | "gemini" }
@@ -48,15 +48,33 @@ export interface BenchmarkComparisonRow {
   verdict: string;
 }
 
-const ANTHROPIC = /\bAnthropic\b/;
+/**
+ * Some publishers write a tracked model's ID without its first segment (a lab's
+ * own leading word). A label is read that way only when it has at least two
+ * segments, exactly one tracked ID ends in it, and that ID is itself
+ * unambiguous: the IDs come from the catalog and lineups, never from a list here.
+ */
+function withoutLeadingSegment(tracked: readonly TrackedModel[], match: (label: string) => string | null): (label: string) => string | null {
+  const byTail = new Map<string, string | null>();
+  for (const { id } of tracked) {
+    const parts = id.split(/[-.]/);
+    if (parts.length < 3) continue;
+    const key = canonicalModelKey(parts.slice(1).join("-"));
+    byTail.set(key, byTail.has(key) && byTail.get(key) !== id ? null : id);
+  }
+  return (label) => {
+    if (label.split(/[-.\s]+/).filter(Boolean).length < 2) return null;
+    const id = byTail.get(canonicalModelKey(label)) ?? null;
+    return id && match(id) === id ? id : null;
+  };
+}
 
 /** Rows grouped by tracked model. Labels that match no tracked model are left out. */
 export function resultsByModel(rows: readonly BenchmarkRow[], tracked: readonly TrackedModel[]): Map<string, BenchmarkRow[]> {
-  const match = modelMatcher(tracked);
+  const match = modelMatcher(tracked), shortened = withoutLeadingSegment(tracked, match);
   const grouped = new Map<string, BenchmarkRow[]>();
   for (const row of rows) {
-    // ARC Prize drops Anthropic's "claude-" prefix from some model groups.
-    const id = match(row.model) ?? (ANTHROPIC.test(row.organization) && !/^claude/i.test(row.model) ? match(`claude-${row.model}`) : null);
+    const id = match(row.model) ?? shortened(row.model);
     if (!id) continue;
     const list = grouped.get(id);
     if (list) list.push(row); else grouped.set(id, [row]);

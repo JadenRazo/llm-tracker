@@ -157,15 +157,6 @@ jobs:
             done
           done
 
-      - name: Apply additive frontier schema
-        run: |
-          OUT=$(mktemp)
-          ERROR=$(aws lambda invoke --function-name raizcloud-claude-tracker-poller-t3 \
-            --cli-binary-format raw-in-base64-out --payload '{"frontierMaintenance":"migrate-v1"}' \
-            --query FunctionError --output text "${OUT}")
-          [ "${ERROR}" = "None" ] || { cat "${OUT}"; exit 1; }
-          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.ok!==true || r.migration!=="frontier-v1") process.exit(1)' "${OUT}"
-
       # One additive table for benchmark results. Idempotent; the benchmark
       # sources skip until it exists, so order against the scheduler is safe.
       - name: Apply additive benchmark schema
@@ -176,6 +167,15 @@ jobs:
             --query FunctionError --output text "${OUT}")
           [ "${ERROR}" = "None" ] || { cat "${OUT}"; exit 1; }
           node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.ok!==true || r.migration!=="benchmarks-v1") process.exit(1)' "${OUT}"
+
+      - name: Apply additive lineup schema
+        run: |
+          OUT=$(mktemp)
+          ERROR=$(aws lambda invoke --function-name raizcloud-claude-tracker-poller-t3 \
+            --cli-binary-format raw-in-base64-out --payload '{"frontierMaintenance":"migrate-v3"}' \
+            --query FunctionError --output text "${OUT}")
+          [ "${ERROR}" = "None" ] || { cat "${OUT}"; exit 1; }
+          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.ok!==true || r.migration!=="lineup-v1") process.exit(1)' "${OUT}"
 
       # Run each tier once, synchronously. The new sources defer safely before schema setup; it proves the new
       # poller code actually executes in the VPC (a bundling mistake shows up
@@ -206,14 +206,14 @@ jobs:
             node scripts/assert-poller-invoke.mjs "${FN}" "${OUT}"
           done
 
-      - name: Require accepted frontier data before switching web
+      - name: Require a stored lineup before switching web
         run: |
           OUT=$(mktemp)
           ERROR=$(aws lambda invoke --function-name raizcloud-claude-tracker-poller-t3 \
-            --cli-binary-format raw-in-base64-out --payload '{"frontierMaintenance":"status"}' \
+            --cli-binary-format raw-in-base64-out --payload '{"frontierMaintenance":"lineup-status"}' \
             --query FunctionError --output text "${OUT}")
           [ "${ERROR}" = "None" ] || { cat "${OUT}"; exit 1; }
-          node scripts/assert-frontier-status.mjs "${OUT}"
+          node scripts/assert-lineup-status.mjs "${OUT}"
 
       # Informational. Benchmark results come from third parties, so a feed that
       # is down at deploy time must not block a release: the page then says the
@@ -323,5 +323,5 @@ jobs:
 
           echo "Deploy verified: ${SITE_URL} is serving live data."
 
-      - name: Verify published frontier revisions
-        run: node scripts/verify-frontier-live.mjs "${SITE_URL}"
+      - name: Verify the live lineup
+        run: node scripts/verify-lineup-live.mjs "${SITE_URL}"

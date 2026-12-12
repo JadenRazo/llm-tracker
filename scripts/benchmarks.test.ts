@@ -14,7 +14,7 @@ import { canonicalModelKey, modelMatcher } from "@/lib/benchmarks/identity";
 import { benchmarkCell, compareBenchmark, comparison, coverage, formatInterval, formatScore, resultsByModel, type ComparedModel } from "@/lib/benchmarks/compare";
 import { BENCHMARKS, DEFAULT_BENCHMARKS, benchmark } from "@/lib/benchmarks/registry";
 import { REPORTED_SCORES } from "@/lib/benchmarks/provider-reported";
-import { MAX_COMPARED, compareHref, launchSiblings, requestedIds } from "@/lib/benchmarks/selection";
+import { MAX_COMPARED, compareHref, requestedIds } from "@/lib/benchmarks/selection";
 import { migrateBenchmarks } from "@/lib/benchmarks/migration";
 import { BENCHMARK_PARSER_VERSION, BENCHMARK_URLS, rowsHash, syncBenchmarks } from "@/lib/benchmarks/sync";
 import { benchmarkHealth, readBenchmarks } from "@/lib/benchmarks/read";
@@ -152,6 +152,11 @@ test("a publisher's label matches one tracked model exactly, or none", () => {
   assert.equal(named("gpt-6.2-astra"), "gpt-6.2-astra");
   assert.equal(canonicalModelKey("GPT-6.2 Astra (Max)"), "gpt62astramax"); // effort is split off per feed before matching, never here
   assert.ok(byModel.get("claude-opus-4-8")?.some((r) => r.benchmark === "arc_agi_3")); // ARC Prize writes "opus-4-8"
+  // That reading comes from the tracked IDs, for any lab: a unique ID whose first segment the label omits.
+  const shortLabel = (model: string) => ({ ...arcRows[0], model, organization: "Example Lab" });
+  assert.deepEqual([...resultsByModel([shortLabel("zephyr-9")], [{ id: "lab-zephyr-9", name: "Lab Zephyr 9" }]).keys()], ["lab-zephyr-9"]);
+  assert.equal(resultsByModel([shortLabel("zephyr")], [{ id: "lab-zephyr", name: "Lab Zephyr" }]).size, 0); // one segment is too little to go on
+  assert.equal(resultsByModel([shortLabel("zephyr-9")], [{ id: "lab-zephyr-9", name: "a" }, { id: "other-zephyr-9", name: "b" }]).size, 0); // two IDs fit: neither
   assert.equal(byModel.get("text-embedding-3-large"), undefined);
 });
 
@@ -257,10 +262,6 @@ test("a selection is read from the URL: bounded, deduplicated, and safe", () => 
   assert.equal(requestedIds("a1,b2,c3,d4,e5,f6").length, MAX_COMPARED); assert.deepEqual(requestedIds(undefined), []); assert.deepEqual(requestedIds(""), []);
   assert.equal(compareHref(["gpt-6.2-astra", "gpt-6.2-sol"]), "/compare?models=gpt-6.2-astra,gpt-6.2-sol");
   assert.equal(compareHref([]), "/compare?models="); // an explicit empty selection, not the default
-  const day = "2026-11-17T18:00:00.000Z";
-  const directory = [{ id: "gpt-6.2-astra", name: "GPT-6.2 Astra", provider: "openai" as const, firstSeenAt: day }, { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", provider: "openai" as const, firstSeenAt: "2026-11-17T18:00:05.000Z" }, { id: "gpt-6.1-sol", name: "GPT-6.1 Sol", provider: "openai" as const, firstSeenAt: day }, { id: "gpt-6.2-luna", name: "GPT-6.2 Luna", provider: "openai" as const, firstSeenAt: "2026-12-01T00:00:00.000Z" }, { id: "gemini-6.2-sol", name: "x", provider: "gemini" as const, firstSeenAt: day }];
-  assert.deepEqual(launchSiblings(directory[0], directory).map((m) => m.id), ["gpt-6.2-sol"]);
-  assert.deepEqual(launchSiblings({ id: "o3", name: "o3", provider: "openai", firstSeenAt: day }, directory), []);
 });
 
 test("benchmark sources are registered on the two-hour tier and stay out of the frontier gate", () => {

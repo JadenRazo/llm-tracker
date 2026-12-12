@@ -28,6 +28,12 @@ export type SourceKey =
   | "npm_claude_code"
   | "anthropic_status"
   | "anthropic_models"
+  // ---- Model lineups (src/lib/lineup): "lineup_*" discovers each provider's
+  // lineup; "frontier_*", persisted keys of the retired single-model profile,
+  // enriches every lineup model ----
+  | "lineup_claude"
+  | "lineup_openai"
+  | "lineup_gemini"
   | "frontier_claude"
   | "frontier_openai"
   | "frontier_gemini"
@@ -100,7 +106,7 @@ import { openaiCodexReferenceSource } from "@/lib/sources/openai/openai_codex_re
 import { openaiCodexReleasesSource } from "@/lib/sources/openai/openai_codex_releases";
 import { openaiNewsSource } from "@/lib/sources/openai/openai_news";
 import { openaiStatusSource } from "@/lib/sources/openai/openai_status";
-import { syncFrontier } from "@/lib/frontier/sync";
+import { discoverLineup, enrichLineup, failOnError } from "@/lib/lineup/sync";
 import { syncBenchmarks } from "@/lib/benchmarks/sync";
 
 /**
@@ -117,6 +123,12 @@ export const SOURCE_REGISTRY: readonly SourceDescriptor[] = [
   openaiCodexNpmSource,
   geminiCliNpmSource,
   openaiStatusSource,
+  // Lineup discovery: which models each provider lists today, in its order. A
+  // newly listed model is published by the next run, which also reads the
+  // fields of up to two models never read before.
+  { key: "lineup_claude", provider: "claude", tier: 1, run: () => failOnError(discoverLineup("claude")) },
+  { key: "lineup_openai", provider: "openai", tier: 1, run: () => failOnError(discoverLineup("openai")) },
+  { key: "lineup_gemini", provider: "gemini", tier: 1, run: () => failOnError(discoverLineup("gemini")) },
   // ---- Tier 2 (every 30m): medium-weight ----
   anthropicModelsSource,
   githubReleasesClaudeCodeSource,
@@ -140,9 +152,12 @@ export const SOURCE_REGISTRY: readonly SourceDescriptor[] = [
   geminiModelsSource,
   openaiModelsSource,
   openaiNewsSource,
-  { key: "frontier_claude", provider: "claude", tier: 3, run: () => syncFrontier("claude") },
-  { key: "frontier_openai", provider: "openai", tier: 3, run: () => syncFrontier("openai") },
-  { key: "frontier_gemini", provider: "gemini", tier: 3, run: () => syncFrontier("gemini") },
+  // Lineup enrichment: every field of every lineup model, from its own page.
+  // The keys predate the lineup and are persisted, so they keep their names. A
+  // run that leaves any field pending or kept records an error naming them.
+  { key: "frontier_claude", provider: "claude", tier: 3, run: () => failOnError(enrichLineup("claude")) },
+  { key: "frontier_openai", provider: "openai", tier: 3, run: () => failOnError(enrichLineup("openai")) },
+  { key: "frontier_gemini", provider: "gemini", tier: 3, run: () => failOnError(enrichLineup("gemini")) },
   // Benchmark feeds. The deploy gate counts keys starting "frontier_" and
   // requires exactly three, so these are deliberately named otherwise.
   { key: "benchmarks_epoch", tier: 3, run: () => syncBenchmarks("benchmarks_epoch") },

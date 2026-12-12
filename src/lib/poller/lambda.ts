@@ -19,12 +19,10 @@
 // docker-compose path and stays as it is; on Lambda `DISABLE_CRON=1` and
 // EventBridge owns the cadence.
 
-import { migrateFrontier } from "@/lib/frontier/migration";
 import { migrateBenchmarks } from "@/lib/benchmarks/migration";
+import { migrateLineup } from "@/lib/lineup/migration";
+import { lineupHealth } from "@/lib/lineup/health";
 import { benchmarkHealth } from "@/lib/benchmarks/read";
-import { frontierHealth } from "@/lib/frontier/health";
-import { restoreFrontier } from "@/lib/frontier/sync";
-import { frontierProviders, type FrontierProvider } from "@/lib/frontier/schema";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { sourcesForTier, type SourceTier } from "@/lib/sources/registry";
@@ -44,9 +42,11 @@ export const TIER_SOURCE_COUNTS: Record<number, number> = {
 };
 
 interface PollerEvent {
-  frontierMaintenance?: "migrate-v1" | "migrate-v2" | "status" | "benchmark-status" | "restore" | "resume";
-  provider?: FrontierProvider;
-  revisionId?: string;
+  /**
+   * An explicit operation instead of a poll. The field keeps its original name
+   * because the deploy workflow and operators send it.
+   */
+  frontierMaintenance?: "migrate-v2" | "migrate-v3" | "benchmark-status" | "lineup-status";
   /** Optional override, mainly for a manual `aws lambda invoke` smoke test. */
   tier?: number;
   /**
@@ -83,18 +83,13 @@ function resolveTier(event: PollerEvent | undefined): SourceTier {
 export async function handler(event?: PollerEvent) {
   if (event?.frontierMaintenance) {
     if (event.sourceKey || event.tier) throw new Error("Maintenance cannot be combined with polling");
-    if (event.frontierMaintenance === "migrate-v1") return migrateFrontier();
     // Additive: the benchmark snapshot table. Named after the op, not the table.
     if (event.frontierMaintenance === "migrate-v2") return migrateBenchmarks();
     if (event.frontierMaintenance === "benchmark-status") return benchmarkHealth(getDb());
-    if (event.frontierMaintenance === "status") return frontierHealth(getDb());
-    if (!event.provider || !frontierProviders.includes(event.provider)) throw new Error("Invalid recovery provider");
-    if (event.frontierMaintenance === "restore") return restoreFrontier(event.provider, event.revisionId ?? "");
-    if (event.frontierMaintenance === "resume") {
-      await getDb().execute(sql`update frontier_states set paused = false, error = 'Awaiting verification after recovery' where provider = ${event.provider}`);
-      return { ok: true, provider: event.provider, paused: false };
-    }
-    throw new Error("Unknown frontier maintenance operation");
+    // Additive: the lineup and per-model profile tables.
+    if (event.frontierMaintenance === "migrate-v3") return migrateLineup();
+    if (event.frontierMaintenance === "lineup-status") return lineupHealth(getDb());
+    throw new Error("Unknown maintenance operation");
   }
   const tier = resolveTier(event);
 

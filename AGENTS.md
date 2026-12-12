@@ -17,6 +17,7 @@ show in sparse checkouts before declaring files missing.
 | --- | --- |
 | Pages, navigation, models and feeds | src/app/, src/components/, src/lib/providers.ts, src/lib/provider-meta.ts, src/lib/model-catalog.ts, src/lib/model-directory.ts |
 | Source/ingestion behavior | src/lib/sources/registry.ts, provider adapters, src/lib/poller/ |
+| Model lineups, flagships and profiles | docs/model-discovery-runbook.md, src/lib/lineup/, src/components/lineup/ |
 | Benchmark results and comparisons | docs/benchmarks.md, src/lib/benchmarks/, src/components/benchmarks/, src/app/compare/ |
 | Empty, unavailable or stale states | src/lib/load-result.ts, src/lib/staleness.ts, src/lib/source-health.ts, src/app/api/health/route.ts |
 | Curated content | content/tips/README.md, content/guides/README.md, src/lib/content.ts, src/lib/mdx-sanitize.ts |
@@ -49,7 +50,14 @@ and timestamps; ingestion time does not make old content new.
   it. Other sources still return "skipped" on an unreadable upstream. Either way
   health counts a source stale from its last ok/unchanged run, not its last run
   of any kind, so a source that stops reading is reported. Every catalog model has a
-  page at /models/<id>; only the one verified pick per provider has a profile.
+  page at /models/<id>.
+- Model lineups and profiles (src/lib/lineup/) are read from each provider's
+  own documentation: lineup_<provider> discovers the lineup every 10 minutes,
+  frontier_<provider> (a persisted older key) reads each model's fields every
+  2 hours. A listed model is published only when its own official page states
+  it is generally available; otherwise it is held and reported in health. A
+  field that cannot be read is pending or keeps its last verified value. No
+  model names in src/. See docs/model-discovery-runbook.md.
 - Health intentionally returns HTTP 200 on dependency degradation for runtime
   readiness; monitoring must inspect JSON ok, DB state and source/poller
   freshness. A warm homepage or db: up alone does not prove healthy ingestion.
