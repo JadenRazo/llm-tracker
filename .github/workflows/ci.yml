@@ -66,6 +66,9 @@ jobs:
       - name: Navigation, activity, and catalog regressions
         run: npm run test:ui
 
+      - name: Source alert planner and runner
+        run: npm run test:alerts
+
       - name: Lineup discovery, enrichment, storage and deploy-gate regressions
         run: npm run test:lineup
         env:

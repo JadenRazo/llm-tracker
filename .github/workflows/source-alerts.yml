@@ -1,0 +1,42 @@
+name: Source alerts
+
+# Reads https://llm.raizhost.com/api/health (always HTTP 200; the verdict is in
+# the JSON body) and keeps one GitHub issue per source that has stopped reading
+# its upstream: opened past its threshold, updated when the facts change, closed
+# on recovery. The repository owner gets GitHub's normal e-mail for each new and
+# each closed issue. See scripts/source-alerts-plan.mjs for the rules.
+
+on:
+  schedule:
+    # Every 15 minutes, off the top of the hour: GitHub delays scheduled runs
+    # when load is high (the start of every hour is the busiest time).
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+# Runs never overlap; a run that is still waiting is replaced by the newest.
+concurrency:
+  group: source-alerts
+  cancel-in-progress: false
+
+jobs:
+  alerts:
+    name: Check source health
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Check health and update issues
+        run: node scripts/source-alerts.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}

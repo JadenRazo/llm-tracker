@@ -1,0 +1,123 @@
+{
+  "ok": false,
+  "db": "up",
+  "lastPollAt": "2026-12-12T11:59:00.000Z",
+  "lastPollAgeSeconds": 60,
+  "sources": {
+    "total": 7,
+    "failing": [
+      "frontier_claude"
+    ],
+    "neverRan": [],
+    "stale": [],
+    "detail": [
+      {
+        "source": "benchmarks_arcprize",
+        "status": "ok",
+        "lastRunAt": "2026-12-12T11:57:00.000Z",
+        "lastGoodAt": "2026-12-12T11:57:00.000Z",
+        "tier": 3
+      },
+      {
+        "source": "benchmarks_epoch",
+        "status": "ok",
+        "lastRunAt": "2026-12-12T11:57:00.000Z",
+        "lastGoodAt": "2026-12-12T11:57:00.000Z",
+        "tier": 3
+      },
+      {
+        "source": "frontier_claude",
+        "status": "error",
+        "lastRunAt": "2026-12-12T11:56:00.000Z",
+        "lastGoodAt": "2026-12-12T07:00:00.000Z",
+        "tier": 3
+      },
+      {
+        "source": "frontier_gemini",
+        "status": "ok",
+        "lastRunAt": "2026-12-12T11:57:00.000Z",
+        "lastGoodAt": "2026-12-12T11:57:00.000Z",
+        "tier": 3
+      },
+      {
+        "source": "frontier_openai",
+        "status": "ok",
+        "lastRunAt": "2026-12-12T11:57:00.000Z",
+        "lastGoodAt": "2026-12-12T11:57:00.000Z",
+        "tier": 3
+      },
+      {
+        "source": "gemini_models",
+        "status": "ok",
+        "lastRunAt": "2026-12-12T11:57:00.000Z",
+        "lastGoodAt": "2026-12-12T11:57:00.000Z",
+        "tier": 2
+      },
+      {
+        "source": "openai_codex_npm",
+        "status": "ok",
+        "lastRunAt": "2026-12-12T11:57:00.000Z",
+        "lastGoodAt": "2026-12-12T11:57:00.000Z",
+        "tier": 1
+      }
+    ]
+  },
+  "frontier": {
+    "ok": false,
+    "providers": [
+      {
+        "provider": "claude",
+        "modelId": "claude-fable-5-2",
+        "status": "error",
+        "verifiedAt": "2026-12-12T07:00:00.000Z",
+        "error": "refresh failed: docs table changed"
+      },
+      {
+        "provider": "openai",
+        "modelId": "gpt-6.3-astra",
+        "status": "current",
+        "verifiedAt": "2026-12-12T11:55:00.000Z",
+        "error": null
+      },
+      {
+        "provider": "gemini",
+        "modelId": "gemini-4-carbon",
+        "status": "current",
+        "verifiedAt": "2026-12-12T11:55:00.000Z",
+        "error": null
+      }
+    ]
+  },
+  "lineup": {
+    "ok": false,
+    "providers": [
+      {
+        "provider": "claude",
+        "flagshipId": "claude-fable-5-2",
+        "status": "error",
+        "discoveredAt": "2026-12-12T07:00:00.000Z",
+        "discoveryError": "models overview table not found",
+        "models": [
+          {
+            "id": "claude-fable-5-2",
+            "name": "Claude Fable 5.2",
+            "fields": [
+              "contextWindow"
+            ],
+            "errors": [
+              {
+                "field": "contextWindow",
+                "error": "value missing from the docs table",
+                "failedAt": "2026-12-12T07:01:00.000Z",
+                "verifiedAt": null
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "reasons": [
+    "sources failing: frontier_claude"
+  ]
+}
