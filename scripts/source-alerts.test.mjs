@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { runDrill } from "./source-alerts.mjs";
+import { parseGhList, runDrill } from "./source-alerts.mjs";
 import {
   BODY_KEY,
   DRILL_KEY,
@@ -320,7 +320,8 @@ function fakeGh({ issues = [], labels = ["source-alert"], failClose = false, cre
     if (group === "issue" && verb === "list") {
       return JSON.stringify(state.issues.filter((i) => i.state === "open").map(({ number, title, body }) => ({ number, title, body })));
     }
-    if (group === "label" && verb === "list") return JSON.stringify(state.labels.map((name) => ({ name })));
+    // As gh does: no output at all when no label matches the search.
+    if (group === "label" && verb === "list") return state.labels.length ? JSON.stringify(state.labels.map((name) => ({ name }))) : "";
     if (group === "label" && verb === "create") {
       state.labels.push(args[2]);
       return "";
@@ -437,4 +438,10 @@ test("runner --drill --dry-run needs no gh and prints the drill plan", async () 
   const refused = await run(["--drill", "--dry-run", "--repo", "owner/repo", "--issues-file", issuesFile]);
   assert.equal(refused.code, 1);
   assert.match(refused.stderr, /refusing to run the drill/);
+});
+
+test("an empty gh listing is an empty list, as gh prints nothing when a search matches no label", () => {
+  assert.deepEqual([parseGhList(""), parseGhList("\n"), parseGhList("[]\n"), parseGhList('[{"name":"a"}]')], [[], [], [], [{ name: "a" }]]);
+  assert.throws(() => parseGhList('{"message":"Not Found"}'), /did not return a list/);
+  assert.throws(() => parseGhList("not json"));
 });
