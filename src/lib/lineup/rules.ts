@@ -97,7 +97,10 @@ export function stillFiled(result: DiscoveryResult, previous: PreviousLineup | n
   const byId = new Map(result.alsoListed.map((a) => [a.id, a])), byUrl = new Map(result.alsoListed.map((a) => [a.url, a]));
   return previous.entries.flatMap((m) => {
     const filed = listed.has(m.id) ? undefined : byId.get(m.id) ?? byUrl.get(m.url);
-    return filed ? [{ ...m, lifecycle: filed.lifecycle ?? "unknown", modelClass: filed.modelClass ?? m.modelClass }] : [];
+    if (!filed) return [];
+    const current: DiscoveredModel = { ...m, lifecycle: filed.lifecycle ?? "unknown", modelClass: filed.modelClass ?? m.modelClass };
+    if (filed.undecided) current.undecided = filed.undecided; else delete current.undecided;
+    return [current];
   });
 }
 
@@ -165,7 +168,7 @@ export function buildLineup(result: DiscoveryResult, allowed: (url: string) => b
       // REMOVAL NEEDS THE MODEL'S OWN STATUS. A published model leaves the lineup only when the
       // provider stops listing it or its own page says so. A negative read from the lineup
       // document alone (a note, a label, a callout that may be about something else) holds it.
-      if (earlier.has(model.id) && !(pageSays && statedOut(pageSays))) hold(`The lineup document now reads as "${reason}", but the model's own page does not say so`);
+      if (earlier.has(model.id) && !(pageSays && statedOut(pageSays))) hold(`The lineup document now reads as "${reason}", but the model's own page ${pageSays ? "does not say so" : "could not be read in this run"}`);
       else stated(reason);
       continue;
     }
@@ -217,9 +220,11 @@ export function buildLineup(result: DiscoveryResult, allowed: (url: string) => b
     if (statedOut(m)) {
       const reason = m.modelClass === "other" ? "Not a general text model" : `Provider marks it ${m.lifecycle}`;
       if (pageSays && statedOut(pageSays)) excluded.push({ id, name, reason, held: false, position });
-      else keep(`The lineup document now reads as "${reason}", but the model's own page does not say so`);
+      else keep(`The lineup document now reads as "${reason}", but the model's own page ${pageSays ? "does not say so" : "could not be read in this run"}`);
       return;
     }
+    // Wording about it there that is not a reviewed value never removes it and never passes quietly.
+    if (m.undecided) { keep(`Its entry in an older section says something this site cannot classify: ${m.undecided}`.slice(0, 300)); return; }
     const status = pageSays ? resolveStatus(m, pageSays) : null;
     if (status?.modelClass === "other") excluded.push({ id, name, reason: "Not a general text model", held: false, position });
     else if (status?.lifecycle === "preview" || status?.lifecycle === "deprecated") excluded.push({ id, name, reason: `Provider marks it ${status.lifecycle}`, held: false, position });

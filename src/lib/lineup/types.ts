@@ -82,7 +82,7 @@ export type ConfirmationResult = Confirmation | { error: string };
  * row annotation, the heading of a group such as previous or shut-down
  * models). Leave them out when nothing is stated.
  */
-export interface AlsoListed { id: string; url: string; lifecycle?: Lifecycle; modelClass?: ModelClass }
+export interface AlsoListed { id: string; url: string; lifecycle?: Lifecycle; modelClass?: ModelClass; /** Wording about it there that is not a reviewed value (an unknown label, a callout, an unreviewed group): the model is held. */ undecided?: string }
 export interface DiscoveryResult {
   models: DiscoveredModel[];
   watch: WatchEntry[];

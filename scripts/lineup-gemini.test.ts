@@ -781,3 +781,46 @@ test("a model still filed below a newer family and marked deprecated there is re
   // Today's documents: nothing below the current family is stated about a published model.
   assert.deepEqual(heldEntries(runWith(today(), previous).lineup), []);
 });
+
+// ---- Round 9: everything the page says about a model filed below the current section --------
+
+test("an older-section model marked in any way the site has not reviewed is held, and the previous-models group states deprecated (review 8 A1)", () => {
+  const previous = previousOf(todayLineup());
+  const xenon = cardOf(fixture("models-invented.md"), "Gemini 9 Xenon");
+  const launched = (body: string) => sectionAbove(body, '## Gemini 9  {% id="gemini-9" %}', xenon);
+  const toPrevious = (body: string) => change(withoutHydrogen(body), "  * Endpoint\n\n  ---\n\n  * [Gemini Robotics ER 1.6]",
+    "  * Endpoint\n\n  ---\n\n  * [Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen)\n  * Fast everyday model.\n  * \x60gemini-4-hydrogen\x60\n\n  ---\n\n  * [Gemini Robotics ER 1.6]");
+  const annotated = (note: string) => (body: string) => change(body, "[Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen)\n", `[Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen) (${note})\n`);
+  const badged = (badge: string) => (body: string) => change(body, 'title="Gemini 4 Hydrogen" variant="model-card"', `badge="${badge}" title="Gemini 4 Hydrogen" variant="model-card"`);
+  const hydrogenRow = "  * \x60gemini-4-hydrogen\x60\n  * November 12, 2026\n  * No shutdown date announced";
+  const dated = change(fixture("deprecations.md"), hydrogenRow, "  * \x60gemini-4-hydrogen\x60\n  * November 12, 2026\n  * June 1, 2027");
+  const cases: [string, (body: string) => string][] = [
+    ["moved to the previous-models group with no label", toPrevious],
+    ["family callout naming it", (body) => change(body, "  \x60gemini-4-argon\x60 is [deprecated]", "  \x60gemini-4-hydrogen\x60 is deprecated. \x60gemini-4-argon\x60 is [deprecated]")],
+    ["annotation with a date", annotated("Deprecated; shuts down June 1, 2027")],
+    ["lower-case annotation", annotated("deprecated")],
+    ["Retired annotation", annotated("Retired")],
+    ["Legacy badge", badged("Legacy")],
+    ["Shut down badge", badged("Shut down")],
+  ];
+  for (const [what, edit] of cases) for (const [layout, body] of [["below a new family", launched(edit(fixture("models.md")))], ...(what.startsWith("moved") ? [["without a new family", edit(fixture("models.md"))]] : [])] as const) {
+    const run = runWith({ ...today(), [LINEUP]: body, [DEPRECATIONS]: dated, [page("gemini-9-xenon")]: fixture("gemini-9-xenon.md") }, previous);
+    const entry = run.lineup.excluded.find((e) => e.id === "gemini-4-hydrogen"), shown = run.lineup.entries.some((m) => m.id === "gemini-4-hydrogen");
+    const label = `${what}, ${layout}`;
+    assert.equal(run.error, null, label);
+    assert.ok(entry, `${label}: recorded`);
+    assert.ok(entry.held ? shown && entry.shown : !shown && entry.reason === "Provider marks it deprecated", `${label}: ${entry.held} ${entry.reason}`);
+  }
+  // The unlabelled move to the previous-models group is a stated removal when the dated row agrees.
+  const moved = runWith({ ...today(), [LINEUP]: toPrevious(fixture("models.md")), [DEPRECATIONS]: dated }, previous);
+  assert.deepEqual([moved.lineup.entries.map((m) => m.id), moved.lineup.excluded.find((e) => e.id === "gemini-4-hydrogen")?.held], [TODAY_IDS.slice(0, 2), false]);
+  // Today's documents: the six models of the previous-models group are filed as deprecated and change nothing.
+  const filed = discover(today()).alsoListed ?? [];
+  const lineup = fixture("models.md"), groupStart = lineup.indexOf("## Previous models"), previousGroup = lineup.slice(groupStart, lineup.indexOf("\n## ", groupStart + 1));
+  const inGroup = filed.filter((m) => previousGroup.includes("\x60" + m.id + "\x60"));
+  assert.equal(inGroup.length, 6);
+  // Only the lifecycle words in some of their names are noted; neither the group heading nor its callout is.
+  assert.ok(inGroup.every((m) => m.lifecycle === "deprecated" && (m.undecided ?? "").split("; ").every((note) => !note || / in the name or code$/.test(note))));
+  const stored = runWith(today(), previous);
+  assert.deepEqual([stored.error, stored.lineup.entries.map((m) => m.id), heldEntries(stored.lineup)], [null, TODAY_IDS, []]);
+});
