@@ -47,7 +47,7 @@ Evidence: `/tmp/llm-frontier-evidence/` contains build/prerender/test logs, both
 browser attempts, settled WebKit results, source and final review records, native
 captures and source hashes. The [task record](frontier-models.md) explains the
 user-approved storage-lock exception. Profile maintenance is
-[documented separately](../../content/frontier-models.md).
+[documented separately](../model-discovery-runbook.md).
 
 ## Previews
 

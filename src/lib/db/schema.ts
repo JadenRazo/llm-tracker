@@ -19,6 +19,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   serial,
   text,
   timestamp,
@@ -200,7 +201,8 @@ export const pollerRuns = pgTable(
 export type PollerRun = typeof pollerRuns.$inferSelect;
 export type NewPollerRun = typeof pollerRuns.$inferInsert;
 
-// Frontier automation is additive; accepted evidence is separate from HTTP cache.
+// Retired single-model profile tables: nothing reads or writes them. Declared so
+// that no schema tool proposes dropping them; removing the data needs approval.
 export const frontierDocuments = pgTable("frontier_documents", {
   url: text("url").primaryKey(),
   provider: text("provider").notNull(),
@@ -234,10 +236,52 @@ export const benchmarkSnapshots = pgTable("benchmark_snapshots", {
   error: text("error"),
 });
 
+// Retired with frontierDocuments and frontierRevisions above.
 export const frontierStates = pgTable("frontier_states", {
   provider: text("provider").primaryKey(),
   revisionId: text("revision_id").references(() => frontierRevisions.id),
   attemptedAt: timestamp("attempted_at", { withTimezone: true, mode: "date" }),
   error: text("error"),
   paused: boolean("paused").notNull().default(false),
+});
+
+// Model lineups and per-field profiles. Additive; the frontier tables above stay
+// so an earlier web build keeps rendering during and after a failed deploy.
+export const lineupStates = pgTable("lineup_states", {
+  provider: text("provider").primaryKey(),
+  /** Published lineup in the provider's order (DiscoveredModel[]). */
+  entries: jsonb("entries").$type<unknown[]>().notNull().default(sql`'[]'::jsonb`),
+  excluded: jsonb("excluded").$type<unknown[]>().notNull().default(sql`'[]'::jsonb`),
+  watch: jsonb("watch").$type<unknown[]>().notNull().default(sql`'[]'::jsonb`),
+  flagshipId: text("flagship_id"),
+  /** Last successful discovery. */
+  discoveredAt: timestamp("discovered_at", { withTimezone: true, mode: "date" }),
+  attemptedAt: timestamp("attempted_at", { withTimezone: true, mode: "date" }),
+  /** Last discovery error; the stored lineup is kept. */
+  error: text("error"),
+});
+
+/** Never deleted when a model leaves the lineup, so its page keeps working. */
+export const modelProfiles = pgTable("model_profiles", {
+  provider: text("provider").notNull(),
+  modelId: text("model_id").notNull(),
+  name: text("name").notNull(),
+  /** ProfileFields */
+  fields: jsonb("fields").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  /** [{ url, hash }] of the last enrichment attempt. */
+  sources: jsonb("sources").$type<{ url: string; hash: string | null }[]>().notNull().default(sql`'[]'::jsonb`),
+  identityError: text("identity_error"),
+  firstListedAt: nowTz("first_listed_at"),
+  attemptedAt: timestamp("attempted_at", { withTimezone: true, mode: "date" }),
+}, (t) => ({ pk: primaryKey({ columns: [t.provider, t.modelId] }) }));
+
+/** Replaceable HTTP cache of fetched official documents. */
+export const lineupDocuments = pgTable("lineup_documents", {
+  url: text("url").primaryKey(),
+  provider: text("provider").notNull(),
+  body: text("body").notNull(),
+  hash: text("hash").notNull(),
+  etag: text("etag"),
+  lastModified: text("last_modified"),
+  fetchedAt: nowTz("fetched_at"),
 });

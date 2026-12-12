@@ -15,10 +15,11 @@ import { DataUnavailable } from "@/components/ui/data-unavailable";
 import type { LoadResult } from "@/lib/load-result";
 import { PROVIDERS } from "@/lib/providers";
 import { getProviderMeta, getProviderStyle } from "@/lib/provider-meta";
-import { FrontierModelCards } from "@/components/frontier/model-cards";
-import { FrontierSourceNote } from "@/components/frontier/source-note";
-import { TaskGuide } from "@/components/frontier/task-guide";
-import { getFrontierData } from "@/lib/frontier/read";
+import { FlagshipCards } from "@/components/lineup/flagship-cards";
+import { LineupSourceNote } from "@/components/lineup/source-note";
+import { TaskGuide } from "@/components/lineup/task-guide";
+import { getLineup } from "@/lib/lineup/read";
+import { lineupView, taskGuidance } from "@/lib/lineup/view";
 
 export const metadata: Metadata = {
   title: {
@@ -105,7 +106,7 @@ export default function HomePage() {
         </div>
         <div className="frontier-intro-actions"><Link href="/compare" className="frontier-button">Compare models <ArrowRight size={18} aria-hidden /></Link><a href="#latest-updates" className="frontier-secondary">Catch up on releases ↓</a></div>
       </section>
-      <Suspense fallback={<p role="status" className="comparison-explainer">Loading verified model profiles…</p>}><FrontierOpening asOf={asOf} /></Suspense>
+      <Suspense fallback={<p role="status" className="comparison-explainer">Loading the model lineups…</p>}><FrontierOpening asOf={asOf} /></Suspense>
       <div className="frontier-updates-heading" id="latest-updates"><div><p className="intro-kicker">Keep up with what changes</p><h2>Meanwhile, in AI.</h2></div><Link href="/subscribe" className="intro-subscribe"><Rss size={16} aria-hidden />Follow the feed <ArrowUpRight size={16} aria-hidden /></Link></div>
       <Suspense fallback={<p className="comparison-explainer" role="status">Loading the latest updates…</p>}><LatestUpdates /></Suspense>
     </div>
@@ -113,8 +114,12 @@ export default function HomePage() {
 }
 
 async function FrontierOpening({ asOf }: { asOf: string }) {
-  const data = await getFrontierData();
-  return <><section aria-labelledby="frontier-heading"><div className="dashboard-section-heading"><h2 id="frontier-heading">The frontier lineup</h2><span>One frontier pick per lab · Checked every two hours</span></div><FrontierModelCards asOf={asOf} models={data.current} /><FrontierSourceNote models={data.current} /></section><TaskGuide models={data.current} asOf={asOf} /></>;
+  // null: the lineups could not be read. Never bundled or older data instead.
+  const providers = lineupView(await getLineup(), asOf);
+  const flagships = (providers ?? []).flatMap((p) => (p.flagship ? [p.flagship] : []));
+  return <><section aria-labelledby="frontier-heading"><div className="dashboard-section-heading"><h2 id="frontier-heading">The frontier lineup</h2><span>The first model of each lab’s current lineup · From official documentation</span></div>
+    {providers === null ? <DataUnavailable what="The model lineup" /> : <><FlagshipCards providers={providers} />{flagships.length > 0 && <LineupSourceNote models={flagships} />}</>}
+  </section>{flagships.length > 0 && <TaskGuide tasks={taskGuidance(flagships, asOf)} />}</>;
 }
 
 // Feed reads are independent of the shared frontier snapshot.

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import type { Provider } from "@/lib/providers";
 import { comparison, effortLabel, formatInterval, formatScore, harnessLabel } from "@/lib/benchmarks/compare";
-import { compareHref, launchSiblings } from "@/lib/benchmarks/selection";
+import { compareHref } from "@/lib/benchmarks/selection";
 import { getTrackedModels } from "@/lib/benchmarks/view";
 
 /** One model's published results, and the comparisons a reader is likely to want next. */
@@ -10,9 +10,9 @@ export async function ModelBenchmarks({ model }: { model: { id: string; name: st
   const tracked = await getTrackedModels();
   const table = comparison([model], tracked.byModel);
   const rows = [...table.defaults, ...table.more].filter((row) => row.cells[0].primary || row.cells[0].reported.length);
-  const entry = tracked.models.find((m) => m.id === model.id);
-  const siblings = entry ? launchSiblings(entry, tracked.models, 2) : [];
-  const otherLabs = tracked.frontier.current.filter((pick) => pick.provider !== model.provider && pick.id !== model.id);
+  // Neighbours in the provider's own lineup order, and the other labs' flagships.
+  const siblings = tracked.listed.some((m) => m.id === model.id) ? tracked.listed.filter((m) => m.provider === model.provider && m.id !== model.id).slice(0, 2) : [];
+  const otherLabs = tracked.flagships.filter((pick) => pick.provider !== model.provider && pick.id !== model.id);
   const links = [
     ...siblings.map((sibling) => ({ label: <>{model.name}<small>vs</small>{sibling.name}</>, href: compareHref([model.id, sibling.id]), key: sibling.id })),
     ...(otherLabs.length ? [{ label: <>{model.name}<small>vs</small>{otherLabs.map((m) => m.name).join(" and ")}</>, href: compareHref([model.id, ...otherLabs.map((m) => m.id)]), key: "labs" }] : []),

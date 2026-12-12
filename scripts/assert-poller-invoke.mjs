@@ -18,6 +18,9 @@
 
 import { readFile } from "node:fs/promises";
 
+// Source errors can quote fetched documents: escape them so they stay inside one annotation.
+const annotation = (value) => String(value ?? "").replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A").slice(0, 1000);
+
 const [fn, responsePath] = process.argv.slice(2);
 if (!fn || !responsePath) {
   console.error("usage: assert-poller-invoke.mjs <function-name> <response.json>");
@@ -32,8 +35,9 @@ if (!fn || !responsePath) {
  */
 let EXPECTED_SOURCES = {};
 try {
+  // POLLER_MANIFEST points tests at their own manifest (or at none).
   const manifest = JSON.parse(
-    await readFile(new URL("../poller-manifest.json", import.meta.url), "utf8"),
+    await readFile(process.env.POLLER_MANIFEST ?? new URL("../poller-manifest.json", import.meta.url), "utf8"),
   );
   EXPECTED_SOURCES = manifest.tierSourceCounts ?? {};
 } catch {
@@ -63,22 +67,22 @@ if (ran > 0 && err === ran) {
   console.error(
     `::error::${fn} (tier ${tier}) had ALL ${ran} sources fail — systemic, not a flaky upstream`,
   );
-  for (const s of sources) console.error(`::error::  ${s.source}: ${s.error}`);
+  for (const s of sources) console.error(`::error::  ${annotation(s.source)}: ${annotation(s.error)}`);
   process.exit(1);
 }
 
 for (const s of sources) {
-  if (s.error) console.log(`::warning::${fn} source ${s.source} failed: ${s.error}`);
+  if (s.error) console.log(`::warning::${fn} source ${annotation(s.source)} failed: ${annotation(s.error)}`);
 }
 
-// Frontier publication is a required prerequisite for the new web release.
-// A failed SQL write must not pass on an older still-fresh accepted profile.
-if (tier === 3) {
-  const frontier = sources.filter((s) => s.source.startsWith("frontier_"));
-  if (frontier.length !== 3 || frontier.some((s) => s.error || !["ok", "unchanged"].includes(s.status))) {
-    console.error("::error::All three frontier sources must complete successfully before web activation");
-    process.exit(1);
-  }
+// The lineup sources must be part of their tier: a build that lost them would
+// leave the pages without data. Whether they SUCCEEDED today depends on the
+// providers' documentation, so their errors are warnings like any other
+// source's; assert-lineup-status.mjs then checks that a stored lineup exists.
+const required = { 1: "lineup_", 3: "frontier_" }[tier];
+if (required && sources.filter((s) => s.source.startsWith(required)).length !== 3) {
+  console.error(`::error::${fn} (tier ${tier}) did not run all three "${required}*" sources`);
+  process.exit(1);
 }
 
 console.log(`${fn}: tier ${tier}, ${ran} source(s) ran, ${err} failing (tolerated)`);

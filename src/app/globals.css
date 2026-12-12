@@ -31,6 +31,9 @@
 .frontier-source-note p + p { margin-top: 5px; }
 .frontier-source-note strong { color: var(--color-text-secondary); font-weight: 500; }
 .frontier-source-note.needs-review { border-left: 3px solid var(--color-gold); padding-left: 14px; }
+/* A field the latest check could not confirm: pending reads muted, a kept value carries its own date. */
+[data-field-state="pending"] { color: var(--color-text-muted); }
+.field-caveat { display: block; margin-top: 2px; color: var(--color-gold); font: 400 12px/1.6 var(--font-sans); }
 .task-guide { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.6fr); gap: 40px; border-top: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); padding: 32px 0; margin: 36px 0 48px; }
 .task-guide h2 { font-size: 28px; line-height: 1.25; }
 .task-guide-intro > p:last-child { margin-top: 12px; color: var(--color-text-muted); font-size: 14px; }

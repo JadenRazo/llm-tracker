@@ -20,7 +20,7 @@
 import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { tryGetDb } from "@/lib/db";
-import { frontierHealth } from "@/lib/frontier/health";
+import { lineupHealth, lineupReasons } from "@/lib/lineup/health";
 import { benchmarkHealth } from "@/lib/benchmarks/read";
 import { SOURCE_REGISTRY } from "@/lib/sources/registry";
 import { LAST_GOOD_LOOKBACK_SECONDS, staleSources, type SourceState } from "@/lib/source-health";
@@ -31,6 +31,10 @@ export const dynamic = "force-dynamic";
 
 /** The slowest tier runs every 2h, so no poll inside 3h means the scheduler is stuck. */
 const MAX_POLL_AGE_SECONDS = 3 * 60 * 60;
+const iso = (value: string | Date | null | undefined) => {
+  const time = value ? new Date(value).getTime() : NaN;
+  return Number.isFinite(time) ? new Date(time).toISOString() : null;
+};
 /** A source erroring this long has stopped being a blip. */
 const MAX_SOURCE_ERROR_AGE_SECONDS = 6 * 60 * 60;
 
@@ -114,9 +118,9 @@ export async function GET(): Promise<NextResponse> {
     // nothing, and recorded "skipped". A source already listed as failing is
     // not repeated here.
     const stale = staleSources(rows, now).filter((key) => !failing.includes(key));
-    const frontier = await frontierHealth(db).catch(() => ({ ok: false, providers: [], reason: "Frontier state unavailable" }));
+    const lineup = await lineupHealth(db).catch(() => ({ ok: false, providers: [], reason: "Lineup state unavailable" }));
     const reasons: string[] = [];
-    if (!frontier.ok) reasons.push("frontier profiles need attention");
+    if (!lineup.ok) reasons.push(...("reason" in lineup ? ["lineup: state unavailable"] : lineupReasons(lineup)));
     if (stale.length) reasons.push(`sources stale: ${stale.join(", ")}`);
     if (lastPollAgeSeconds === null) reasons.push("no poller run recorded");
     else if (lastPollAgeSeconds > MAX_POLL_AGE_SECONDS) {
@@ -131,8 +135,15 @@ export async function GET(): Promise<NextResponse> {
         db: "up",
         lastPollAt: lastPollAt?.toISOString() ?? null,
         lastPollAgeSeconds,
-        sources: { total: SOURCE_REGISTRY.length, failing, neverRan, stale },
-        frontier,
+        sources: {
+          total: SOURCE_REGISTRY.length, failing, neverRan, stale,
+          // Every registry source with its latest run and latest good read, for alerting.
+          detail: SOURCE_REGISTRY.map((d) => {
+            const row = rows.find((r) => r.source === d.key);
+            return { source: d.key, tier: d.tier, status: row?.status ?? null, lastRunAt: iso(row?.startedAt), lastGoodAt: iso(row?.lastGoodAt) };
+          }),
+        },
+        lineup,
         // Detail only. A benchmark feed that stops refreshing already appears
         // under `sources.failing` or `sources.stale`, which decide `ok`.
         benchmarks: await benchmarkHealth(db),
