@@ -44,6 +44,18 @@ export async function gh(...ghArgs) {
   return stdout;
 }
 
+/**
+ * A gh --json list. gh prints nothing at all, not [], when a list that it
+ * filters itself has no match (seen with `gh label list --search`, gh 2.95.0).
+ */
+export function parseGhList(out) {
+  const text = String(out ?? "").trim();
+  if (!text) return [];
+  const list = JSON.parse(text);
+  if (!Array.isArray(list)) throw new Error("gh did not return a list");
+  return list;
+}
+
 /** One attempt to read the health body: { body } or { error }. */
 async function readHealthOnce(args) {
   if (args["health-file"]) {
@@ -118,7 +130,7 @@ async function listOpenIssues(repo, args, ghFn = gh) {
   }
   if (!repo) throw new Error("no repository: set GITHUB_REPOSITORY or pass --repo");
   const out = await ghFn("issue", "list", "--repo", repo, "--label", LABEL, "--state", "open", "--limit", "200", "--json", "number,title,body");
-  const issues = JSON.parse(out);
+  const issues = parseGhList(out);
   // The label can only be set by someone with triage access; the marker is
   // still required, so an unrelated labelled issue is ignored.
   return issues.filter((i) => parseMarker(i.body) !== null);
@@ -126,7 +138,7 @@ async function listOpenIssues(repo, args, ghFn = gh) {
 
 async function ensureLabel(repo, ghFn = gh) {
   const out = await ghFn("label", "list", "--repo", repo, "--search", LABEL, "--json", "name", "--limit", "100");
-  if (JSON.parse(out).some((l) => l.name === LABEL)) return;
+  if (parseGhList(out).some((l) => l.name === LABEL)) return;
   await ghFn("label", "create", LABEL, "--repo", repo, "--color", "B60205", "--description", "A data source has stopped reading its upstream");
 }
 
@@ -175,7 +187,7 @@ export async function runDrill({ repo, dryRun = false, ghFn = gh, clock = () => 
     if (!Array.isArray(issues)) throw new Error("--issues-file must hold a JSON array");
   } else {
     // Every open issue, labelled or not, so a stray marker is still found.
-    issues = JSON.parse(await ghFn("issue", "list", "--repo", repo, "--state", "open", "--limit", "500", "--json", "number,title,body"));
+    issues = parseGhList(await ghFn("issue", "list", "--repo", repo, "--state", "open", "--limit", "500", "--json", "number,title,body"));
   }
   const openedAt = clock();
   const opened = planDrillOpen({ issues, now: openedAt, healthUrl });
