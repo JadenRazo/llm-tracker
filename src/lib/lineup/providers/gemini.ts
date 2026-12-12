@@ -147,13 +147,24 @@ function onlyBlock(body: string, open: string, close: string, message: string): 
   need(found.length === 1, message);
   return found[0].inner;
 }
+/**
+ * indexOf for a scan that only moves forward: a found position is reused until
+ * the scan passes it, and "not found" is final, so many opening tags sharing
+ * one distant (or missing) closer cost one search, not one each.
+ */
+function forward(body: string, needle: string): (from: number) => number {
+  let last = -2;
+  return (from) => (last === -1 || last >= from ? last : (last = body.indexOf(needle, from)));
+}
+/** Longest tag read; a longer one is broken markup. */
+const MAX_TAG = 4000;
 /** Each "open ... %}" tag. */
 function tags(body: string, open: string): string[] {
-  const found: string[] = [];
+  const found: string[] = [], tagEnd = forward(body, "%}");
   for (let at = body.indexOf(open); at >= 0; at = body.indexOf(open, at + 1)) {
-    const end = body.indexOf("%}", at);
+    const end = tagEnd(at);
     if (end < 0) break;
-    found.push(body.slice(at, end + 2));
+    if (end - at <= MAX_TAG) found.push(body.slice(at, end + 2));
   }
   return found;
 }
@@ -201,18 +212,25 @@ const pageUrl = (slug: string) => `${ORIGIN}${MODEL_PATH}${slug}.md`;
 interface Card { title: string; code: string | null; slug: string | null; badge: string | null; description: string; api: string | null; inner: string }
 /** Every "{% card ... %}" of a section, block or self-closing, of any variant. */
 function cards(body: string): Card[] {
-  const found: Card[] = [];
-  let at = 0;
+  const found: Card[] = [], tagEnds = forward(body, "%}"), closes = forward(body, "{% /card %}");
+  let at = 0, broken = false;
   for (;;) {
     const start = body.indexOf("{% card ", at);
     if (start < 0) return found;
-    const tagEnd = body.indexOf("%}", start);
+    const tagEnd = tagEnds(start);
     if (tagEnd < 0) return found;
+    if (tagEnd - start > MAX_TAG) {
+      // Broken markup: recorded once as a card that cannot be read, never parsed per occurrence.
+      if (!broken) found.push({ title: "", code: null, slug: null, badge: null, description: "", api: null, inner: "" });
+      broken = true;
+      at = start + 1;
+      continue;
+    }
     const tag = body.slice(start, tagEnd + 2), attrs = attributes(tag);
     let inner = "";
     at = tagEnd + 2;
     if (!tag.endsWith("/%}")) {
-      const end = body.indexOf("{% /card %}", at);
+      const end = closes(at);
       if (end >= 0) { inner = body.slice(at, end); at = end; }
     }
     const specs = new Map<string, string>();
@@ -274,9 +292,13 @@ const SPECIAL_API = "Live API (WebSocket) only";
  * use it. Vocabulary alone ("modernizing legacy code", "a mode in beta") is not
  * a statement, and neither is a limit on a quantity or feature ("limited to
  * certain regions", "limited to enterprise-grade image sizes"): access is
- * limited only to a named kind of organization, customer or user.
+ * limited only to a named kind of organization, customer or user, or by
+ * application or invitation. Availability or a limit qualified by a platform,
+ * API or feature ("available in preview on the Live API", "limited to
+ * enterprise customers for provisioned throughput") is about that feature.
+ * Launch copy ("available to developers through the API") has no limiting word.
  */
-const STATUS_STATEMENT = /\b(?:is|are|remains?|has been|have been|will be)\s(?:(?:currently|now|still|only)\s){0,2}(?:in\s(?:(?:a|an|public|private|limited|early)\s){0,2}(?:preview|beta|experimental)\b|(?:an?\s)?(?:experimental|preview|beta)\s(?:model|release|version)\b|available\sonly\b|only\savailable\b|(?:limited|restricted)\sto\s(?:(?:approved|select(?:ed)?|verified|allowlisted|trusted|certain|enterprise)\s){1,2}(?:organi[sz]ations?|customers|users|developers|projects|partners|accounts)\b|deprecated\b|retired\b|shut\sdown\b|being\s(?:retired|deprecated|shut\sdown)\b)|\bavailable\sin\s(?:(?:a|an|public|private|limited|early)\s){0,2}(?:preview|beta)\b|\b(?:only\s)?available\s(?:only\s)?to\s(?:(?:approved|select(?:ed)?|verified|allowlisted|trusted|certain|enterprise)\s){1,2}(?:organi[sz]ations?|customers|users|developers|projects|partners|accounts)\b|\brequires?\s(?:prior\s)?approval\b|\bfor\s(?:approved|verified|allowlisted)\s(?:organi[sz]ations?|customers|users|developers|projects|partners|accounts)\b|\b(?:research|limited|private)\spreview\b/i;
+const STATUS_STATEMENT = /\b(?:is|are|remains?|has been|have been|will be)\s(?:(?:currently|now|still|only)\s){0,2}(?:in\s(?:(?:a|an|public|private|limited|early)\s){0,2}(?:preview|beta|experimental)\b|(?:an?\s)?(?:experimental|preview|beta)\s(?:model|release|version)\b|available\sonly\b|only\savailable\b|(?:limited|restricted)\sto\s(?:(?:approved|select(?:ed)?|verified|allowlisted|trusted|certain|enterprise)\s){1,2}(?:organi[sz]ations?|customers|users|developers|projects|partners|accounts)\b(?!\s(?:on|in|through|via|for|with|when)\s)|deprecated\b|retired\b|shut\sdown\b|being\s(?:retired|deprecated|shut\sdown)\b)|\bavailable\sin\s(?:(?:a|an|public|private|limited|early)\s){0,2}(?:preview|beta)\b(?!\s(?:on|in|through|via|for|with|when)\s)|\b(?:only\s)?available\s(?:only\s)?to\s(?:(?:approved|select(?:ed)?|verified|allowlisted|trusted|certain|enterprise)\s){1,2}(?:organi[sz]ations?|customers|users|developers|projects|partners|accounts)\b(?!\s(?:on|in|through|via|for|with|when)\s)|\b(?:available\s)?(?:only\s)?by\s(?:application|invitation)\b|\brequires?\s(?:prior\s)?approval\b|\bfor\s(?:approved|verified|allowlisted)\s(?:organi[sz]ations?|customers|users|developers|projects|partners|accounts)\b|\b(?:research|limited|private)\spreview\b/i;
 type Statement = { kind: "deprecated" | "preview" | "access"; sentence: string };
 interface Found extends Statement { subject: string; ids: string[] }
 /** Words between a subject and its status ("X is a research preview", "Access to X requires approval"). */
@@ -304,7 +326,9 @@ function statusStatements(text: string): Found[] {
   return found;
 }
 /** The subjects that are exactly this model: its backticked ID, its name, or both. */
-const ownSubjects = (id: string, name: string) => ["`" + id + "`", name, `${name} (\`${id}\`)`];
+const ownSubjects = (id: string, name: string) => ["`" + id + "`", name, `${name} (\`${id}\`)`, `The ${name} model`, `${name} model`, `The \`${id}\` model`];
+/** A subject that lists backticked IDs ("`a` and `b`"): a statement about each of them. */
+const ID_LIST = /^`[a-z0-9][a-z0-9._-]{0,99}`(?:(?:,\s(?:and\s)?|\sand\s)`[a-z0-9][a-z0-9._-]{0,99}`){1,20}$/;
 /**
  * Status statements in a text whose subject is this model; statements about
  * anything else (another model, a feature, a tier, an API) are not this
@@ -314,14 +338,14 @@ const ownSubjects = (id: string, name: string) => ["`" + id + "`", name, `${name
  */
 function statements(text: string, id: string, name: string, pronouns: boolean | "loose"): Statement[] {
   const own = ownSubjects(id, name);
-  return statusStatements(text).filter((s) => s.sentence.startsWith("(a passage") || (pronouns === "loose" ? !s.ids.length || s.ids.includes(id) : own.includes(s.subject) || (pronouns && PRONOUNS.has(s.subject.toLowerCase()))));
+  return statusStatements(text).filter((s) => s.sentence.startsWith("(a passage") || (pronouns === "loose" ? !s.ids.length || s.ids.includes(id) : own.includes(s.subject) || (s.ids.includes(id) && ID_LIST.test(s.subject)) || (pronouns && PRONOUNS.has(s.subject.toLowerCase()))));
 }
 /** Statements of shared text (a family's callouts) indexed by subject, so each entry is a lookup. */
 function bySubject(texts: string[]): Map<string, Statement[]> {
   const index = new Map<string, Statement[]>();
   for (const text of texts) for (const s of statusStatements(text)) {
-    const key = s.sentence.startsWith("(a passage") ? "" : s.subject;
-    index.set(key, [...(index.get(key) ?? []), s].slice(0, 5));
+    const keys = s.sentence.startsWith("(a passage") ? [""] : ID_LIST.test(s.subject) ? s.ids.map((x) => "`" + x + "`") : [s.subject];
+    for (const key of keys) index.set(key, [...(index.get(key) ?? []), s].slice(0, 5));
   }
   return index;
 }
@@ -397,7 +421,7 @@ function family(section: Section, annotated: Section | undefined, seenAt: string
     // the card's own link; confirmation checks that page's model code.
     const id = card.code ?? (card.slug ? bySlug.get(card.slug) ?? null : null);
     if (!id || !card.title || !card.slug) {
-      items.push({ watch: { id: (id ?? card.slug ?? "").slice(0, 100), name: card.title.slice(0, 120) || null, evidence: evidence(`card in ${where}`),
+      items.push({ watch: { id: (id ?? card.slug ?? "").slice(0, 100), name: card.title.slice(0, 120) || null, evidence: evidence(`card in ${where}`), ...(card.slug ? { url: pageUrl(card.slug) } : {}),
         reason: !id ? `Card in ${where} without a readable model ID` : !card.title ? `Card in ${where} without a title` : `Card in ${where} without a single model page link` } });
       continue;
     }
@@ -410,7 +434,7 @@ function family(section: Section, annotated: Section | undefined, seenAt: string
   // Not a link in a callout (a pointer to a replacement or a migration note), and not a model
   // that the page files as a card or table row in any section (an older model mentioned in passing).
   const strays = unfiledLinks([section.body, annotated?.body ?? ""], new Set([...used, ...filed]));
-  items.unshift(...strays.map((slug) => ({ watch: { id: slug, name: null, evidence: evidence(`link in ${where}`), reason: `Model page "${slug}" is linked in ${where} but is not a card or a readable table row` } })));
+  items.unshift(...strays.map((slug) => ({ watch: { id: slug, name: null, url: pageUrl(slug), evidence: evidence(`link in ${where}`), reason: `Model page "${slug}" is linked in ${where} but is not a card or a readable table row` } })));
   const models = items.flatMap((i) => ("model" in i ? [i.model] : []));
   return {
     items,
@@ -481,7 +505,7 @@ function discover(doc: (url: string) => string | null, seenAt: string): Discover
     const text = s?.before ?? "";
     const found = unfiledLinks([text], filed).map((slug) => ({ id: slug, reason: `Model page "${slug}" is linked outside any model family section` }));
     if (text.includes("{% card ")) found.unshift({ id: "", reason: "A card sits outside any model family section" });
-    for (const f of found) watch.push({ id: f.id, name: null, evidence: [{ kind: "docs-lineup", url: LINEUP, seenAt, note: "outside sections" }], position: position++, reason: f.reason });
+    for (const f of found) watch.push({ id: f.id, name: null, evidence: [{ kind: "docs-lineup", url: LINEUP, seenAt, note: "outside sections" }], position: position++, reason: f.reason, ...(f.id ? { url: pageUrl(f.id) } : {}) });
   };
   for (let i = 0; i <= start; i++) outside(all[i]);
   for (let i = start; i < all.length && looksLikeFamily(all[i]); i++) {
@@ -748,6 +772,9 @@ function pricingPageSection(ctx: DetailContext): string | null {
 
 // ---- Availability -------------------------------------------------------------
 
+function listedAsDeprecated(ctx: DetailContext): boolean {
+  try { deprecationRow(ctx); return true; } catch { return false; }
+}
 function deprecationRow(ctx: DetailContext): { released: string; retires: string | null; deprecatedSection: boolean } {
   const matches: { released: string; shutdown: string; heading: string }[] = [];
   let heading = "", at = 0;
@@ -787,23 +814,28 @@ export const geminiAdapter: ProviderAdapter = {
   },
   discoveryDocuments: [LINEUP],
   discover,
-  confirmationDocuments: (model) => [model.url],
+  // The deprecations page only for an entry the lineup marks deprecated (see confirm).
+  confirmationDocuments: (model) => (model.lifecycle === "deprecated" ? [model.url, DEPRECATIONS] : [model.url]),
   confirm(ctx): Confirmation {
     const page = modelPage(ctx);
     checkIdentity(page, ctx.model);
     // Lifecycle only from the page's own status field; any other status statement about this model holds it.
     rejectPageStatements(page, ctx.model);
-    const lifecycle = versionStatus(page, ctx.model.id).lifecycle;
-    // Type: "chat" only when the page states text input and text output.
+    const version = versionStatus(page, ctx.model.id).lifecycle;
+    // Two official documents agree that this model is deprecated: the lineup's reviewed
+    // "Deprecated" value for this entry and a row of the deprecations page for exactly this ID.
+    // The deprecations row alone states nothing.
+    const lifecycle = ctx.model.lifecycle === "deprecated" && version !== "deprecated" && listedAsDeprecated(ctx) ? "deprecated" : version;
     let modelClass: ModelClass = "unknown";
     try {
       const inputs = modalities(page, "Inputs"), outputs = modalities(page, "Output");
-      // The supported-data-types row is the page's own statement of type. A general text model
-      // takes text and outputs only text; any other output (image, audio), or no text input,
-      // states a special-purpose model. Captured pages list "Text" alone; the wording of an
-      // image-output page ("Image and Text") is UNVERIFIED, since none was captured, and an
-      // output value modalities() does not recognise throws, so the type stays unknown (held).
-      modelClass = outputs.length === 1 && outputs[0] === "text" && inputs.includes("text") ? "chat" : "other";
+      // The supported-data-types row is the page's own statement of type. Text in and text as
+      // the only output states a general text model; outputs without text state a special-purpose
+      // one. Text plus another output (a text model that also draws or speaks), or text output
+      // without text input, is not decided by this row: unknown, so the model is held. Captured
+      // general pages list "Text" alone; other output wording is UNVERIFIED (none captured), and
+      // an output value modalities() does not recognise throws, so the type stays unknown.
+      modelClass = !outputs.includes("text") ? "other" : outputs.length === 1 && inputs.includes("text") ? "chat" : "unknown";
     } catch { modelClass = "unknown"; }
     return { lifecycle, modelClass };
   },

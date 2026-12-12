@@ -356,18 +356,48 @@ test("catalog headings that disagree leave the model undecided, never quietly ou
 
 test("status sentences hold the model only when their subject is the model", () => {
   const novaPage = fixture("gpt-7-nova.md");
-  for (const sentence of ["GPT-7 Nova is available in preview.", "Released as a research preview.", "Your organization must be verified to use this model.", "It is currently in preview.", "Access to this model is limited to approved partners."]) {
+  for (const sentence of ["GPT-7 Nova is available in preview.", "Released as a research preview.", "Your organization must be verified to use this model.", "It is currently in preview.", "Access to this model is limited to approved partners.", "GPT-7 Nova is available to a small group of trusted partners.", "Access to GPT-7 Nova is by application."]) {
     const { lineup } = lineupFor(withNova({ page: replaced(novaPage, "## Model details", sentence + "\n\n## Model details") }));
     assert.deepEqual([lineup.flagshipId, heldEntriesOf(lineup)], ["gpt-6.3-astra", ["gpt-7-nova"]], sentence);
     assert.ok(lineup.excluded[0].reason.includes(sentence.slice(0, 40)), sentence);
   }
   const astraPage = fixture("gpt-6.3-astra.md");
-  for (const sentence of ["Persistent reasoning is now in beta.", "Audio output is limited to 30 minutes per request.", "Structured outputs are limited to 100 properties.", "The Assistants API is deprecated."]) {
+  for (const sentence of ["Persistent reasoning is now in beta.", "Audio output is limited to 30 minutes per request.", "Structured outputs are limited to 100 properties.", "The Assistants API is deprecated.",
+    "GPT-6.3 Astra is limited to 922,000 input tokens per request.", "Ultrafast mode is in beta for GPT-6.3 Astra.",
+    // Launch copy is not a restriction.
+    "GPT-6.3 Astra is available to developers through the Responses API and Chat Completions.", "It is rolling out to all developers on paid tiers."]) {
     const docs = { ...today(), [page("gpt-6.3-astra")]: replaced(astraPage, "## Model details", sentence + "\n\n## Model details") };
     const { lineup } = lineupFor(docs);
     assert.deepEqual([lineup.flagshipId, lineup.entries.map((m) => m.id), lineup.excluded], ["gpt-6.3-astra", TODAY, []], sentence);
     assert.deepEqual(enrich(lineup.entries[0], docs).errors, [], sentence);
   }
+});
+
+test("introduction links that lag the featured list never move the flagship", () => {
+  const stored: PreviousLineup = { entries: lineupOf(today()).entries, flagshipId: "gpt-6.3-astra" };
+  const luna = "- [GPT-6 Luna](/api/docs/models/gpt-6-luna.md): Our most efficient model for focused, high-volume tasks.\n";
+  const run = (docs: Record<string, string>) => { const { lineup, result } = lineupFor(docs, stored); assert.doesNotThrow(() => assertUsableLineup(lineup, stored)); return { lineup, result }; };
+  // Today the introduction links three featured models: nothing comes of it while they are listed.
+  assert.deepEqual(discover(today()).watch, []);
+  // (a) The lowest model leaves the list; the introduction still links it. It stays shown, in its old place, held.
+  const a = run({ ...today(), [LINEUP]: replaced(fixture("models.md"), luna, "") });
+  assert.deepEqual(a.result.watch.map((w) => [w.id, w.url]), [["gpt-6-luna", page("gpt-6-luna")]]);
+  assert.equal(a.lineup.flagshipId, "gpt-6.3-astra");
+  assert.deepEqual(a.lineup.entries.map((m) => m.id), TODAY);
+  assert.deepEqual(heldEntriesOf(a.lineup), ["gpt-6-luna"]);
+  // (b) A new model replaces it while the introduction lags: the new model is published, the flagship stays.
+  const next = "- [GPT-6.4 Luna](/api/docs/models/gpt-6.4-luna.md): Our most efficient model for focused, high-volume tasks.\n";
+  const b = run({ ...today(), [LINEUP]: replaced(fixture("models.md"), luna, next), [CATALOG]: replaced(fixture("all.md"), luna, next + luna),
+    [page("gpt-6.4-luna")]: replaced(replaced(fixture("gpt-6-luna.md"), "# GPT-6 Luna\n", "# GPT-6.4 Luna\n"), "Model ID: `gpt-6-luna`", "Model ID: `gpt-6.4-luna`") }).lineup;
+  assert.equal(b.flagshipId, "gpt-6.3-astra");
+  assert.ok(b.entries.some((m) => m.id === "gpt-6.4-luna"));
+  assert.ok(!heldEntriesOf(b).includes("gpt-6.4-luna"));
+  // (c) A new model is listed first while the introduction still links a model no longer listed: the new model leads.
+  const docs = withNova();
+  docs[LINEUP] = replaced(docs[LINEUP], luna, "");
+  const c = run(docs).lineup;
+  assert.equal(c.flagshipId, "gpt-7-nova");
+  assert.deepEqual(heldEntriesOf(c), ["gpt-6-luna"]);
 });
 
 test("a price tied to a date outside the pricing table fails pricing alone", () => {
@@ -380,6 +410,9 @@ test("a price tied to a date outside the pricing table fails pricing alone", () 
   const p = enrich(astra, { ...docs, [page("gpt-6.3-astra")]: percent });
   verifiedExcept(p.fields, ["pricing"]);
   assert.match(p.errors[0], /^pricing: Price change stated outside the pricing table: Prices increase by 25% on January 1, 2027\./);
+  const noYear = enrich(astra, { ...docs, [page("gpt-6.3-astra")]: replaced(fixture("gpt-6.3-astra.md"), "## Model details", "Output prices increase by 25% on March 1.\n\n## Model details") });
+  verifiedExcept(noYear.fields, ["pricing"]);
+  assert.match(noYear.errors[0], /on March 1\./);
 });
 
 test("catalog headings state only negatives; an unreviewed or missing filing is held, never dropped", () => {

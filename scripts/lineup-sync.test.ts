@@ -697,6 +697,39 @@ dbTest("first stored lineup: a held entry above the flagship stops the release; 
   const at = fine.flagshipPosition!;
   assert.throws(() => gate({ ...fine, held: [{ id: "(no model link)", name: "(no model link)", reason: "Row has no model link", position: at, shown: false }] }), /first stored lineup holds \(no model link\)/);
   assert.ok(gate({ ...fine, held: [{ id: fine.flagshipId!, name: "Core", reason: "x", position: at, shown: true }] }).includes(`openai holds ${fine.flagshipId}: x (still shown)`));
+  // Counted as the flagship guard counts: a published model kept shown never is, wherever it sits.
+  assert.ok(gate({ ...fine, held: [{ id: "omega-2-classic", name: "Classic", reason: "x", position: -1, shown: true }] }).includes("openai holds omega-2-classic: x (still shown)"));
+});
+
+dbTest("a lineup watch entry that links a published model gone from the list keeps it shown in its old place; the flagship stays", async () => {
+  await reset();
+  const four: Listed[] = [{ id: "omega-3-core" }, { id: "omega-3-lite" }, { id: "omega-3-nano" }, { id: "omega-2-classic", name: "Omega 2 Classic" }];
+  await discoverLineup(P, db, fakeFetch(site(four)), adapters(fakeAdapter()));
+  assert.equal((await stateRow()).flagshipId, "omega-3-core");
+  // The list drops the fourth model while introductory prose above the list still links its page.
+  const base = fakeAdapter();
+  const prose = fakeAdapter({
+    discover(doc, seenAt) {
+      return { ...base.discover(doc, seenAt), watch: [{ id: "(link in introduction)", name: null, url: `${HOST}/models/omega-2-classic`, evidence: [{ kind: "docs-lineup" as const, url: LINEUP, seenAt }], reason: "Model link outside the list", position: -1 }] };
+    },
+  });
+  const expected = `openai ${LINEUP_HOLDS}: omega-2-classic: Listed by the provider, but unreadable: Model link outside the list (still shown)`;
+  for (let run = 0; run < 2; run++) {
+    const result = await discoverLineup(P, db, fakeFetch(site(four.slice(0, 3))), adapters(prose));
+    assert.equal(result.error, expected);
+    const state = await stateRow();
+    assert.equal(state.error, null);
+    assert.equal(state.flagshipId, "omega-3-core", "the old model never moves above the listed ones");
+    assert.deepEqual((await lineupOf()).entries.map((e) => [e.model.id, e.flagship]), [["omega-3-core", true], ["omega-3-lite", false], ["omega-3-nano", false], ["omega-2-classic", false]]);
+  }
+  const health = (await lineupHealth(db)).providers.find((p) => p.provider === P)!;
+  assert.equal(health.status, "degraded");
+  assert.deepEqual(health.held.map((e) => [e.id, e.position, e.shown]), [["omega-2-classic", 3, true]]);
+  assert.deepEqual(lineupReasons({ providers: [health] }), [`lineup: openai holds omega-2-classic: Listed by the provider, but unreadable: Model link outside the list (still shown)`]);
+  // A published model kept shown is not an unknown above the flagship: even a first lineup passes the gate, with a warning.
+  assert.equal(health.firstDiscovery, true);
+  const warnings = assertLineupStatus({ providers: ["claude", "gemini"].map((provider) => ({ ...health, provider, held: [] as typeof health.held })).concat(health) });
+  assert.ok(warnings.includes("openai holds omega-2-classic: Listed by the provider, but unreadable: Model link outside the list (still shown)"), warnings.join("\n"));
 });
 
 dbTest("politeness: a steady-state discovery run requests only the lineup documents", async () => {

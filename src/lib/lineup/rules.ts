@@ -30,6 +30,8 @@ export interface Lineup {
   excluded: ExcludedEntry[];
   watch: WatchEntry[];
   flagshipId: string | null;
+  /** Published entries carried over from the stored lineup because this run could not confirm them (each has a held entry). */
+  carried?: string[];
 }
 
 /** Most listed models whose own page one discovery run reads. */
@@ -118,7 +120,7 @@ export function confirmModels(adapter: Pick<ProviderAdapter, "confirm">, result:
 export function buildLineup(result: DiscoveryResult, allowed: (url: string) => boolean, confirmed: ReadonlyMap<string, ConfirmationResult>, previous: PreviousLineup | null = null): Lineup {
   const entries: DiscoveredModel[] = [], excluded: ExcludedEntry[] = [], watch: WatchEntry[] = [];
   const earlier = new Map((previous?.entries ?? []).map((m) => [m.id, m]));
-  const seen = new Set<string>();
+  const seen = new Set<string>(), carried = new Set<string>();
   for (const model of [...result.models].sort((a, b) => a.position - b.position)) {
     const id = model.id.slice(0, 100), name = model.name.trim().slice(0, 120) || id;
     const stated = (reason: string) => excluded.push({ id, name, reason, held: false, position: model.position });
@@ -127,7 +129,7 @@ export function buildLineup(result: DiscoveryResult, allowed: (url: string) => b
     // statement by the provider removes a model, never a sentence this code could not read.
     const hold = (reason: string) => {
       const before = earlier.get(model.id);
-      if (before) entries.push({ ...before, position: model.position });
+      if (before) { entries.push({ ...before, position: model.position }); carried.add(before.id); }
       excluded.push({ id, name, reason, held: true, position: model.position, ...(before ? { shown: true as const } : {}) });
     };
     // Not listed first-party at all: a sighting, never loud, never published.
@@ -166,12 +168,16 @@ export function buildLineup(result: DiscoveryResult, allowed: (url: string) => b
   // counts as listed first.
   for (const w of result.watch) {
     if (!publishable(w.evidence, allowed)) { watch.push(w); continue; }
-    // If it is a published model whose entry became unreadable, that model stays shown.
-    const before = [...earlier.values()].find((m) => !seen.has(m.id) && (m.id === w.id || (w.name !== null && m.name === w.name)));
-    if (before) { seen.add(before.id); entries.push({ ...before, position: w.position ?? before.position }); }
-    excluded.push({ id: w.id.slice(0, 100), name: (w.name ?? w.id).slice(0, 120), reason: `Listed by the provider, but unreadable: ${w.reason}`.slice(0, 300), held: true, position: w.position ?? -1, ...(before ? { shown: true as const } : {}) });
+    // If it is a published model whose entry became unreadable, that model stays shown, in the
+    // place it had: where the unreadable text sits (a sentence above the list, say) is not the
+    // provider's order, and must never move an old model above the listed ones.
+    const known = [...earlier.values()].find((m) => m.id === w.id || (w.url !== undefined && m.url === w.url) || (w.name !== null && m.name === w.name));
+    if (known && seen.has(known.id)) continue; // the same model is also listed readably: nothing is undecided
+    if (known) { seen.add(known.id); entries.push(known); carried.add(known.id); }
+    excluded.push({ id: (known?.id ?? w.id).slice(0, 100), name: (known?.name ?? w.name ?? w.id).slice(0, 120), reason: `Listed by the provider, but unreadable: ${w.reason}`.slice(0, 300), held: true, position: known ? known.position : w.position ?? -1, ...(known ? { shown: true as const } : {}) });
   }
-  entries.sort((a, b) => a.position - b.position);
+  // The provider's order; at the same place, a model confirmed in this run comes before a carried one.
+  entries.sort((a, b) => a.position - b.position || Number(carried.has(a.id)) - Number(carried.has(b.id)));
   // DEMOTION GUARD. A flagship is replaced by a model the provider newly lists, or when the
   // provider stops listing it. A reading that says "the flagship is out" while the provider
   // still lists it first, and that would hand the flagship to a model that was already in the
@@ -186,13 +192,14 @@ export function buildLineup(result: DiscoveryResult, allowed: (url: string) => b
       out.held = true; out.shown = true;
       out.reason = `The documents now read as "${out.reason}" for the flagship, which the provider still lists first; a flagship is replaced only by a newly listed model or when the provider stops listing it`.slice(0, 300);
       entries.unshift({ ...flagship, position: out.position });
+      carried.add(flagship.id);
     }
   }
   // A watch entry never shadows a published model, and is never published.
   const published = new Set(entries.map((m) => m.id));
   // Held entries are never the ones cut by the cap: they are what health and the guards count.
   const kept = new Set([...excluded.filter((e) => e.held), ...excluded.filter((e) => !e.held)].slice(0, MAX_RECORDED));
-  return { entries, excluded: excluded.filter((e) => kept.has(e)), watch: watch.filter((w) => !published.has(w.id)).slice(0, MAX_RECORDED), flagshipId: entries[0]?.id ?? null };
+  return { entries, excluded: excluded.filter((e) => kept.has(e)), watch: watch.filter((w) => !published.has(w.id)).slice(0, MAX_RECORDED), flagshipId: entries[0]?.id ?? null, carried: [...carried] };
 }
 
 /** Held entries, for health and the run result: listed models that could not be decided. */
@@ -206,11 +213,17 @@ export function heldEntries(lineup: Pick<Lineup, "excluded">): ExcludedEntry[] {
 export function assertUsableLineup(lineup: Lineup, previous: PreviousLineup | null = null): void {
   if (!lineup.entries.length) throw new Error("Lineup document lists no generally available text model");
   if (lineup.entries.length > 40) throw new Error("Lineup document lists an implausible number of models");
-  // FLAGSHIP GUARD. The flagship changes only on a clean reading: while anything
-  // listed above the would-be flagship is undecided, the stored lineup stays.
+  // FLAGSHIP GUARD. The flagship changes only on a clean reading, and only to a model this
+  // run confirmed. While an unknown entry listed at or above the would-be flagship is undecided
+  // (it may be the provider's new top model), or the would-be flagship is itself only carried
+  // over from the stored lineup, the stored lineup stays. A held entry for a model that is
+  // already published is not an unknown: it does not block a new model from taking over.
   const first = lineup.entries[0];
   if (previous?.flagshipId && first.id !== previous.flagshipId) {
-    const above = heldEntries(lineup).filter((e) => e.position <= first.position && !(e.shown && e.id === first.id));
+    if (lineup.carried?.includes(first.id)) throw new Error(`Flagship would change to ${first.id}, which this run could not confirm`);
+    // The stored flagship is still listed in some form but undecided: only a newly listed model may take over.
+    if (lineup.carried?.includes(previous.flagshipId) && previous.entries.some((m) => m.id === first.id)) throw new Error(`Flagship would change to ${first.id}, which was already in the lineup, while the stored flagship ${previous.flagshipId} is still listed and undecided`);
+    const above = heldEntries(lineup).filter((e) => !e.shown && e.position <= first.position);
     if (above.length) throw new Error(`Flagship would change to ${first.id} while ${above[0].id} is listed above it and undecided: ${above[0].reason}`.slice(0, 400));
   }
 }

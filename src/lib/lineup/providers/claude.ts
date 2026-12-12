@@ -50,12 +50,20 @@ const FLAGGED = /\b(?:preview|beta|experimental|deprecated|retired|retiring|shut
  * output tokens" or "to one image per request" limits a feature.
  */
 const HOLDERS = String.raw`(?:(?:a |an )?(?:small |select(?:ed)? |approved |verified |allowlisted |invited |eligible |enterprise |trusted |early |existing |paying )*(?:group of |set of )?)?(?:organi[sz]ations|customers|users|partners|developers|accounts|teams|testers|subscribers)\b`;
-const ACCESS = String.raw`(?:(?:available|offered) only (?:to|for)|only (?:available|offered) (?:to|for)|limited to|restricted to|(?:available|offered) (?:to|for)) ${HOLDERS}`;
+/**
+ * A restriction needs a limiting word applied to who may use the model: "only",
+ * "limited to", "restricted to". "Available to customers on the Claude API" is
+ * launch copy, not a restriction.
+ */
+const ACCESS = String.raw`(?:(?:available|offered) only (?:to|for)|only (?:available|offered) (?:to|for)|limited to|restricted to) ${HOLDERS}`;
+/** "available to <holders>" restricts only when the holders carry a limiting word (checked in code). */
+const OPEN_ACCESS = new RegExp(String.raw`^\s*(?:is|are)(?: (?:currently|now|still))? (?:available|offered) (?:to|for) (${HOLDERS})`, "i");
+const LIMITING = /\b(?:small|select(?:ed)?|approved|verified|allowlisted|invited|trusted)\b/i;
 const LIFECYCLE = String.raw`(?:public |private |limited |closed |research |early )?(?:preview|beta)\b`;
 /** After the subject of a sentence: a status or access predicate. */
-const STATUS_PREDICATE = new RegExp(String.raw`^\s*(?:(?:is|are)(?: (?:currently|now|still|only))? (?:in (?:a )?${LIFECYCLE}|(?:available|offered|released) (?:in|as)(?: an?)? ${LIFECYCLE}|${ACCESS}|deprecated\b|retired\b|experimental\b|being retired\b|by invitation\b)|will be (?:retired|deprecated|shut down)\b|requires? (?:approval|an? approved)\b)`, "i");
+const STATUS_PREDICATE = new RegExp(String.raw`^\s*(?:(?:is|are)(?: (?:currently|now|still|only))? (?:in (?:a )?${LIFECYCLE}|(?:available|offered|released) (?:in|as)(?: an?)? ${LIFECYCLE}|${ACCESS}|deprecated\b|retired\b|experimental\b|being retired\b|(?:available )?by (?:invitation|application)\b)|will be (?:retired|deprecated|shut down)\b|requires? (?:approval|an? approved)\b|offers? (?:[\w’' ,]{1,60} )?only (?:to|for) ${HOLDERS})`, "i");
 /** Sentences with no subject that state access or a preview on a model's own page. */
-const SUBJECTLESS_STATEMENT = new RegExp(String.raw`^(?:${ACCESS}|(?:available|released) (?:in|as)(?: an?)? ${LIFECYCLE}|requires approval\b|to request access\b|access (?:is )?by invitation\b)`, "i");
+const SUBJECTLESS_STATEMENT = new RegExp(String.raw`^(?:${ACCESS}|(?:available|released) (?:in|as)(?: an?)? ${LIFECYCLE}|requires approval\b|to request access\b|access (?:is )?by (?:invitation|application)\b)`, "i");
 /** Subjects that mean "this model" on its own page. */
 const PAGE_SUBJECTS = /^(?:it|this model|the model|access(?: to (?:it|this model))?)\b/i;
 /**
@@ -250,11 +258,14 @@ const noteOf = (rest: string) => (rest.startsWith("(") && rest.endsWith(")") ? r
  */
 function statesOwnStatus(raw: string, model: { id: string; name: string }, ownSection: boolean): boolean {
   const s = raw.replace(/^[*\-•]\s+/, "").replace(/^[A-Z][\w ]{0,30}:\s+/, "");
-  for (const subject of [model.name, model.id, `\`${model.id}\``]) if (s.startsWith(subject) && STATUS_PREDICATE.test(s.slice(subject.length))) return true;
+  const predicate = (rest: string) => { if (STATUS_PREDICATE.test(rest)) return true; const open = OPEN_ACCESS.exec(rest); return open !== null && LIMITING.test(open[1]); };
+  for (const name of [model.name, model.id, `\`${model.id}\``]) {
+    for (const subject of [name, `Access to ${name}`]) if (s.startsWith(subject) && predicate(s.slice(subject.length))) return true;
+  }
   if (!ownSection) return false;
   if (SUBJECTLESS_STATEMENT.test(s)) return true;
   const own = PAGE_SUBJECTS.exec(s);
-  return own !== null && STATUS_PREDICATE.test(s.slice(own[0].length));
+  return own !== null && predicate(s.slice(own[0].length));
 }
 /** Every href="..." (or href={"..."}) of a line's components, in one pass. */
 function hrefsIn(line: string): { label: string; href: string }[] {
@@ -350,8 +361,8 @@ function discover(doc: (url: string) => string | null, seenAt: string): Discover
     const position = i - 1, columnTitle = text(header[i]), { label: name, note } = annotated(columnTitle);
     const idCell = /^\x60([^\x60\s]+)\x60(.*)$/.exec(ids[i].trim()), id = idCell?.[1], idNote = text(idCell?.[2] ?? "");
     const page = link(unbold(pages[i]));
-    if (!id) { watch.push({ id: text(ids[i]).slice(0, 100) || `column-${i}`, name: name.slice(0, 120) || null, evidence, reason: `Unrecognized model ID cell: ${short(ids[i])}`, position }); continue; }
     const url = page ? pageUrl(page.url) ?? "" : "";
+    if (!id) { watch.push({ id: text(ids[i]).slice(0, 100) || `column-${i}`, name: name.slice(0, 120) || null, evidence, reason: `Unrecognized model ID cell: ${short(ids[i])}`, position, ...(url ? { url } : {}) }); continue; }
     const tagline = descriptions ? text(descriptions[i]) || null : null;
     const doubts: string[] = [];
     if (!page) doubts.push(`unrecognized model page cell: ${short(pages[i])}`);
@@ -400,7 +411,7 @@ function discover(doc: (url: string) => string | null, seenAt: string): Discover
       const url = pageUrl(l.href);
       if (!url || !MODEL_PAGE.test(new URL(url).pathname) || known.has(url) || (l.label && known.has(l.label))) continue;
       known.add(url);
-      watch.push({ id: url.split("/").at(-2)!.slice(0, 100), name: l.label.slice(0, 120) || null, evidence, reason: "A model page linked from the lineup section is not a column of the lineup table", position });
+      watch.push({ id: url.split("/").at(-2)!.slice(0, 100), name: l.label.slice(0, 120) || null, evidence, reason: "A model page linked from the lineup section is not a column of the lineup table", position, url });
     }
   }
   need(models.length || watch.length, "Lineup table lists no models");

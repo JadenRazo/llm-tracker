@@ -270,3 +270,80 @@ test("values outside the sanity bounds, unofficial sources and a wrong page are 
   for (const state of Object.values(wrongPage.fields)) { assert.equal(state?.verifiedAt, t1); assert.match(state?.error ?? "", /identity not confirmed/); }
   assert.equal(wrongPage.fields.pricing?.value?.input, 3);
 });
+
+test("invariants hold over random lineups: what is published, what is removed, and when the flagship changes", () => {
+  // Deterministic generator, so a failure names a reproducible case.
+  let state = 0x9e3779b9;
+  const rand = () => { state |= 0; state = (state + 0x6d2b79f5) | 0; let x = Math.imul(state ^ (state >>> 15), 1 | state); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  const pick = <T,>(items: readonly T[]): T => items[Math.floor(rand() * items.length)];
+  const shuffled = <T,>(items: readonly T[]): T[] => { const a = [...items]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const universe = ["omega-1", "omega-2", "omega-3", "omega-4", "omega-5", "omega-6-preview", "omega-7"];
+  const out = (c: ConfirmationResult | undefined) => !!c && !("error" in c) && (c.modelClass === "other" || c.lifecycle === "preview" || c.lifecycle === "deprecated");
+  // The page states general availability; the type is stated by either document and denied by neither.
+  const cleanPage = (c: ConfirmationResult | undefined, l?: DiscoveredModel) => !!c && !("error" in c) && c.lifecycle === "ga" && c.modelClass !== "other" && (c.modelClass === "chat" || l?.modelClass === "chat");
+  let flagshipChanges = 0, kept = 0, removed = 0;
+  for (let run = 0; run < 4000; run++) {
+    const before = rand() < 0.2 ? [] : shuffled(universe.filter((id) => !id.includes("preview"))).slice(0, 1 + Math.floor(rand() * 4)).map((id, i) => model(id, i));
+    const previous = before.length ? { entries: before, flagshipId: before[0].id } : null;
+    const earlier = new Set(before.map((m) => m.id));
+    const listed = shuffled(universe).slice(0, Math.floor(rand() * (universe.length + 1))).map((id, i) => model(id, i, {
+      lifecycle: pick(["unknown", "unknown", "unknown", "ga", "deprecated", "preview"] as const),
+      modelClass: pick(["unknown", "chat", "chat", "chat", "other"] as const),
+      ...(rand() < 0.12 ? { undecided: "odd label" } : {}),
+      ...(rand() < 0.05 ? { evidence: [evidence("page-source")] } : {}),
+    }));
+    const confirmed = new Map<string, ConfirmationResult>();
+    for (const m of listed) {
+      const roll = rand();
+      if (roll < 0.55) confirmed.set(m.id, GA);
+      else if (roll < 0.65) confirmed.set(m.id, { lifecycle: "unknown", modelClass: "chat" });
+      else if (roll < 0.72) confirmed.set(m.id, { lifecycle: "deprecated", modelClass: "chat" });
+      else if (roll < 0.78) confirmed.set(m.id, { lifecycle: "preview", modelClass: "chat" });
+      else if (roll < 0.84) confirmed.set(m.id, { lifecycle: "ga", modelClass: "other" });
+      else if (roll < 0.9) confirmed.set(m.id, { lifecycle: "ga", modelClass: "unknown" });
+      else if (roll < 0.95) confirmed.set(m.id, { error: "page not readable" });
+    }
+    const watch = Array.from({ length: Math.floor(rand() * 3) }, () => {
+      const target = pick(universe);
+      const form = pick(["id", "name", "url", "junk"] as const);
+      const place = pick([undefined, -1, 0, 1, 3, 9]);
+      return { id: form === "id" ? target : "(unreadable)", name: form === "name" ? target.toUpperCase() : null, evidence: [evidence(rand() < 0.85 ? "docs-lineup" : "page-source")], reason: "not a list item", ...(place === undefined ? {} : { position: place }), ...(form === "url" ? { url: `https://docs.example-lab.test/models/${target}` } : {}) };
+    });
+    const lineup = buildLineup({ models: listed, watch }, allowed, confirmed, previous);
+    const label = `run ${run}: ${JSON.stringify({ before: before.map((m) => m.id), listed: listed.map((m) => [m.id, m.lifecycle, m.modelClass, m.undecided ?? "", m.evidence[0].kind]), pages: [...confirmed], watch: watch.map((w) => [w.id, w.name, w.url ?? "", w.position ?? "", w.evidence[0].kind]), entries: lineup.entries.map((m) => m.id), carried: lineup.carried })}`;
+    const ids = lineup.entries.map((m) => m.id), carried = new Set(lineup.carried);
+    const listedFirstParty = new Map(listed.filter((m) => m.evidence[0].kind === "docs-lineup").map((m) => [m.id, m]));
+    assert.equal(new Set(ids).size, ids.length, `no model is published twice; ${label}`);
+    assert.equal(lineup.flagshipId, ids[0] ?? null, `the flagship is the first published model; ${label}`);
+    // PUBLISHED: confirmed by its own page in this run, or carried over from the stored lineup with a held entry.
+    for (const m of lineup.entries) {
+      if (carried.has(m.id)) {
+        assert.ok(earlier.has(m.id), `only a stored model is carried; ${label}`);
+        assert.ok(heldEntries(lineup).some((e) => e.id === m.id && e.shown), `a carried model has a held entry; ${label}`);
+        continue;
+      }
+      const l = listedFirstParty.get(m.id);
+      assert.ok(l && cleanPage(confirmed.get(m.id), l) && l.lifecycle !== "deprecated" && l.lifecycle !== "preview" && l.modelClass !== "other" && !l.undecided && !m.id.includes("preview"), `a published model is listed first-party and its own page confirms it; ${label}`);
+    }
+    // REMOVED: only when the provider stops listing it, or its own page says so.
+    for (const m of before) {
+      if (ids.includes(m.id)) { kept++; continue; }
+      removed++;
+      const unreadableEntry = watch.some((w) => w.evidence[0].kind === "docs-lineup" && (w.id === m.id || w.name === m.name || w.url === m.url));
+      assert.ok((!listedFirstParty.has(m.id) && !unreadableEntry) || out(confirmed.get(m.id)), `a stored model leaves only when delisted or stated out by its own page; ${label}`);
+    }
+    // FLAGSHIP: when a usable lineup changes it, the new one was confirmed in this run, nothing
+    // unknown sits at or above it, and a still-listed-first stored flagship only yields to a new model.
+    let usable = true;
+    try { assertUsableLineup(lineup, previous); } catch { usable = false; }
+    if (usable && previous && lineup.flagshipId !== previous.flagshipId) {
+      flagshipChanges++;
+      const next = lineup.entries[0], old = listedFirstParty.get(previous.flagshipId);
+      assert.ok(!carried.has(next.id) && cleanPage(confirmed.get(next.id), listedFirstParty.get(next.id)), `a new flagship was confirmed in this run; ${label}`);
+      assert.ok(!heldEntries(lineup).some((e) => !e.shown && e.position <= next.position), `nothing unknown is listed at or above a new flagship; ${label}`);
+      if (carried.has(previous.flagshipId)) assert.ok(!earlier.has(next.id), `while the stored flagship is carried, only a newly listed model takes over; ${label}`);
+      if (old && old.position <= next.position && earlier.has(next.id)) assert.fail(`a flagship the provider still lists first never yields to a model that was already in the lineup; ${label}`);
+    }
+  }
+  assert.ok(flagshipChanges > 100 && kept > 1000 && removed > 300, `the generator exercises the rules (${flagshipChanges} flagship changes, ${kept} kept, ${removed} removed)`);
+});

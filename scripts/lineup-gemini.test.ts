@@ -554,7 +554,7 @@ test("a dated price change announced outside the price tables fails pricing only
 
 // ---- Round 5: output type, links in callouts, wording, measured linear time --------
 
-test("a model whose page lists any output besides text is not a general text model (review A2)", () => {
+test("output type: no text output is not a text model; text plus another output is held, never excluded quietly (review A2)", () => {
   const imageCard = '  {% card description="Image generation and editing." title="Gemini 4 Photon" variant="model-card" %}\n  {% section class="model-specs" %}\n  *   *Model code* **gemini-4-photon**\n\n  {% /section %}\n  {% button href="/docs/models/gemini-4-photon" /%}\n  {% /card %}\n\n';
   const grid = '{% card-grid columns="3" %}\n';
   const lineup = change(fixture("models.md"), grid, grid + imageCard);
@@ -564,7 +564,7 @@ test("a model whose page lists any output besides text is not a general text mod
     return { ...today(), [LINEUP]: lineup, [page("gemini-4-photon")]: body };
   };
   const previous = previousOf(todayLineup());
-  for (const [output, inputs, modelClass] of [["Image and Text", undefined, "other"], ["Text, Image", undefined, "other"], ["Audio", undefined, "other"], ["Text", "Audio", "other"], ["Text (with images)", undefined, "unknown"]] as const) {
+  for (const [output, inputs, modelClass] of [["Image and Text", undefined, "unknown"], ["Text, Image", undefined, "unknown"], ["Text and images", undefined, "unknown"], ["Text, Audio", undefined, "unknown"], ["Audio", undefined, "other"], ["Image", undefined, "other"], ["Text", "Audio", "unknown"], ["Text (with images)", undefined, "unknown"]] as const) {
     const docs = photon(output, inputs), model = discover(docs).models[0];
     assert.equal(model.id, "gemini-4-photon");
     assert.deepEqual(adapter.confirm(context(model, docs)), { lifecycle: "ga", modelClass }, output);
@@ -614,6 +614,8 @@ test("2 MiB lineup sections of many rows, links, callouts, columns and cards are
     "many callouts naming models": (size) => fill((i) => `{% callout %}\n\x60m-${i}\x60 is deprecated.\n{% /callout %}\n`, size * 0.75) + table(fill(row, size / 4)),
     "one row of many columns": (size) => table(fill(() => "  * x\n", size)),
     "many cards": (size) => fill((i) => `{% card title="M ${i}" href="/docs/models/m-${i}" /%}\n`, size),
+    "repeated {% button ": (size) => "{% card title=\"M\" %}\n" + fill(() => "{% button ", size) + "%}\n{% /card %}\n",
+    "repeated {% card %}": (size) => fill(() => "{% card %}\n", size),
   };
   const all = '## All Gemini 4 models  {% id="all-gemini-4-models" %}\n', older = '## Gemini 3  {% id="gemini-3" %}\n';
   const previous = previousOf(todayLineup());
@@ -628,4 +630,73 @@ test("2 MiB lineup sections of many rows, links, callouts, columns and cards are
     const small = timed(shape(512 * 1024)), large = timed(shape(2 * 1024 * 1024));
     assert.ok(large < 6_000 && large < 10 * small + 200, `${name}: ${Math.round(small)} ms, then ${Math.round(large)} ms`);
   }
+});
+
+// ---- Round 6: introduction links, agreement on deprecation, wording --------
+
+/** Today's lineup without Hydrogen's card and table row. */
+const withoutHydrogen = (body: string) => {
+  const title = body.indexOf('title="Gemini 4 Hydrogen"'), start = body.lastIndexOf("  {% card ", title), end = body.indexOf("{% /card %}\n", title) + 12;
+  const row = "  * [Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen)\n  * \x60gemini-4-hydrogen\x60\n\n  ---\n\n";
+  return change(body.slice(0, start) + body.slice(end), row, "");
+};
+const introLinks = (body: string, slug: string, name: string) => change(body, "[Latest Gemini models](/docs/latest-model).\n", `[Latest Gemini models](/docs/latest-model). For everyday work, try [${name}](/docs/models/${slug}).\n`);
+
+test("introduction prose that lags the lineup never moves the flagship (round 6 item 3)", () => {
+  const previous = previousOf(todayLineup());
+  // (a) A published lower model leaves the list while the introduction still links it.
+  const a = runWith({ ...today(), [LINEUP]: introLinks(withoutHydrogen(fixture("models.md")), "gemini-4-hydrogen", "Gemini 4 Hydrogen") }, previous);
+  assert.deepEqual([a.error, a.lineup.flagshipId, a.lineup.entries.map((m) => m.id)], [null, "gemini-4-carbon", TODAY_IDS]);
+  assert.deepEqual(heldEntries(a.lineup).map((e) => [e.id, e.shown]), [["gemini-4-hydrogen", true]]);
+  // (b) A new model takes its place in the list while the introduction lags.
+  const replaced = introLinks(fixture("models.md").replaceAll("gemini-4-hydrogen", "gemini-9-xenon").replaceAll("Gemini 4 Hydrogen", "Gemini 9 Xenon"), "gemini-4-hydrogen", "Gemini 4 Hydrogen");
+  const b = runWith({ ...today(), [LINEUP]: replaced, [page("gemini-9-xenon")]: fixture("gemini-9-xenon.md") }, previous);
+  assert.equal(b.error, null);
+  assert.equal(b.lineup.flagshipId, "gemini-4-carbon");
+  // The new model is published; the old one is held and stays shown where it was until the prose catches up.
+  assert.ok(b.lineup.entries.some((m) => m.id === "gemini-9-xenon"));
+  assert.deepEqual(heldEntries(b.lineup).map((e) => [e.id, e.shown]), [["gemini-4-hydrogen", true]]);
+  // (c) A new model is listed first while the introduction still links a delisted one.
+  const c = runWith(xenonDocs({ [LINEUP]: introLinks(withoutHydrogen(fixture("models-invented.md")), "gemini-4-hydrogen", "Gemini 4 Hydrogen") }), previous);
+  assert.deepEqual([c.error, c.lineup.flagshipId, c.lineup.entries[0].id], [null, "gemini-9-xenon", "gemini-9-xenon"]);
+  // The link's watch entry names the model page in the same form as a model's URL.
+  const watch = discover({ ...today(), [LINEUP]: introLinks(withoutHydrogen(fixture("models.md")), "gemini-4-hydrogen", "Gemini 4 Hydrogen") }).watch;
+  assert.deepEqual(watch.map((w) => [w.id, w.url]), [["gemini-4-hydrogen", page("gemini-4-hydrogen")]]);
+  // A link to a model the page files readably is not a watch entry at all.
+  assert.deepEqual(discover({ ...today(), [LINEUP]: introLinks(fixture("models.md"), "gemini-4-neon", "Gemini 4 Neon") }).watch, []);
+});
+
+test("the lineup's Deprecated annotation and a deprecations row for the same ID remove a published model (review B3)", () => {
+  const previous = previousOf(todayLineup());
+  const annotated = change(fixture("models.md"), "[Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen)\n", "[Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen) (Deprecated)\n");
+  const docs = { ...today(), [LINEUP]: annotated };
+  const model = discover(docs).models.find((m) => m.id === "gemini-4-hydrogen")!;
+  assert.deepEqual(adapter.confirmationDocuments(model), [model.url, DEPRECATIONS]);
+  assert.deepEqual(adapter.confirm(context(model, docs)).lifecycle, "deprecated");
+  const run = runWith(docs, previous);
+  assert.deepEqual([run.error, run.lineup.flagshipId, run.lineup.entries.map((m) => m.id), heldEntries(run.lineup)], [null, "gemini-4-carbon", TODAY_IDS.slice(0, 2), []]);
+  assert.deepEqual(run.lineup.excluded.find((e) => e.id === "gemini-4-hydrogen")!.reason, "Provider marks it deprecated");
+  // Either document alone states nothing: without the deprecations row the model is held and shown.
+  const unlisted = { ...docs, [DEPRECATIONS]: fixture("deprecations.md").replaceAll("\x60gemini-4-hydrogen\x60", "\x60gemini-4-hydrogen-old\x60") };
+  assert.equal(adapter.confirm(context(model, unlisted)).lifecycle, "ga");
+  const held = runWith(unlisted, previous);
+  assert.deepEqual([held.lineup.entries.map((m) => m.id), heldEntries(held.lineup).map((e) => [e.id, e.shown])], [TODAY_IDS, [["gemini-4-hydrogen", true]]]);
+  // A deprecations row alone (no annotation) leaves today's lineup as it is.
+  assert.equal(adapter.confirm(context(discover(today()).models[2], today())).lifecycle, "ga");
+});
+
+test("status wording, round 6: missed forms hold; feature-qualified and launch sentences do not (review B4, C)", () => {
+  const carbon = fixture("gemini-4-carbon.md"), intro = "## Documentation  {% id=\"documentation\" %}";
+  const withProse = (text: string) => ({ ...today(), [page("gemini-4-carbon")]: change(carbon, intro, text + "\n\n" + intro) });
+  for (const text of ["The Gemini 4 Carbon model is in public preview.", "\x60gemini-4-neon\x60 and \x60gemini-4-carbon\x60 are deprecated.", "Access to Gemini 4 Carbon is by application."]) {
+    const lineup = lineupOf(withProse(text));
+    assert.deepEqual([lineup.excluded[0]?.id, lineup.excluded[0]?.held], ["gemini-4-carbon", true], text);
+  }
+  for (const text of ["Gemini 4 Carbon is available in preview on the Live API.", "Gemini 4 Carbon is limited to enterprise customers for provisioned throughput.", "Gemini 4 Carbon is available to developers through the Gemini API and Vertex AI.", "\x60gemini-4-argon\x60 and \x60gemini-4-live\x60 are deprecated."]) {
+    const lineup = lineupOf(withProse(text));
+    assert.deepEqual([lineup.flagshipId, heldEntries(lineup)], ["gemini-4-carbon", []], text);
+  }
+  // The same ID list in the lineup's family callout holds the named model only.
+  const listed = discover({ ...today(), [LINEUP]: change(fixture("models.md"), "  \x60gemini-4-argon\x60 is [deprecated]", "  \x60gemini-4-hydrogen\x60 and \x60gemini-4-argon\x60 are [deprecated]") });
+  assert.deepEqual(listed.models.slice(0, 3).map((m) => typeof m.undecided), ["undefined", "undefined", "string"]);
 });

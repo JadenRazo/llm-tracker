@@ -45,29 +45,49 @@ The rules are in `src/lib/lineup/rules.ts`.
   watch entry in `/api/health` and is never shown.
 - **Confirmation rule.** Being listed is not a statement of availability. A
   listed model is published only when **its own official page positively
-  states that it is generally available**, and one of the two documents states
-  that it is a general text model. A negative statement (preview, deprecated,
-  not a text model) in either the lineup document or the page wins. If the
-  page is silent, missing, or is the page of another model, the entry is
-  **held**: it is reported until a person resolves it. A held model that an
-  earlier run confirmed stays published meanwhile (`shown`); a new one is not
-  published. Free text in a lineup entry that cannot be classified with
-  certainty also holds it. An entry of the lineup section that cannot be read
-  at all (no model link, a malformed ID, a page off the allowlist) is held too.
-  At most 12 listed models are confirmed per run, in the provider's order.
+  states that it is generally available** (in the page's own status field),
+  and one of the two documents states that it is a general text model. For a
+  model not yet published, a negative statement (preview, deprecated, not a
+  text model) in either document wins. If the page is silent, missing, or is
+  the page of another model, the entry is **held**: it is reported until a
+  person resolves it. A lifecycle word (preview, beta, alpha, experimental,
+  exp) as a token of a model's ID or name holds it, whatever the documents
+  say. Free text in a lineup entry that cannot be classified with certainty
+  (`undecided`) holds it too. At most 12 listed models are confirmed per run,
+  in the provider's order.
+- **Removal rule.** A published model leaves the lineup only when the
+  provider stops listing it or its own page states the negative. A negative
+  read from the lineup document alone (a note, a label, a callout that may be
+  about something else) holds it, still shown, and its page is asked again on
+  every run until the two agree.
+- **Held and carried models.** A held model that an earlier run published
+  stays published meanwhile (`shown`), carried over unchanged in the place
+  the provider now lists it; a held model that was never published is not
+  shown. An entry of the lineup section that cannot be read at all (no model
+  link, a malformed ID, a page off the allowlist, a model link in the section
+  that did not become an entry) is held as well. When it links to or names a
+  published model, that model stays shown in the place it had, held under its
+  own ID; when the same model is also listed readably, nothing is held. Any
+  other unreadable entry is an unknown, held at its position (listed first
+  when it has none).
 - **Lineup rule.** The models in the provider's current-lineup section, in
-  the provider's order, that pass the two rules above. Each entry left out is
+  the provider's order, that pass the rules above. Each entry left out is
   listed in `/api/health` with its reason: `excluded` when the provider
   states why, `held` when its documents do not say enough.
 - **Flagship rule.** The first model of that lineup, in the provider's own
   order. Release dates and "new" badges do not override the order. The
-  flagship changes only on a clean reading: while a held entry is listed above
-  the would-be new flagship, or at its place, the run fails and the stored
-  lineup stays. A flagship the provider still lists first is replaced only by
-  a newly listed model or when the provider stops listing it: a reading that
-  it is out (even from its own page) that would hand the flagship to a model
-  already below it holds the flagship, still shown, until one of those
-  happens.
+  flagship changes only on a clean reading and only to a model confirmed in
+  this run, never to a carried one. While an unknown held entry is listed at
+  or above the would-be new flagship, the run fails and the stored lineup
+  stays. Held entries of models that are already published do not block a
+  new model from taking over. While the stored flagship itself is carried
+  (still listed in some form, but undecided), only a newly listed model can
+  take over; a model that was already in the lineup cannot.
+- **Demotion guard.** A flagship the provider still lists first is replaced
+  only by a newly listed model or when the provider stops listing it. A
+  reading that it is out (even from its own page) that would hand the
+  flagship to a model already below it holds the flagship, still shown, until
+  one of those happens.
 - **Field rule.** Each field (inputs, outputs, context, output limit,
   reasoning, pricing, access, availability) is read on its own. A field that
   cannot be read with certainty shows "Pending verification", or keeps its
@@ -98,8 +118,9 @@ The rules are in `src/lib/lineup/rules.ts`.
   `<provider> lineup holds: <id>: <reason>`, while the lineup is still stored
   and shown. The health reason says `(still shown)` when the held model is
   still published from an earlier run, and `(listed above the flagship)` when
-  the provider lists it before the current flagship: that is the case where a
-  new top model may be waiting. An unreadable entry has a placeholder ID such
+  it is an unknown (not a published model kept shown) listed at or before the
+  current flagship's place, as the flagship guard counts it: that is the case
+  where a new top model may be waiting. An unreadable entry has a placeholder ID such
   as `(no model link)` and counts as listed first.
 - From an operator shell, the poller answers the same question without the
   web tier: invoke the tier-3 poller with `{"frontierMaintenance":"lineup-status"}`.
@@ -118,8 +139,9 @@ once, then:
   discovery that is failing or older than 30 minutes, held entries and field
   errors are warnings. One exception fails: on a provider's first stored
   lineup (`firstDiscovery` in health: every profile of the provider was first
-  listed within 30 minutes of the latest discovery), a held entry listed above
-  the flagship or at its place (other than the flagship's own held entry). No earlier lineup guarded that flagship, so it may be wrong.
+  listed within 30 minutes of the latest discovery), an unknown held entry
+  (not a published model kept shown) listed at or above the flagship. No
+  earlier lineup guarded that flagship, so it may be wrong.
   Resolve the held entry. After 30 minutes the same hold only warns, but the
   stored flagship is still unproven until the held entry is decided.
 - After the web switch, `scripts/verify-lineup-live.mjs` requires the live

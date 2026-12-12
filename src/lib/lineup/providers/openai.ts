@@ -66,20 +66,27 @@ const LIFECYCLE_VOCABULARY = /\b(?:deprecated|legacy|retired|retiring|retirement
  * about access to the model. Confirmation, availability and access all use
  * this one pattern.
  */
-const STATUS_STATEMENT = /\b(?:is|are|remains?|was|will be)\s+(?:currently\s+|now\s+|still\s+|only\s+)?(?:in\s+(?:an?\s+)?(?:public\s+|private\s+|limited\s+|early\s+|research\s+)?(?:preview|beta|alpha)\b|(?:an?\s+)?(?:research\s+|limited\s+)?preview\b|experimental\b|(?:being\s+)?(?:deprecated|retired|sunset)\b|scheduled\s+(?:for|to\s+be)\s+(?:retirement|deprecation|shutdown|retired|deprecated|shut\s*down)\b|shut\s*down\b|available\s+only\b|only\s+available\b|available\s+(?:in|as)\s+(?:an?\s+)?(?:public\s+|private\s+|limited\s+|early\s+|research\s+)?(?:preview|beta|alpha|early\s+access)\b|available\s+(?:to|for)\s+(?:approved|verified|eligible|selected|trusted|allowlisted)\b|available\s+by\s+(?:application|invitation)\b|limited\s+to\b|restricted\s+to\b|not\s+(?:yet\s+)?(?:generally\s+)?available\b|invite.only\b|by\s+invitation\b|rolling\s+out\s+(?:gradually\s+)?to\b)|\b(?:released|launched|offered|available)\s+(?:as|in)\s+(?:an?\s+)?(?:public\s+|private\s+|limited\s+|early\s+|research\s+)?(?:preview|beta|alpha)\b|\brequires?\s+(?:prior\s+)?approval\b|\bmust\s+be\s+(?:verified|approved)\s+to\b|\bfor\s+(?:approved|verified|eligible|selected|trusted|allowlisted)\s+(?:organizations|customers|partners|developers|users|accounts)\b|\bwill\s+(?:be\s+)?(?:retire|retired|deprecate|deprecated|shut\s*down|sunset)\b/i;
+const STATUS_STATEMENT = /\b(?:is|are|remains?|was|will be)\s+(?:currently\s+|now\s+|still\s+|only\s+)?(?:in\s+(?:an?\s+)?(?:public\s+|private\s+|limited\s+|early\s+|research\s+)?(?:preview|beta|alpha)\b|(?:an?\s+)?(?:research\s+|limited\s+)?preview\b|experimental\b|(?:being\s+)?(?:deprecated|retired|sunset)\b|scheduled\s+(?:for|to\s+be)\s+(?:retirement|deprecation|shutdown|retired|deprecated|shut\s*down)\b|shut\s*down\b|available\s+only\b|only\s+available\b|available\s+(?:in|as)\s+(?:an?\s+)?(?:public\s+|private\s+|limited\s+|early\s+|research\s+)?(?:preview|beta|alpha|early\s+access)\b|available\s+(?:only\s+)?(?:to|for)\s+(?:approved|verified|eligible|select|selected|trusted|allowlisted)\b|available\s+(?:only\s+)?to\s+(?:a\s+)?(?:small|limited|select|selected)\s+(?:group|number|set|list)\s+of\b|available\s+by\s+(?:application|invitation)\b|(?:limited|restricted)\s+to\s+(?:[^\s.;]+\s+){0,4}?(?:organizations|orgs|customers|partners|developers|users|accounts|teams|enterprises|members|businesses|companies|researchers|testers|participants|programs?)\b|not\s+(?:yet\s+)?(?:generally\s+)?available\b|invite.only\b|by\s+(?:invitation|application)\b|rolling\s+out\s+(?:gradually\s+)?to\s+(?:approved|verified|eligible|select|selected|trusted|allowlisted)\b)|\b(?:released|launched|offered|available)\s+(?:as|in)\s+(?:an?\s+)?(?:public\s+|private\s+|limited\s+|early\s+|research\s+)?(?:preview|beta|alpha)\b|\brequires?\s+(?:prior\s+)?approval\b|\bmust\s+be\s+(?:verified|approved)\s+to\b|\bfor\s+(?:approved|verified|eligible|selected|trusted|allowlisted)\s+(?:organizations|customers|partners|developers|users|accounts)\b|\bwill\s+(?:be\s+)?(?:retire|retired|deprecate|deprecated|shut\s*down|sunset)\b/i;
 /** Words that may open a status sentence before its subject. */
 const LEAD_IN = /^(?:(?:currently|now|today|for now|at this time|as of [^,]{1,40})\s*,?\s*)?/i;
 /**
  * Is a status sentence about the model itself? Its subject (the text before the
  * statement) is empty, "it", "this model", the model's name or ID, or the
- * sentence names the model after the statement ("must be verified to use this model").
+ * sentence is a requirement on the user that names the model after it ("must
+ * be verified to use this model"). A restriction needs a limiting word (only,
+ * limited to, restricted to, select, verified, approved, allowlisted, by
+ * application or invitation) applied to who may use the model: launch copy
+ * ("available to developers through the Responses API") and limits on a
+ * quantity ("limited to 922,000 input tokens") are not restrictions.
  */
 function aboutModel(sentence: string, name: string, id: string): boolean {
   const m = STATUS_STATEMENT.exec(sentence);
   if (!m) return false;
   const subject = sentence.slice(0, m.index).replace(LEAD_IN, "").replace(/[\s,:;]+$/, "").trim();
   const names = (text: string) => /\b(?:this model|the model)\b/i.test(text) || (!!name && text.includes(name)) || text.includes(id);
-  return !subject || /^(?:it|this|this version)$/i.test(subject) || names(subject) || names(sentence.slice(m.index + m[0].length));
+  // Only a requirement placed on the user ("must be verified to use this model") names the model after the statement;
+  // elsewhere a trailing name is the context of a feature ("Ultrafast mode is in beta for <model>").
+  return !subject || /^(?:it|this|this version)$/i.test(subject) || names(subject) || (/^must\b/i.test(m[0]) && names(sentence.slice(m.index + m[0].length)));
 }
 /** What may separate model IDs in a deprecations cell that lists only models. */
 const ONLY_IDS = /^(?:[\s,;]|\band\b|\bor\b|<br\s*\/?>)*$/i;
@@ -88,7 +95,7 @@ const STATUS_LINE = /^(Status|Availability|Lifecycle|Access)\s*:\s*(.{1,200})$/i
 /** Wording about what a model costs. */
 const PRICE_TERM = /\$\s?\d|\b(?:prices?|priced|pricing|costs?|rates?|billed|billing|fees?|charged?)\b/i;
 /** A calendar date. */
-const CALENDAR_DATE = /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}\b|\b\d{4}-\d{2}-\d{2}\b|\b(?:in|from|after|by)\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4}\b/i;
+const CALENDAR_DATE = /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}\b|\b\d{4}-\d{2}-\d{2}\b|\b(?:on|from|starting|effective|beginning|after|until|through|by)\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b|\b(?:in|from|after|by)\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4}\b/i;
 /** A date, or a word that ties a price to one. With a dollar amount outside the pricing table, a price change. */
 const DATED = /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}\b|\b\d{4}-\d{2}-\d{2}\b|\b(?:starting|effective|beginning|until|through)\b/i;
 /** Model pages: the bold label before " · " at the top. Only these labels have been reviewed. */
@@ -286,6 +293,8 @@ export function releaseDates(body: string, ids: readonly string[]): Map<string, 
 
 /** Links to a model page in a line of the lineup section: relative or on the official host, with or without ".md". */
 const PAGE_LINK = /(https?:\/\/[^\s/()\[\]<>"']{1,100})?(\/api\/docs\/models\/[a-z0-9][a-z0-9._-]{0,99})(?![a-z0-9._-])/gi;
+/** A model's page, in the one form used for both lineup entries and watch entries. */
+const pageUrl = (slug: string) => `${BASE}/api/docs/models/${slug}.md`;
 function linkedSlugs(line: string): string[] {
   if (!line.includes("/api/docs/models/")) return [];
   const slugs = new Set<string>();
@@ -314,7 +323,7 @@ function discover(doc: (url: string) => string | null, seenAt: string): Discover
     if (entry) {
       // An ID the rules cannot accept is still returned, so it is held rather than lost.
       models.push({
-        id: entry.slug.slice(0, 120), name: entry.name, tagline: entry.tagline || null, url: `${BASE}/api/docs/models/${entry.slug}.md`,
+        id: entry.slug.slice(0, 120), name: entry.name, tagline: entry.tagline || null, url: pageUrl(entry.slug),
         position: position++, ...listedStatus(entry.name, entry.tagline, catalog.get(entry.slug) ?? []), releasedOn: null, evidence: evidence(),
       });
       for (const slug of links) if (slug !== entry.slug) stray.push({ slug, line, position: position++ });
@@ -333,7 +342,7 @@ function discover(doc: (url: string) => string | null, seenAt: string): Discover
   for (const s of strays) {
     if (listed.has(s.slug)) continue;
     listed.add(s.slug);
-    watch.push({ id: s.slug.slice(0, 100), name: null, evidence: evidence(), reason: `Unrecognized featured entry: ${quote(s.line)}`, position: s.position });
+    watch.push({ id: s.slug.slice(0, 100), name: null, url: pageUrl(s.slug), evidence: evidence(), reason: `Unrecognized featured entry: ${quote(s.line)}`, position: s.position });
   }
   watch.sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
   if (!models.length) fail("Lineup document lists no featured models");

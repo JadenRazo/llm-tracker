@@ -64,7 +64,7 @@ export interface DiscoveredModel {
  * Any other sighting (an ID in prose, an older table, another site) must carry
  * another evidence kind and stays quiet.
  */
-export interface WatchEntry { id: string; name: string | null; evidence: Evidence[]; reason: string; position?: number }
+export interface WatchEntry { id: string; name: string | null; evidence: Evidence[]; reason: string; position?: number; /** The model page the entry links to, when known, in the same form as `DiscoveredModel.url`. */ url?: string }
 /**
  * A listed model that is not shown. `held` is false when the provider states
  * why (preview, deprecated, not a text model) and true when its documents do

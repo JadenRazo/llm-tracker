@@ -38,8 +38,8 @@ export function assertLineupStatus(value, now = Date.now()) {
     if (age >= MAX_DISCOVERY_AGE_MS) warnings.push(`${p.provider}: no successful discovery in the last 30 minutes (last one ${Math.round(age / 60_000)} minutes ago); the stored lineup is shown`);
     for (const e of Array.isArray(p.held) ? p.held : []) {
       const shown = e?.shown === true ? " (still shown)" : "";
-      // At or before the flagship's place (an unreadable entry can share it), except the flagship's own held-and-shown entry.
-      const isAbove = Number.isFinite(p.flagshipPosition) && listedAt(e?.position) <= p.flagshipPosition && !(e?.shown === true && e?.id === p.flagshipId);
+      // As the flagship guard counts it: an unknown held entry (not a published model kept shown) at or before the flagship's place.
+      const isAbove = Number.isFinite(p.flagshipPosition) && e?.shown !== true && listedAt(e?.position) <= p.flagshipPosition;
       const held = `${text(e?.id, 100)}: ${text(e?.reason, 300)}`;
       assert.ok(!(isAbove && p.firstDiscovery === true), `${p.provider}: first stored lineup holds ${held}, listed above the flagship ${text(p.flagshipId, 100)}; the flagship cannot be trusted until it is resolved`);
       warnings.push(`${p.provider} holds ${held}${shown}${isAbove ? " (listed above the flagship)" : ""}`);

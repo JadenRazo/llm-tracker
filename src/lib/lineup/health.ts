@@ -101,11 +101,13 @@ export async function lineupHealth(db: Database, now = Date.now()): Promise<{ ok
   return { ok: providers.every((p) => p.status === "current"), providers };
 }
 
-/** Listed at or before the flagship's place (an unreadable entry can share it), other than the flagship's own held-and-shown entry. */
-const aboveFlagship = (p: Pick<LineupHealthProvider, "flagshipPosition" | "flagshipId">, e: HeldEntry) =>
-  p.flagshipPosition !== null && e.position <= p.flagshipPosition && !(e.shown && e.id === p.flagshipId);
+/**
+ * An unknown held entry (not a published model kept shown) listed at or before the
+ * flagship's place: what the flagship guard counts, since it may be the provider's new top model.
+ */
+const aboveFlagship = (p: Pick<LineupHealthProvider, "flagshipPosition">, e: HeldEntry) => p.flagshipPosition !== null && !e.shown && e.position <= p.flagshipPosition;
 /** "<id>: <reason>", marked when it is still published or the provider lists it above the flagship. */
-export const describeHeld = (p: Pick<LineupHealthProvider, "flagshipPosition" | "flagshipId">, e: HeldEntry) =>
+export const describeHeld = (p: Pick<LineupHealthProvider, "flagshipPosition">, e: HeldEntry) =>
   `${e.id}: ${e.reason}${e.shown ? " (still shown)" : ""}${aboveFlagship(p, e) ? " (listed above the flagship)" : ""}`;
 
 /** Compact reasons for each provider that is not current, for /api/health: at most one about held entries and one about fields. */
