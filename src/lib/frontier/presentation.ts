@@ -26,7 +26,11 @@ export function presentFrontier(revision: FrontierRevision, state: FrontierState
   const tradeoffs = [f.context.kind === "shared" ? "Input and output consume the same token budget." : "A larger context budget does not establish better recall or answer quality."];
   if (f.output.extended) tradeoffs.push("Long decode is a separate mode; the default output limit is lower.");
   if (f.pricing.longContext) tradeoffs.push("Long prompts increase the rate for the whole request.");
-  if (!media) tradeoffs.push("Audio/video workflows need conversion unless documented separately by the provider.");
+  if (!media) {
+    // Name only the media the profile does not list as a direct input.
+    const missing = f.inputs.includes("audio") ? "Video" : f.inputs.includes("video") ? "Audio" : "Audio/video";
+    tradeoffs.push(`${missing} workflows need conversion unless documented separately by the provider.`);
+  }
   return {
     id: f.id, provider: f.provider, name: f.name, lab: { claude: "Anthropic", openai: "OpenAI", gemini: "Google DeepMind" }[f.provider],
     focus, summary: media ? "Work directly with multiple media types and compare the limits for long responses." : f.provider === "claude" ? "Anthropic’s demanding-work pick for reasoning and long-running agents." : f.provider === "openai" ? "OpenAI’s recommended flagship for complex reasoning and coding." : "Google’s stable flagship for reasoning; check its documented input formats and token limits.",

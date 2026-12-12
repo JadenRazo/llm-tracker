@@ -321,3 +321,66 @@ test("a document that is mostly blank lines is parsed in linear time", () => {
   try { parse("gemini", padded); } catch { /* acceptance is not the point; time is */ }
   assert.ok(performance.now() - started < 2_000, "parser backtracked on a run of newlines");
 });
+
+// 2026-12-12: all three refreshes were failing at once, and OpenAI had been
+// held on GPT-6.2 Astra since 2026-11-18. Anthropic had replaced the model
+// page's definition lists with headed lists, OpenAI had reworded three pricing
+// notes and the PDF sentence for GPT-6.3 Astra, and Google had started listing
+// "Documents (PDF, Office, OpenDocument)" as an input type.
+const live = JSON.parse(readFileSync("scripts/fixtures/frontier/live-2026-12-12.json", "utf8")).providers as Record<FrontierProvider, { url: string; body: string }[]>;
+const liveDocs = (provider: FrontierProvider): SourceDocument[] => live[provider].map((d) => ({ ...d, hash: documentHash(d.body) }));
+function liveWith(provider: FrontierProvider, urlEnd: string, from: string, to: string): SourceDocument[] {
+  const documents = liveDocs(provider), target = documents.filter((d) => d.url.endsWith(urlEnd));
+  assert.equal(target.length, 1, `one document ends with ${urlEnd}`);
+  assert.ok(target[0].body.includes(from), `fixture still contains: ${from}`);
+  target[0].body = target[0].body.replace(from, () => to);
+  return documents;
+}
+
+test("2026-12-12: the three document sets that failed that day now produce profiles", () => {
+  const claude = parse("claude", liveDocs("claude")), openai = parse("openai", liveDocs("openai")), gemini = parse("gemini", liveDocs("gemini"));
+  assert.equal(claude.id, "claude-fable-5-2"); assert.equal(claude.name, "Claude Fable 5.2");
+  assert.deepEqual([claude.pricing.input, claude.pricing.output], [8, 40]);
+  assert.deepEqual([claude.context.tokens, claude.output.tokens], [1_000_000, 128_000]);
+  assert.deepEqual(claude.inputs, ["text", "image", "pdf"]); assert.equal(claude.reasoning.default, "high"); assert.equal(claude.reasoning.mode, "Adaptive (always on)");
+  assert.deepEqual(claude.reasoning.levels, ["low", "medium", "high", "xhigh", "max"]);
+  assert.equal(openai.id, "gpt-6.3-astra"); assert.equal(openai.name, "GPT-6.3 Astra");
+  assert.deepEqual([openai.pricing.input, openai.pricing.output], [8, 40]);
+  // The page states $16 input and $60 output above 272,000 input tokens.
+  assert.deepEqual(openai.pricing.longContext, { above: 272000, inputMultiplier: 2, outputMultiplier: 1.5 });
+  assert.deepEqual(openai.inputs, ["text", "image", "audio", "pdf"]); assert.deepEqual(openai.reasoning.levels, ["low", "medium", "high", "xhigh", "max"]);
+  assert.deepEqual([openai.context.tokens, openai.context.maxInput, openai.output.tokens], [1_050_000, 922_000, 128_000]);
+  assert.match(openai.pricing.note, /Caching, Batch and Fast mode have separate rates/);
+  assert.equal(gemini.id, "gemini-4-carbon"); assert.deepEqual(gemini.inputs, ["text", "image", "video", "audio", "pdf"]);
+  assert.deepEqual([gemini.pricing.input, gemini.pricing.output, gemini.pricing.changes.length], [4, 20, 0]);
+});
+
+test("2026-12-12: a refresh moves OpenAI from GPT-6.2 Astra to GPT-6.3 Astra", async () => {
+  const { facts, documents } = await extractFrontier("openai", memoryStore(), fixtureFetch(liveDocs("openai")));
+  assert.equal(facts.id, "gpt-6.3-astra");
+  assert.deepEqual(documents.map((d) => d.url), ["https://developers.openai.com/api/docs/models.md", "https://developers.openai.com/api/docs/models/gpt-6.3-astra.md", "https://developers.openai.com/api/docs/guides/file-inputs.md"]);
+  for (const provider of ["claude", "gemini"] as const) assert.ok((await extractFrontier(provider, memoryStore(), fixtureFetch(liveDocs(provider)))).facts.id);
+});
+
+test("2026-12-12: wording nobody has reviewed still holds publication", () => {
+  const astra = "gpt-6.3-astra.md", fable = "fable-5-2/overview";
+  assert.throws(() => parse("openai", liveWith("openai", astra, "covers 30 minutes of retention", "lasts 30 minutes")), /Unrecognized OpenAI pricing qualifier: - The cache write price lasts/);
+  assert.throws(() => parse("openai", liveWith("openai", astra, "Batch costs half the Standard rate.", "Batch costs a third of the Standard rate.")), /Unrecognized OpenAI pricing qualifier: - Batch costs a third/);
+  assert.throws(() => parse("openai", liveWith("openai", astra, "cached input costs $0.80", "cached input costs $0.90")), /input and cache multiples differ/);
+  assert.throws(() => parse("openai", liveWith("openai", astra, "output costs $60 per million", "output costs $61.337 per million")), /not an exact multiple/);
+  assert.throws(() => parse("openai", liveWith("openai", astra, "Above 272,000 input tokens, long-context rates apply", "Above 272,000 input tokens, premium rates apply")), /Unrecognized OpenAI pricing qualifier: - Above 272,000/);
+  assert.throws(() => parse("openai", liveWith("openai", "file-inputs.md", "PDF parsing with text and page images requires a [model that accepts image inputs]", "PDF parsing is available on request for a [model]")), /PDF support rule changed/);
+  assert.throws(() => parse("gemini", liveWith("gemini", "gemini-4-carbon.md", "(PDF, Office, OpenDocument)", "(Office, OpenDocument)")), /Unrecognized modality list/);
+  assert.throws(() => parse("claude", liveWith("claude", fable, "50% discount on input and output", "50% discount on input and output until March")), /batch pricing qualifier/);
+  assert.throws(() => parse("claude", liveWith("claude", fable, "<span>$8</span>", "<span>$9</span>")), /summary and specification prices differ/);
+  assert.throws(() => parse("claude", liveWith("claude", fable, "Active (latest)", "Deprecated")), /not active/);
+  assert.throws(() => parse("claude", liveWith("claude", fable, "<h3>Pricing</h3>", "<h3>Pricing</h3><p>Rates double above 200K tokens.</p>")), /pricing condition|pricing section or qualifier/);
+});
+
+test("2026-12-12: a profile with direct audio input is not told to convert audio", () => {
+  const facts = parse("openai", liveDocs("openai"));
+  const model = presentFrontier({ id: "a".repeat(64), facts, verifiedAt: new Date().toISOString() }, undefined);
+  assert.match(model.inputs, /audio/); assert.match(model.tradeoff, /Video workflows need conversion/); assert.doesNotMatch(model.tradeoff, /Audio/);
+  const claude = presentFrontier({ id: "b".repeat(64), facts: parse("claude", liveDocs("claude")), verifiedAt: new Date().toISOString() }, undefined);
+  assert.match(claude.tradeoff, /Audio\/video workflows need conversion/);
+});
