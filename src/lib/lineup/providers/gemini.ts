@@ -124,6 +124,9 @@ function sectionsOnce(body: string): Section[] {
     else outside.push(line);
   }
   close();
+  // Text after the last section (under a final "# " heading) is kept as the "before" of an
+  // empty, untitled last section: never a family, but scanned for links like any other text.
+  if (outside.some((line) => line.trim())) found.push({ title: "", id: null, body: "", before: outside.join("\n") });
   return found;
 }
 
@@ -519,33 +522,31 @@ function discover(doc: (url: string) => string | null, seenAt: string): Discover
         reason: `Section "${section.title.slice(0, 80)}" above the current family could not be read as a model family` });
     }
     take(read.items);
-    if (read.current) break;
+    if (read.current) { i++; break; }
   }
   need(models.length || watch.length, "Lineup document lists no model");
-  return { models, watch, alsoListed: alsoListed(all.slice(i + 1), new Set(models.map((m) => m.url))) };
+  // Everything after the last section read (the current family, or where the run of families ended).
+  return { models, watch, alsoListed: alsoListed(all.slice(i)) };
 }
 
-/**
- * Models the page still files below the current family: a card with a model
- * code, or a readable row of a model table, in any later section. They are not
- * lineup entries; they tell the rules that a published model which is no
- * longer in the current family has not been delisted (a highlight section
- * above the family, one section per model, a new generation on top).
- */
 const MAX_ALSO_LISTED = 500;
 /**
  * Every model page linked anywhere below the current section (Markdown links,
- * card and component hrefs, table rows), as the page URL a model would have.
- * Nothing about these models is read here: the rule only learns that a
- * published model which left the current section is still on the page, and
- * then holds it or lets its own page remove it. Never publishes anything.
+ * card and component hrefs, table rows, text under a final "# " heading), as
+ * the page URL a model would have, with the page slug as its ID. They are not
+ * lineup entries (a highlight section above the family, one section per model,
+ * a new generation on top all leave published models further down). Nothing about
+ * these models is read here: the rule only learns that a published model which
+ * left the current section is still on the page, and then holds it or lets its
+ * own page remove it. Models of the current section are left to the rule,
+ * which ignores them by ID. Never publishes anything.
  */
-function alsoListed(later: Section[], skip: Set<string>): AlsoListed[] {
+function alsoListed(later: Section[]): AlsoListed[] {
   const found = new Map<string, AlsoListed>();
   for (const section of later) for (const text of [section.before, section.body]) for (const slug of linkedSlugs(text)) {
     const url = pageUrl(slug);
     if (found.size >= MAX_ALSO_LISTED) return [...found.values()];
-    if (!skip.has(url) && !found.has(url)) found.set(url, { id: slug, url });
+    if (!found.has(url)) found.set(url, { id: slug, url });
   }
   return [...found.values()];
 }

@@ -714,8 +714,9 @@ test("a section above the family that repeats or adds models never drops or demo
   // Carbon is still listed, so the run fails and the stored lineup is kept.
   const featured = sectionAbove(lineup, '## Featured models  {% id="featured" %}', cardOf(lineup, "Gemini 4 Neon"));
   const result = discover({ ...today(), [LINEUP]: featured });
-  // Neon is the current section's entry; the family below still files Carbon and Hydrogen.
-  assert.deepEqual([result.models.map((m) => m.id), result.alsoListed?.map((m) => m.id).slice(0, 2)], [["gemini-4-neon"], ["gemini-4-carbon", "gemini-4-hydrogen"]]);
+  // Neon is the current section's entry; the family below still links Carbon, Neon and Hydrogen
+  // (Neon there too: the rule ignores current-section models by ID).
+  assert.deepEqual([result.models.map((m) => m.id), result.alsoListed?.map((m) => m.id).slice(0, 3)], [["gemini-4-neon"], TODAY_IDS]);
   assert.equal(result.alsoListed?.[0].url, page("gemini-4-carbon"));
   const one = runWith({ ...today(), [LINEUP]: featured }, previous);
   assert.match(one.error ?? "", /Flagship would change to gemini-4-neon, which was already in the lineup/);
@@ -773,4 +774,37 @@ test("models that leave the current section but are still linked further down st
   // Today's documents with today's lineup stored: all three are in the current section, nothing is held.
   const stored = runWith(today(), previous);
   assert.deepEqual([stored.error, stored.lineup.entries.map((m) => m.id), heldEntries(stored.lineup)], [null, TODAY_IDS, []]);
+});
+
+// ---- Round 11: text under a final level-1 heading; a current card reusing a published page --------
+
+test("links under a final level-1 heading are scanned: models there are held, and a featured lower model cannot take over (review 10 B1)", () => {
+  const previous = previousOf(todayLineup()), lineup = fixture("models.md");
+  const xenon = cardOf(fixture("models-invented.md"), "Gemini 9 Xenon");
+  // (1) A new family on top, and Hydrogen's row moved under a last "# Previous models" heading.
+  const finalHeading = sectionAbove(withoutHydrogen(lineup), '## Gemini 9  {% id="gemini-9" %}', xenon)
+    + "\n# Previous models\n\n{% table %}\n  * [Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen)\n  * \x60gemini-4-hydrogen\x60\n{% /table %}\n";
+  const one = runWith({ ...today(), [LINEUP]: finalHeading, [page("gemini-9-xenon")]: fixture("gemini-9-xenon.md") }, previous);
+  assert.deepEqual([one.error, one.lineup.flagshipId, one.lineup.entries.map((m) => m.id)], [null, "gemini-9-xenon", ["gemini-9-xenon", ...TODAY_IDS]]);
+  assert.deepEqual(heldEntries(one.lineup).find((e) => e.id === "gemini-4-hydrogen")?.shown, true);
+  // (2) A "Featured" section holding only Hydrogen, and everything else under a final "# All models"
+  // with level-3 groups: Carbon and Neon are still on the page, so Hydrogen cannot take over.
+  const head = lineup.slice(0, lineup.indexOf(FAMILY)), rest = lineup.slice(lineup.indexOf(FAMILY)).replace(/^## /gm, "### ");
+  const featured = head + '## Featured models  {% id="featured" %}\n\n{% card-grid columns="3" %}\n' + cardOf(lineup, "Gemini 4 Hydrogen") + "\n{% /card-grid %}\n\n# All models\n\n" + rest;
+  const two = runWith({ ...today(), [LINEUP]: featured }, previous);
+  assert.match(two.error ?? "", /Flagship would change to gemini-4-hydrogen, which was already in the lineup/);
+});
+
+test("a current card that shows a new code but links a published model's page does not drop that model (review 10 B2)", () => {
+  const previous = previousOf(todayLineup()), lineup = fixture("models.md");
+  const hydrogenRow = "  * [Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen)\n  * \x60gemini-4-hydrogen\x60\n\n  ---\n\n";
+  const renamed = change(change(change(lineup, "**gemini-4-hydrogen**", "**gemini-4-hydrogen-002**"), hydrogenRow, ""),
+    "  * Endpoint\n\n  ---\n\n  * [Gemini Robotics ER 1.6]", "  * Endpoint\n\n  ---\n\n" + hydrogenRow + "  * [Gemini Robotics ER 1.6]");
+  const result = discover({ ...today(), [LINEUP]: renamed });
+  assert.deepEqual([result.models[2].id, result.models[2].url], ["gemini-4-hydrogen-002", page("gemini-4-hydrogen")]);
+  assert.ok(result.alsoListed?.some((m) => m.url === page("gemini-4-hydrogen")));
+  const run = runWith({ ...today(), [LINEUP]: renamed }, previous);
+  assert.deepEqual([run.error, run.lineup.flagshipId, run.lineup.entries.map((m) => m.id)], [null, "gemini-4-carbon", TODAY_IDS]);
+  // The published ID stays shown and held; the new code is a new entry whose page (still naming the old ID) holds it.
+  assert.deepEqual(heldEntries(run.lineup).map((e) => [e.id, e.shown ?? false]).sort(), [["gemini-4-hydrogen", true], ["gemini-4-hydrogen-002", false]]);
 });
