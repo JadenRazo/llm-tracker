@@ -161,6 +161,31 @@ once, then:
   homepage to mark each provider's stored flagship
   (`data-model-id` with `data-flagship="true"`), retrying for 3 minutes.
 
+## Alerts
+
+`.github/workflows/source-alerts.yml` reads `/api/health` every 15 minutes and
+keeps one GitHub issue per failing source (label `source-alert`).
+
+- A source alerts when it is failing, stale or has never run **and** has had
+  no successful read for longer than its threshold: 60 minutes for sources
+  polled every 10 or 30 minutes, 4 hours for sources polled every 2 hours
+  (the larger of one hour and two scheduled runs).
+- An open issue is edited only when the reported facts change, so it does not
+  notify on every check. When the source recovers, the workflow comments once
+  and closes the issue.
+- If `/api/health` itself cannot be read twice in a row, one issue
+  "Health endpoint unavailable" is opened, and source issues are left alone.
+- A field that stays pending makes its `frontier_<provider>` source fail, so a
+  parser miss that lasts four hours opens an issue naming the model and field.
+- A held entry makes its `lineup_<provider>` source fail, so a listed model
+  that nobody has decided on for an hour opens an issue naming it.
+- Drill: `node scripts/source-alerts.mjs --drill --repo <owner>/<repo>` opens
+  and closes one test issue for the fake source `drill_test`.
+
+GitHub disables scheduled workflows in a public repository after 60 days
+without repository activity. If the repository goes quiet, re-enable the
+workflow from the Actions tab.
+
 ## When a provider changes its documentation
 
 1. Read `/api/health`. The error names the provider, the model and the field.
@@ -225,3 +250,25 @@ Never fix a miss by typing a value into the database or the code.
    the adapter source contains none of the fixture's model names.
 5. Check the provider's terms and `robots.txt` before choosing documents, and
    record the URLs in the PR.
+
+## Latency: provider publishes -> visible on the home page
+
+Worst case about 14.5 minutes, typically 5 to 8. Nothing in this path needs a
+deploy or a person.
+
+| Step | Bound | Source of the number |
+| --- | --- | --- |
+| Wait for the next discovery run | up to 10 minutes | EventBridge Scheduler, `rate(10 minutes)`. Gaps between runs measured from 24 hours of poller logs (145 runs): median 10.00, maximum 10.01 minutes |
+| Discovery run (all tier-1 sources in parallel) | about 1 second; the function is stopped at 120 seconds | tier-1 run time over the same 24 hours: median 0.8 s, maximum 1.7 s; a discovery pass against the live provider pages took 0.05 to 0.25 s per provider |
+| Reading the new model's own page and details | same run | every newly listed model is confirmed in the discovery run that finds it; the details of up to two new models are read in that run too. Further new models are listed at once with their details pending until the 2-hourly detail run |
+| Edge cache of the home page | up to 3 minutes | `Cache-Control: public, s-maxage=120, stale-while-revalidate=60` in `next.config.ts`: a copy is fresh for 120 seconds and may be served stale for 60 more while it refreshes |
+| Deploy | none | publishing a model is a database write; pages are rendered from the database |
+
+A model whose page does not yet state that it is generally available is held
+(see the rules), so "visible" can wait on the provider finishing its own page.
+
+No provider documents a push signal (webhook or feed) for model releases, so
+polling the lineup document is the fastest first-party signal available
+without credentials. The providers' model-list APIs need API keys, which this
+service does not have. The poll interval was not raised: none of the providers
+documents a rate limit for its documentation pages.

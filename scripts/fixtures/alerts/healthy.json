@@ -1,0 +1,93 @@
+{
+  "ok": true,
+  "db": "up",
+  "lastPollAt": "2026-12-12T11:59:00.000Z",
+  "lastPollAgeSeconds": 60,
+  "sources": {
+    "total": 7,
+    "failing": [],
+    "neverRan": [],
+    "stale": [],
+    "detail": [
+      {
+        "source": "benchmarks_arcprize",
+        "status": "ok",
+        "lastRunAt": "2026-12-12T11:57:00.000Z",
+        "lastGoodAt": "2026-12-12T11:57:00.000Z",
+        "tier": 3
+      },
+      {
+        "source": "benchmarks_epoch",
+        "status": "ok",
+        "lastRunAt": "2026-12-12T11:57:00.000Z",
+        "lastGoodAt": "2026-12-12T11:57:00.000Z",
+        "tier": 3
+      },
+      {
+        "source": "frontier_claude",
+        "status": "ok",
+        "lastRunAt": "2026-12-12T11:57:00.000Z",
+        "lastGoodAt": "2026-12-12T11:57:00.000Z",
+        "tier": 3
+      },
+      {
+        "source": "frontier_gemini",
+        "status": "ok",
+        "lastRunAt": "2026-12-12T11:57:00.000Z",
+        "lastGoodAt": "2026-12-12T11:57:00.000Z",
+        "tier": 3
+      },
+      {
+        "source": "frontier_openai",
+        "status": "ok",
+        "lastRunAt": "2026-12-12T11:57:00.000Z",
+        "lastGoodAt": "2026-12-12T11:57:00.000Z",
+        "tier": 3
+      },
+      {
+        "source": "gemini_models",
+        "status": "ok",
+        "lastRunAt": "2026-12-12T11:57:00.000Z",
+        "lastGoodAt": "2026-12-12T11:57:00.000Z",
+        "tier": 2
+      },
+      {
+        "source": "openai_codex_npm",
+        "status": "ok",
+        "lastRunAt": "2026-12-12T11:57:00.000Z",
+        "lastGoodAt": "2026-12-12T11:57:00.000Z",
+        "tier": 1
+      }
+    ]
+  },
+  "frontier": {
+    "ok": true,
+    "providers": [
+      {
+        "provider": "claude",
+        "modelId": "claude-fable-5-2",
+        "status": "current",
+        "verifiedAt": "2026-12-12T11:55:00.000Z",
+        "error": null
+      },
+      {
+        "provider": "openai",
+        "modelId": "gpt-6.3-astra",
+        "status": "current",
+        "verifiedAt": "2026-12-12T11:55:00.000Z",
+        "error": null
+      },
+      {
+        "provider": "gemini",
+        "modelId": "gemini-4-carbon",
+        "status": "current",
+        "verifiedAt": "2026-12-12T11:55:00.000Z",
+        "error": null
+      }
+    ]
+  },
+  "lineup": {
+    "ok": true,
+    "providers": []
+  }
+}
