@@ -75,24 +75,19 @@ export interface ExcludedEntry { id: string; name: string; reason: string; held:
 /** What one document states about a model's availability and type. */
 export interface Confirmation { lifecycle: Lifecycle; modelClass: ModelClass }
 export type ConfirmationResult = Confirmation | { error: string };
-/**
- * A model filed outside the current-lineup section. `lifecycle` and
- * `modelClass` carry what the lineup document states about it there, read
- * from the same reviewed structured slots as for a lineup entry (a badge, a
- * row annotation, the heading of a group such as previous or shut-down
- * models). Leave them out when nothing is stated.
- */
-export interface AlsoListed { id: string; url: string; lifecycle?: Lifecycle; modelClass?: ModelClass; /** Wording about it there that is not a reviewed value (an unknown label, a callout, an unreviewed group): the model is held. */ undecided?: string }
+/** A model page that the lineup document still links below its current-lineup section. */
+export interface AlsoListed { id: string; url: string }
 export interface DiscoveryResult {
   models: DiscoveredModel[];
   watch: WatchEntry[];
   /**
-   * Models that the lineup document still files outside its current-lineup
-   * section, for a provider whose page is ordered by generation (an older
-   * family further down the same page). It never publishes anything new: it
-   * only tells the rules that a model which is already published has not been
-   * delisted, so it stays while its own page still confirms it. `url` is in
-   * the same form as `DiscoveredModel.url`.
+   * Every model page that the lineup document still links below its
+   * current-lineup section, for a provider whose page is ordered by generation
+   * (an older family further down the same page). It never publishes anything
+   * and states nothing: it only tells the rules that a model which is already
+   * published has not been delisted. Such a model stays shown and is held for
+   * a person, until its own page rules it out or the page stops linking it.
+   * `url` is in the same form as `DiscoveredModel.url`.
    */
   alsoListed?: AlsoListed[];
 }

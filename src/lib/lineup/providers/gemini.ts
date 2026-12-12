@@ -522,7 +522,7 @@ function discover(doc: (url: string) => string | null, seenAt: string): Discover
     if (read.current) break;
   }
   need(models.length || watch.length, "Lineup document lists no model");
-  return { models, watch, alsoListed: alsoListed(all.slice(i + 1), taken) };
+  return { models, watch, alsoListed: alsoListed(all.slice(i + 1), new Set(models.map((m) => m.url))) };
 }
 
 /**
@@ -533,63 +533,22 @@ function discover(doc: (url: string) => string | null, seenAt: string): Discover
  * above the family, one section per model, a new generation on top).
  */
 const MAX_ALSO_LISTED = 500;
-/** The reviewed heading of the group Google files deprecated and shut-down models under. */
-const PREVIOUS_GROUP = "Previous models";
-/** A callout subject that speaks for every model of its group ("These models are deprecated"). */
-const GROUP_SUBJECT = /(?:\bmodels|^they|^this group|^this section)$/i;
 /**
- * Every model filed below the current section, read exactly as a lineup entry
- * is read (badge, row annotation, API line, callouts naming it, its name), plus
- * what its group says:
- * - a family (a section paired with its "All ... models" section) states nothing;
- * - the reviewed previous-models group states "deprecated";
- * - any other group, or a callout speaking for the whole group outside the
- *   previous-models group, makes its models undecided.
- * The rule uses this only to hold or remove a published model, never to publish.
+ * Every model page linked anywhere below the current section (Markdown links,
+ * card and component hrefs, table rows), as the page URL a model would have.
+ * Nothing about these models is read here: the rule only learns that a
+ * published model which left the current section is still on the page, and
+ * then holds it or lets its own page remove it. Never publishes anything.
  */
 function alsoListed(later: Section[], skip: Set<string>): AlsoListed[] {
-  const found = new Map<string, { slug: string; states: Listed[] }>();
-  for (let i = 0; i < later.length; i++) {
-    const section = later[i], next = later[i + 1];
-    const paired = next?.title === allModelsHeading(section.title);
-    const group = paired ? [section, next] : [section];
-    if (paired) i++;
-    const previousGroup = !paired && section.title === PREVIOUS_GROUP;
-    const statements = bySubject(group.flatMap((s) => callouts(s.body)));
-    const rows = new Map<string, Annotation>(), bySlug = new Map<string, string>(), filed: { id: string; slug: string; card: Card | null }[] = [];
-    for (const s of group) for (const t of blocks(s.body, "{% table", "{% /table %}")) {
-      for (const [id, row] of annotations(t.inner)) if (row.name && row.slug && !rows.has(id)) { rows.set(id, row); bySlug.set(row.slug, id); }
-    }
-    const carded = new Set<string>();
-    for (const s of group) for (const card of cards(s.body)) {
-      const id = card.code ?? (card.slug ? bySlug.get(card.slug) : undefined);
-      if (id && card.slug && !carded.has(id)) { carded.add(id); filed.push({ id, slug: card.slug, card }); }
-    }
-    for (const [id, row] of rows) if (!carded.has(id)) filed.push({ id, slug: row.slug, card: null });
-    const names = new Set(filed.map((f) => f.card?.title || rows.get(f.id)?.name || ""));
-    const groupNotes: string[] = [];
-    if (!paired && !previousGroup) groupNotes.push(`filed under "${section.title.slice(0, 60)}", a group this site has not reviewed`);
-    if (!previousGroup) for (const [subject, said] of statements) {
-      if (subject && !names.has(subject) && GROUP_SUBJECT.test(subject)) groupNotes.push(`group callout: ${quote(said[0].sentence)}`);
-    }
-    for (const { id, slug, card } of filed) {
-      if (skip.has(id) || !MODEL_ID_SHAPE.test(id)) continue;
-      let hit = found.get(id);
-      if (!hit) { if (found.size >= MAX_ALSO_LISTED) continue; hit = { slug, states: [] }; found.set(id, hit); }
-      const read = listed(card, id, card?.title || rows.get(id)?.name || "", rows.get(id), statements);
-      if (previousGroup) read.lifecycle = "deprecated";
-      read.undecided.push(...groupNotes);
-      hit.states.push(read);
-    }
+  const found = new Map<string, AlsoListed>();
+  for (const section of later) for (const text of [section.before, section.body]) for (const slug of linkedSlugs(text)) {
+    const url = pageUrl(slug);
+    if (found.size >= MAX_ALSO_LISTED) return [...found.values()];
+    if (!skip.has(url) && !found.has(url)) found.set(url, { id: slug, url });
   }
-  return [...found].map(([id, { slug, states }]) => {
-    const lifecycles = states.map((s) => s.lifecycle);
-    const lifecycle: Lifecycle = lifecycles.includes("deprecated") ? "deprecated" : lifecycles.includes("preview") ? "preview" : lifecycles.includes("ga") ? "ga" : "unknown";
-    const undecided = states.flatMap((s) => s.undecided).join("; ").slice(0, 280);
-    return { id, url: pageUrl(slug), ...(lifecycle !== "unknown" ? { lifecycle } : {}), ...(states.some((s) => s.modelClass === "other") ? { modelClass: "other" as const } : {}), ...(undecided ? { undecided } : {}) };
-  });
+  return [...found.values()];
 }
-const MODEL_ID_SHAPE = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 
 // ---- Model page --------------------------------------------------------------
 

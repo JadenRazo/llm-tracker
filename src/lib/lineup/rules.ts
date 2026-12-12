@@ -86,22 +86,15 @@ export function needsConfirmation(model: DiscoveredModel, previous: PreviousLine
 
 /**
  * Published models that left the current-lineup section while the lineup
- * document still files them further down (see `DiscoveryResult.alsoListed`),
- * in their stored order. The provider has not delisted them. Each carries what
- * the lineup document states about it now, not what was stored.
+ * document still links them further down (see `DiscoveryResult.alsoListed`),
+ * in their stored order. The provider has not delisted them.
  */
 export function stillFiled(result: DiscoveryResult, previous: PreviousLineup | null, allowed: (url: string) => boolean = () => true): DiscoveredModel[] {
   if (!previous || !result.alsoListed?.length) return [];
   // A sighting outside first-party sources is not a listing.
   const listed = new Set(result.models.filter((m) => publishable(m.evidence, allowed)).map((m) => m.id));
-  const byId = new Map(result.alsoListed.map((a) => [a.id, a])), byUrl = new Map(result.alsoListed.map((a) => [a.url, a]));
-  return previous.entries.flatMap((m) => {
-    const filed = listed.has(m.id) ? undefined : byId.get(m.id) ?? byUrl.get(m.url);
-    if (!filed) return [];
-    const current: DiscoveredModel = { ...m, lifecycle: filed.lifecycle ?? "unknown", modelClass: filed.modelClass ?? m.modelClass };
-    if (filed.undecided) current.undecided = filed.undecided; else delete current.undecided;
-    return [current];
-  });
+  const ids = new Set(result.alsoListed.map((a) => a.id)), urls = new Set(result.alsoListed.map((a) => a.url));
+  return previous.entries.filter((m) => !listed.has(m.id) && (ids.has(m.id) || urls.has(m.url)));
 }
 
 /** Ask each such model's own page, in the provider's order. A page that cannot be read is an error for that model only. */
@@ -204,32 +197,21 @@ export function buildLineup(result: DiscoveryResult, allowed: (url: string) => b
     if (known) { seen.add(known.id); entries.push(known); carried.add(known.id); }
     excluded.push({ id: (known?.id ?? w.id).slice(0, 100), name: (known?.name ?? w.name ?? w.id).slice(0, 120), reason: `Listed by the provider, but unreadable: ${w.reason}`.slice(0, 300), held: true, position: known ? known.position : w.position ?? -1, ...(known ? { shown: true as const } : {}) });
   }
-  // REMOVAL NEEDS DELISTING OR THE MODEL'S OWN STATUS, for a page ordered by generation too. A
-  // published model that left the current-lineup section but that the document still files
-  // further down stays, after the current entries and in its stored order, while its own page
-  // still confirms it. Its own page removes it; an unreadable page holds it, still shown.
+  // A PUBLISHED MODEL THAT LEFT THE CURRENT SECTION BUT IS STILL ON THE PAGE (a page ordered by
+  // generation: a newer family on top, a highlight section, a regrouping). The provider has not
+  // delisted it, and this code does not try to read what an older section says about it. So it
+  // never passes quietly: its own page removes it, and otherwise it stays shown, after the
+  // current entries and in its stored order, and is held until a person decides.
   const base = Math.max(-1, ...result.models.map((m) => m.position), ...entries.map((m) => m.position)) + 1;
   stillFiled(result, previous, allowed).filter((m) => !seen.has(m.id)).forEach((m, index) => {
     seen.add(m.id);
     const id = m.id.slice(0, 100), name = m.name.trim().slice(0, 120) || id, position = base + index;
     const page = confirmed.get(m.id);
     const pageSays = page && !("error" in page) ? page : null;
-    const keep = (reason: string) => { entries.push({ ...earlier.get(m.id)!, position }); carried.add(m.id); excluded.push({ id, name, reason, held: true, position, shown: true }); };
-    // The same removal rule as in the current section: what the document says there about the
-    // model (a deprecated or shut-down marker) removes it once its own page agrees, and holds it until then.
-    if (statedOut(m)) {
-      const reason = m.modelClass === "other" ? "Not a general text model" : `Provider marks it ${m.lifecycle}`;
-      if (pageSays && statedOut(pageSays)) excluded.push({ id, name, reason, held: false, position });
-      else keep(`The lineup document now reads as "${reason}", but the model's own page ${pageSays ? "does not say so" : "could not be read in this run"}`);
-      return;
-    }
-    // Wording about it there that is not a reviewed value never removes it and never passes quietly.
-    if (m.undecided) { keep(`Its entry in an older section says something this site cannot classify: ${m.undecided}`.slice(0, 300)); return; }
-    const status = pageSays ? resolveStatus(m, pageSays) : null;
-    if (status?.modelClass === "other") excluded.push({ id, name, reason: "Not a general text model", held: false, position });
-    else if (status?.lifecycle === "preview" || status?.lifecycle === "deprecated") excluded.push({ id, name, reason: `Provider marks it ${status.lifecycle}`, held: false, position });
-    else if (status?.lifecycle === "ga" && status.modelClass === "chat") entries.push({ ...earlier.get(m.id)!, position });
-    else keep("Filed in an older section of the lineup document, and its own page could not confirm it in this run");
+    if (pageSays && statedOut(pageSays)) { excluded.push({ id, name, reason: pageSays.modelClass === "other" ? "Not a general text model" : `Provider marks it ${pageSays.lifecycle}`, held: false, position }); return; }
+    entries.push({ ...m, position });
+    carried.add(m.id);
+    excluded.push({ id, name, reason: `It left the current lineup section, but the lineup page still lists it further down, and its own page ${pageSays ? "does not rule it out" : "could not be read in this run"}`, held: true, position, shown: true });
   });
   // The provider's order; at the same place, a model confirmed in this run comes before a carried one.
   entries.sort((a, b) => a.position - b.position || Number(carried.has(a.id)) - Number(carried.has(b.id)));

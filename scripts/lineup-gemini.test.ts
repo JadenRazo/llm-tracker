@@ -734,93 +734,43 @@ test("a section above the family that repeats or adds models never drops or demo
   assert.deepEqual([three.error, three.lineup.flagshipId, three.lineup.entries.map((m) => m.id)], [null, "gemini-4-carbon", TODAY_IDS]);
 });
 
-test("a new generation on top with one generally available model becomes the flagship; today's models stay below it", () => {
-  const previous = previousOf(todayLineup());
-  const xenon = cardOf(fixture("models-invented.md"), "Gemini 9 Xenon");
-  const launch = sectionAbove(fixture("models.md"), '## Gemini 9  {% id="gemini-9" %}', xenon);
-  const docs = { ...today(), [LINEUP]: launch, [page("gemini-9-xenon")]: fixture("gemini-9-xenon.md") };
-  const run = runWith(docs, previous);
-  assert.deepEqual([run.error, run.lineup.flagshipId, run.lineup.entries.map((m) => m.id), heldEntries(run.lineup)], [null, "gemini-9-xenon", ["gemini-9-xenon", ...TODAY_IDS], []]);
-  // A first run has nothing stored, so only the new generation is published.
-  assert.deepEqual(runWith(docs).lineup.entries.map((m) => m.id), ["gemini-9-xenon"]);
-});
-
-// ---- Round 8: what the page states about a model filed below the current section --------
-
-test("a model still filed below a newer family and marked deprecated there is removed or held, never quietly published (review 7 A1)", () => {
-  const previous = previousOf(todayLineup());
-  const xenon = cardOf(fixture("models-invented.md"), "Gemini 9 Xenon");
-  const launched = (body: string) => sectionAbove(body, '## Gemini 9  {% id="gemini-9" %}', xenon);
-  const deprecatedRow = (body: string) => change(body, "[Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen)\n", "[Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen) (Deprecated)\n");
-  const shutDown = (body: string) => change(withoutHydrogen(body), "  * Endpoint\n\n  ---\n\n  * [Gemini Robotics ER 1.6]",
-    "  * Endpoint\n\n  ---\n\n  * [Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen) (Shut down)\n  * Fast everyday model.\n  * \x60gemini-4-hydrogen\x60\n\n  ---\n\n  * [Gemini Robotics ER 1.6]");
-  const hydrogenRow = "  * \x60gemini-4-hydrogen\x60\n  * November 12, 2026\n  * No shutdown date announced";
-  const dated = change(fixture("deprecations.md"), hydrogenRow, "  * \x60gemini-4-hydrogen\x60\n  * November 12, 2026\n  * June 1, 2027");
-  const run = (lineup: string, deprecations = fixture("deprecations.md")) => runWith({ ...today(), [LINEUP]: lineup, [DEPRECATIONS]: deprecations, [page("gemini-9-xenon")]: fixture("gemini-9-xenon.md") }, previous);
-  const hydrogen = (r: ReturnType<typeof run>) => r.lineup.excluded.find((e) => e.id === "gemini-4-hydrogen");
-  // The section below the new family states it: alsoListed carries the reviewed value.
-  const filed = discover({ ...today(), [LINEUP]: launched(deprecatedRow(fixture("models.md"))) }).alsoListed?.find((m) => m.id === "gemini-4-hydrogen");
-  assert.deepEqual(filed, { id: "gemini-4-hydrogen", url: page("gemini-4-hydrogen"), lifecycle: "deprecated" });
-  assert.deepEqual(adapter.confirmationDocuments({ ...discover(today()).models[2], lifecycle: "deprecated" }), [page("gemini-4-hydrogen"), DEPRECATIONS]);
-  // (a) With a dated deprecations row for its ID, the two documents agree: removed as stated.
-  const a = run(launched(deprecatedRow(fixture("models.md"))), dated);
-  assert.deepEqual([a.error, a.lineup.flagshipId, a.lineup.entries.map((m) => m.id)], [null, "gemini-9-xenon", ["gemini-9-xenon", "gemini-4-carbon", "gemini-4-neon"]]);
-  assert.deepEqual([hydrogen(a)?.held, hydrogen(a)?.reason], [false, "Provider marks it deprecated"]);
-  // (b) Without one (today's row announces no shutdown date), it stays shown and is held, naming the lineup document.
-  const b = run(launched(deprecatedRow(fixture("models.md"))));
-  assert.deepEqual([b.error, b.lineup.entries.map((m) => m.id)], [null, ["gemini-9-xenon", ...TODAY_IDS]]);
-  assert.deepEqual([hydrogen(b)?.held, hydrogen(b)?.shown], [true, true]);
-  assert.match(hydrogen(b)?.reason ?? "", /lineup document/);
-  // (c) Moved to the previous-models group as "(Shut down)": removed with a dated row, held without one.
-  const c1 = run(launched(shutDown(fixture("models.md"))), dated), c2 = run(launched(shutDown(fixture("models.md"))));
-  assert.deepEqual([c1.error, c1.lineup.entries.map((m) => m.id), hydrogen(c1)?.held], [null, ["gemini-9-xenon", "gemini-4-carbon", "gemini-4-neon"], false]);
-  assert.deepEqual([c2.error, hydrogen(c2)?.held, hydrogen(c2)?.shown], [null, true, true]);
-  // (d) Control, without the new family: the annotation and the dated row remove it the same way.
-  const d = runWith({ ...today(), [LINEUP]: deprecatedRow(fixture("models.md")), [DEPRECATIONS]: dated }, previous);
-  assert.deepEqual([d.error, d.lineup.flagshipId, d.lineup.entries.map((m) => m.id), hydrogen(d)?.held], [null, "gemini-4-carbon", TODAY_IDS.slice(0, 2), false]);
-  // Today's documents: nothing below the current family is stated about a published model.
-  assert.deepEqual(heldEntries(runWith(today(), previous).lineup), []);
-});
-
-// ---- Round 9: everything the page says about a model filed below the current section --------
-
-test("an older-section model marked in any way the site has not reviewed is held, and the previous-models group states deprecated (review 8 A1)", () => {
-  const previous = previousOf(todayLineup());
-  const xenon = cardOf(fixture("models-invented.md"), "Gemini 9 Xenon");
-  const launched = (body: string) => sectionAbove(body, '## Gemini 9  {% id="gemini-9" %}', xenon);
-  const toPrevious = (body: string) => change(withoutHydrogen(body), "  * Endpoint\n\n  ---\n\n  * [Gemini Robotics ER 1.6]",
-    "  * Endpoint\n\n  ---\n\n  * [Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen)\n  * Fast everyday model.\n  * \x60gemini-4-hydrogen\x60\n\n  ---\n\n  * [Gemini Robotics ER 1.6]");
-  const annotated = (note: string) => (body: string) => change(body, "[Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen)\n", `[Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen) (${note})\n`);
-  const badged = (badge: string) => (body: string) => change(body, 'title="Gemini 4 Hydrogen" variant="model-card"', `badge="${badge}" title="Gemini 4 Hydrogen" variant="model-card"`);
-  const hydrogenRow = "  * \x60gemini-4-hydrogen\x60\n  * November 12, 2026\n  * No shutdown date announced";
-  const dated = change(fixture("deprecations.md"), hydrogenRow, "  * \x60gemini-4-hydrogen\x60\n  * November 12, 2026\n  * June 1, 2027");
-  const cases: [string, (body: string) => string][] = [
-    ["moved to the previous-models group with no label", toPrevious],
-    ["family callout naming it", (body) => change(body, "  \x60gemini-4-argon\x60 is [deprecated]", "  \x60gemini-4-hydrogen\x60 is deprecated. \x60gemini-4-argon\x60 is [deprecated]")],
-    ["annotation with a date", annotated("Deprecated; shuts down June 1, 2027")],
-    ["lower-case annotation", annotated("deprecated")],
-    ["Retired annotation", annotated("Retired")],
-    ["Legacy badge", badged("Legacy")],
-    ["Shut down badge", badged("Shut down")],
-  ];
-  for (const [what, edit] of cases) for (const [layout, body] of [["below a new family", launched(edit(fixture("models.md")))], ...(what.startsWith("moved") ? [["without a new family", edit(fixture("models.md"))]] : [])] as const) {
-    const run = runWith({ ...today(), [LINEUP]: body, [DEPRECATIONS]: dated, [page("gemini-9-xenon")]: fixture("gemini-9-xenon.md") }, previous);
-    const entry = run.lineup.excluded.find((e) => e.id === "gemini-4-hydrogen"), shown = run.lineup.entries.some((m) => m.id === "gemini-4-hydrogen");
-    const label = `${what}, ${layout}`;
-    assert.equal(run.error, null, label);
-    assert.ok(entry, `${label}: recorded`);
-    assert.ok(entry.held ? shown && entry.shown : !shown && entry.reason === "Provider marks it deprecated", `${label}: ${entry.held} ${entry.reason}`);
+test("models that leave the current section but are still linked further down stay shown and are held (review 9)", () => {
+  const previous = previousOf(todayLineup()), lineup = fixture("models.md");
+  const head = lineup.slice(0, lineup.indexOf(FAMILY)), tail = lineup.slice(lineup.indexOf('## Gemini 3  {% id="gemini-3" %}'));
+  const top = `## Gemini 9  {% id="gemini-9" %}\n\n{% card-grid columns="3" %}\n${cardOf(fixture("models-invented.md"), "Gemini 9 Xenon")}\n{% /card-grid %}\n\n`;
+  const named = [["gemini-4-carbon", "Gemini 4 Carbon"], ["gemini-4-neon", "Gemini 4 Neon"], ["gemini-4-hydrogen", "Gemini 4 Hydrogen"]];
+  const rows = (note = "") => named.map(([id, name]) => `  * [${name}](/docs/models/${id})${note}\n  * \x60${id}\x60\n\n  ---\n\n`).join("");
+  const layouts: Record<string, string> = {
+    "today's family layout": lineup.slice(lineup.indexOf(FAMILY), lineup.indexOf('## Gemini 3  {% id="gemini-3" %}')),
+    "its own plain table": `${FAMILY}\n{% table %}\n${rows()}{% /table %}\n\n`,
+    "a second table under All models": `${FAMILY}\nThe fourth generation.\n\n## All Gemini 4 models  {% id="all" %}\n\n{% table %}\n  * Tier\n  * Notes\n\n  ---\n\n  * Fast\n  * Low latency\n{% /table %}\n\n{% table %}\n${rows()}{% /table %}\n\n`,
+    "cards without a model code": `${FAMILY}\n{% card-grid %}\n${named.map(([id, name]) => `  {% card title="${name}" href="/docs/models/${id}" variant="model" /%}\n`).join("")}{% /card-grid %}\n\n`,
+    "cards under Previous models": `## Previous models  {% id="previous" %}\n\n${named.map(([id, name]) => `  {% card title="${name}" href="https://aistudio.google.com/docs/models/${id}.md#overview" /%}\n`).join("")}\n`,
+    "rows whose annotation links Deprecated": `${FAMILY}\n{% table %}\n${rows(" ([Deprecated](/docs/deprecations))")}{% /table %}\n\n`,
+  };
+  const docsFor = (older: string, extra: Record<string, string> = {}) => ({ ...today(), [LINEUP]: head + top + older + tail, [page("gemini-9-xenon")]: fixture("gemini-9-xenon.md"), ...extra });
+  for (const [layout, older] of Object.entries(layouts)) {
+    const run = runWith(docsFor(older), previous);
+    // The new generation's model is the flagship; each of today's three is found by its page link,
+    // stays shown below it and is held for a person: none is dropped, none passes without a held entry.
+    assert.deepEqual([run.error, run.lineup.flagshipId, run.lineup.entries.map((m) => m.id)], [null, "gemini-9-xenon", ["gemini-9-xenon", ...TODAY_IDS]], layout);
+    assert.deepEqual(heldEntries(run.lineup).map((e) => [e.id, e.shown, /left the current lineup section/.test(e.reason)]), TODAY_IDS.map((id) => [id, true, true]), layout);
   }
-  // The unlabelled move to the previous-models group is a stated removal when the dated row agrees.
-  const moved = runWith({ ...today(), [LINEUP]: toPrevious(fixture("models.md")), [DEPRECATIONS]: dated }, previous);
-  assert.deepEqual([moved.lineup.entries.map((m) => m.id), moved.lineup.excluded.find((e) => e.id === "gemini-4-hydrogen")?.held], [TODAY_IDS.slice(0, 2), false]);
-  // Today's documents: the six models of the previous-models group are filed as deprecated and change nothing.
-  const filed = discover(today()).alsoListed ?? [];
-  const lineup = fixture("models.md"), groupStart = lineup.indexOf("## Previous models"), previousGroup = lineup.slice(groupStart, lineup.indexOf("\n## ", groupStart + 1));
-  const inGroup = filed.filter((m) => previousGroup.includes("\x60" + m.id + "\x60"));
-  assert.equal(inGroup.length, 6);
-  // Only the lifecycle words in some of their names are noted; neither the group heading nor its callout is.
-  assert.ok(inGroup.every((m) => m.lifecycle === "deprecated" && (m.undecided ?? "").split("; ").every((note) => !note || / in the name or code$/.test(note))));
+  // Its own page decides: "Deprecated:" for its ID removes it as stated; a page that cannot be read keeps it held.
+  const deprecatedPage = change(fixture("gemini-4-hydrogen.md"), "Stable: \x60gemini-4-hydrogen\x60", "Deprecated: \x60gemini-4-hydrogen\x60");
+  const removed = runWith(docsFor(layouts["its own plain table"], { [page("gemini-4-hydrogen")]: deprecatedPage }), previous);
+  assert.deepEqual([removed.error, removed.lineup.entries.map((m) => m.id)], [null, ["gemini-9-xenon", "gemini-4-carbon", "gemini-4-neon"]]);
+  assert.deepEqual(removed.lineup.excluded.filter((e) => e.id === "gemini-4-hydrogen").map((e) => [e.held, e.reason]), [[false, "Provider marks it deprecated"]]);
+  const unreadable = docsFor(layouts["its own plain table"]);
+  delete unreadable[page("gemini-4-hydrogen")];
+  const kept = runWith(unreadable, previous);
+  assert.deepEqual([kept.error, kept.lineup.entries.map((m) => m.id), heldEntries(kept.lineup).find((e) => e.id === "gemini-4-hydrogen")?.shown], [null, ["gemini-9-xenon", ...TODAY_IDS], true]);
+  // The links are page URLs in the form a model's URL has; nothing else is read about them.
+  const filed = discover(docsFor(layouts["cards under Previous models"])).alsoListed ?? [];
+  assert.deepEqual(filed.filter((m) => named.some(([id]) => id === m.id)), named.map(([id]) => ({ id, url: page(id) })));
+  // A first run has nothing stored, so only the new generation is published.
+  assert.deepEqual(runWith(docsFor(layouts["today's family layout"])).lineup.entries.map((m) => m.id), ["gemini-9-xenon"]);
+  // Today's documents with today's lineup stored: all three are in the current section, nothing is held.
   const stored = runWith(today(), previous);
   assert.deepEqual([stored.error, stored.lineup.entries.map((m) => m.id), heldEntries(stored.lineup)], [null, TODAY_IDS, []]);
 });

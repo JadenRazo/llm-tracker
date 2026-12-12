@@ -107,6 +107,7 @@ function fakeAdapter(over: Partial<ProviderAdapter> = {}, fields: Partial<Provid
 }
 const adapters = (adapter: ProviderAdapter) => ({ claude: adapter, openai: adapter, gemini: adapter }) as Record<Provider, ProviderAdapter>;
 const P: Provider = "openai";
+const OLDREASON = "It left the current lineup section, but the lineup page still lists it further down, and its own page does not rule it out";
 
 // ---- Pure: deploy gate --------------------------------------------------------
 
@@ -732,7 +733,7 @@ dbTest("a lineup watch entry that links a published model gone from the list kee
   assert.ok(warnings.includes("openai holds omega-2-classic: Listed by the provider, but unreadable: Model link outside the list (still shown)"), warnings.join("\n"));
 });
 
-dbTest("a highlight-only reading cannot hand the flagship to a model already in the lineup; models still filed further down stay", async () => {
+dbTest("a highlight-only reading cannot hand the flagship to a model already in the lineup; models still linked further down stay shown and held", async () => {
   await reset();
   const three: Listed[] = [{ id: "omega-3-core" }, { id: "omega-3-lite" }, { id: "omega-3-nano" }];
   await discoverLineup(P, db, fakeFetch(site(three)), adapters(fakeAdapter()));
@@ -748,7 +749,7 @@ dbTest("a highlight-only reading cannot hand the flagship to a model already in 
   resetStats();
   const highlight = await discoverLineup(P, db, fakeFetch(pages([{ id: "omega-3-lite" }], three)), adapters(alsoListing));
   assert.deepEqual(pagesAsked(), three.map((m) => `${HOST}/models/${m.id}`).sort(), "the still-filed models' own pages are read");
-  assert.equal(highlight.error, "openai lineup: Flagship would change to omega-3-lite, which was already in the lineup, while the stored flagship omega-3-core is still listed");
+  assert.equal(highlight.error, "openai lineup: Flagship would change to omega-3-lite, which was already in the lineup, while the stored flagship omega-3-core is still listed and undecided");
   const kept = await stateRow();
   assert.equal(kept.flagshipId, "omega-3-core");
   assert.deepEqual(kept.entries, stored.entries);
@@ -757,18 +758,24 @@ dbTest("a highlight-only reading cannot hand the flagship to a model already in 
   assert.equal(health.status, "failed");
   assert.match(health.discoveryError ?? "", /^Flagship would change to omega-3-lite, which was already in the lineup/);
   assert.deepEqual(lineupReasons({ providers: [health] }), ["lineup: openai discovery failed"]);
-  // A new model on top of the current section, the three still filed below: four published, the new one first.
+  // A new generation on top of the current section, the three still linked below: four published, the
+  // new one first. The older three never pass quietly: they stay shown and are held for a person.
   const all = [{ id: "omega-9-new" }, ...three];
   const grown = await discoverLineup(P, db, fakeFetch(pages([{ id: "omega-9-new" }], all)), adapters(alsoListing));
-  assert.equal(grown.error, undefined);
+  assert.ok(grown.error?.startsWith(`openai ${LINEUP_HOLDS}: omega-3-core: ${OLDREASON} (still shown); omega-3-lite: `), grown.error);
+  await assert.rejects(failOnError(Promise.resolve(grown)), (e: Error) => e.message === grown.error, "the source shows as failing");
   assert.equal(grown.status, "ok");
   const state = await stateRow();
   assert.equal(state.error, null);
   assert.equal(state.flagshipId, "omega-9-new");
   assert.deepEqual((await lineupOf()).entries.map((e) => [e.model.id, e.flagship]), [["omega-9-new", true], ["omega-3-core", false], ["omega-3-lite", false], ["omega-3-nano", false]]);
-  // The same reading again changes nothing and writes no new lineup.
+  const after = (await lineupHealth(db)).providers.find((p) => p.provider === P)!;
+  assert.equal(after.status, "degraded");
+  assert.deepEqual(after.held.map((e) => [e.id, e.reason, e.shown]), three.map((m) => [m.id, OLDREASON, true]));
+  assert.deepEqual(lineupReasons({ providers: [after] }).filter((r) => r.includes(" holds ")), [`lineup: openai holds omega-3-core: ${OLDREASON} (still shown) (+2 more)`]);
+  // The same reading again changes nothing and writes no new lineup, and stays loud.
   const again = await discoverLineup(P, db, fakeFetch(pages([{ id: "omega-9-new" }], all)), adapters(alsoListing));
-  assert.deepEqual([again.error, again.status, again.updated], [undefined, "unchanged", 0]);
+  assert.deepEqual([again.error, again.status, again.updated], [grown.error, "unchanged", 0]);
 });
 
 dbTest("politeness: a steady-state discovery run requests only the lineup documents", async () => {
