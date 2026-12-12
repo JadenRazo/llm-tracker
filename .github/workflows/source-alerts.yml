@@ -10,7 +10,7 @@ on:
   schedule:
     # Every 15 minutes, off the top of the hour: GitHub delays scheduled runs
     # when load is high (the start of every hour is the busiest time).
-    - cron: "7,22,37,52 * * * *"
+    - cron: "4,19,34,49 * * * *"
   workflow_dispatch:
 
 permissions:
