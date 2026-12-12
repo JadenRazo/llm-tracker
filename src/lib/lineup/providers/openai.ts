@@ -513,7 +513,13 @@ function pricing(ctx: DetailContext): { value: FieldValues["pricing"]; sourceUrl
 // The deprecations page defines "Active" and says where a retiring model is
 // listed. If either sentence changes, availability is not decided from the page.
 const ACTIVE_DEFINITION = "- **Active.** You can use the model through the API. OpenAI hasn't announced its retirement.";
-const LOOKUP_RULE = "look for your model ID in the **Affected model** column";
+// Each wording was read by a person before it was added. Both say the same thing as the
+// code below does: a retiring model's exact ID is in an "Affected model" column, in the
+// upcoming or the past table. The second replaced the first on 2026-12-12.
+const LOOKUP_RULES = [
+  "look for your model ID in the **Affected model** column",
+  "In [Upcoming deprecations](#upcoming-deprecations) and [Past deprecations](#past-deprecations), look for the exact model ID from your request in the **Affected model** column",
+];
 const UPCOMING_HEADING = "Upcoming deprecations";
 
 interface Table { section: string; header: string[]; rows: string[][] }
@@ -595,7 +601,7 @@ function pageStatus(ctx: DetailContext): PageStatus {
   // A structured negative on the page wins over any positive label.
   if (said.stated) return { lifecycle: said.stated.lifecycle, retiresOn: null, reason: `Model page states it: ${quote(said.stated.text)}`, certain: true };
   if (said.held) return { lifecycle: "unknown", retiresOn: null, reason: said.held, certain: false };
-  if (!body.includes(ACTIVE_DEFINITION) || !body.includes(LOOKUP_RULE)) return { lifecycle: "unknown", retiresOn: null, reason: "Deprecations page no longer defines the Active state as reviewed", certain: false };
+  if (!body.includes(ACTIVE_DEFINITION) || !LOOKUP_RULES.some((rule) => body.includes(rule))) return { lifecycle: "unknown", retiresOn: null, reason: "Deprecations page no longer defines the Active state as reviewed", certain: false };
   if (!said.banner) return { lifecycle: "unknown", retiresOn: null, reason: said.banners ? "Model page has more than one status banner" : "Model page states no status banner", certain: false };
   if (!GA_BANNERS.includes(said.banner)) return { lifecycle: "unknown", retiresOn: null, reason: `Unreviewed model page banner: ${quote(said.banner)}`, certain: false };
   // A reviewed current-model banner, no status or access statement, and not on the

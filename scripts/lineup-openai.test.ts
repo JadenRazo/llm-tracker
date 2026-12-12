@@ -510,6 +510,21 @@ test("availability and confirmation follow the deprecations page; release dates 
   verifiedExcept(r.fields, ["availability"]);
   assert.match(r.errors[0], /no longer defines the Active state/);
   assert.deepEqual(lineupFor({ ...today(), [DEPRECATIONS]: redefined }).lineup.excluded.map((e) => e.held), [true, true, true, true]);
+  // The sentence that says where a retiring model is listed was reworded on 2026-12-12. Both
+  // reviewed wordings confirm today's lineup; any other wording holds it.
+  const morning = fixture("deprecations-2026-12-12-morning.md");
+  assert.ok(morning.includes("look for your model ID in the **Affected model** column") && fixture("deprecations.md").includes("look for the exact model ID from your request in the **Affected model** column"));
+  for (const capture of [morning, fixture("deprecations.md")]) {
+    const quiet = lineupFor({ ...today(), [DEPRECATIONS]: capture }).lineup;
+    assert.deepEqual([quiet.entries.map((m) => m.id), quiet.flagshipId, quiet.excluded], [TODAY, "gpt-6.3-astra", []]);
+  }
+  for (const reworded of [
+    replaced(fixture("deprecations.md"), "look for the exact model ID from your request in the **Affected model** column", "look for a similar model ID in the **Affected model** column"),
+    replaced(fixture("deprecations.md"), "In [Upcoming deprecations](#upcoming-deprecations) and [Past deprecations](#past-deprecations), look for", "In [Upcoming deprecations](#upcoming-deprecations) and [Feature and endpoint deprecations](#feature-and-endpoint-deprecations), look for"),
+  ]) {
+    assert.match(enrich(astra, { ...today(), [DEPRECATIONS]: reworded }).errors[0], /no longer defines the Active state/);
+    assert.deepEqual(lineupFor({ ...today(), [DEPRECATIONS]: reworded }).lineup.excluded.map((e) => [e.held, e.shown]), [[true, undefined], [true, undefined], [true, undefined], [true, undefined]]);
+  }
   const changelog = fixture("changelog.md"), [, sol, terra] = lineupOf(today()).entries;
   const later = replaced(changelog, "## December, 2026\n\n", "## December, 2026\n\n### Dec 12\n\nFeature · Model: gpt-6.2-sol\n\nRead [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) news.\n\n");
   assert.equal(enrich(sol, { ...today(), [CHANGELOG]: later }).fields.availability?.value?.releasedOn, "2026-11-17");
