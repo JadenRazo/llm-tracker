@@ -510,21 +510,30 @@ test("availability and confirmation follow the deprecations page; release dates 
   verifiedExcept(r.fields, ["availability"]);
   assert.match(r.errors[0], /no longer defines the Active state/);
   assert.deepEqual(lineupFor({ ...today(), [DEPRECATIONS]: redefined }).lineup.excluded.map((e) => e.held), [true, true, true, true]);
-  // The sentence that says where a retiring model is listed was reworded on 2026-12-12. Both
-  // reviewed wordings confirm today's lineup; any other wording holds it.
-  const morning = fixture("deprecations-2026-12-12-morning.md");
-  assert.ok(morning.includes("look for your model ID in the **Affected model** column") && fixture("deprecations.md").includes("look for the exact model ID from your request in the **Affected model** column"));
-  for (const capture of [morning, fixture("deprecations.md")]) {
-    const quiet = lineupFor({ ...today(), [DEPRECATIONS]: capture }).lineup;
-    assert.deepEqual([quiet.entries.map((m) => m.id), quiet.flagshipId, quiet.excluded], [TODAY, "gpt-6.3-astra", []]);
-  }
+  // The sentence that says where a retiring model is listed was reworded on 2026-12-12. Only the
+  // wording on the page today is accepted; the earlier one, and any other, holds the lineup.
+  const morning = fixture("deprecations-2026-12-12-morning.md"), now = fixture("deprecations.md");
+  assert.ok(morning.includes("look for your model ID in the **Affected model** column") && now.includes("look for the exact model ID from your request in the **Affected model** column."));
+  const quiet = lineupFor(today()).lineup;
+  assert.deepEqual([quiet.entries.map((m) => m.id), quiet.flagshipId, quiet.excluded], [TODAY, "gpt-6.3-astra", []]);
+  const allHeld = (deprecations: string, reason: RegExp) => {
+    assert.match(enrich(astra, { ...today(), [DEPRECATIONS]: deprecations }).errors[0], reason);
+    assert.deepEqual(lineupFor({ ...today(), [DEPRECATIONS]: deprecations }).lineup.excluded.map((e) => [e.held, e.shown]), TODAY.map(() => [true, undefined]));
+  };
   for (const reworded of [
-    replaced(fixture("deprecations.md"), "look for the exact model ID from your request in the **Affected model** column", "look for a similar model ID in the **Affected model** column"),
-    replaced(fixture("deprecations.md"), "In [Upcoming deprecations](#upcoming-deprecations) and [Past deprecations](#past-deprecations), look for", "In [Upcoming deprecations](#upcoming-deprecations) and [Feature and endpoint deprecations](#feature-and-endpoint-deprecations), look for"),
-  ]) {
-    assert.match(enrich(astra, { ...today(), [DEPRECATIONS]: reworded }).errors[0], /no longer defines the Active state/);
-    assert.deepEqual(lineupFor({ ...today(), [DEPRECATIONS]: reworded }).lineup.excluded.map((e) => [e.held, e.shown]), [[true, undefined], [true, undefined], [true, undefined], [true, undefined]]);
-  }
+    morning,
+    replaced(now, "look for the exact model ID from your request in the **Affected model** column.", "look for a similar model ID in the **Affected model** column."),
+    replaced(now, "in the **Affected model** column. For a fine-tuned", "in the **Affected model** column or on the model's own page. For a fine-tuned"),
+    replaced(now, "In [Upcoming deprecations](#upcoming-deprecations) and [Past deprecations](#past-deprecations), look for", "In [Upcoming deprecations](#upcoming-deprecations) and [Feature and endpoint deprecations](#feature-and-endpoint-deprecations), look for"),
+    replaced(now, "In [Upcoming deprecations](#upcoming-deprecations) and [Past deprecations](#past-deprecations), look for", "In the [retirement schedule](/api/docs/retirements), look for"),
+  ]) allHeld(reworded, /no longer defines the Active state/);
+  // Absence from the tables means nothing when a table the sentence names is gone or renamed.
+  const upcomingHeader = now.split("\n").find((l) => /^\| Shutdown date +\| Affected model +\| Status/.test(l))!, pastHeader = now.split("\n").find((l) => /^\| Shutdown date +\| Affected model or feature/.test(l))!;
+  for (const broken of [
+    replaced(now, upcomingHeader, upcomingHeader.replace("Affected model", "Model         ")),
+    replaced(now, pastHeader, pastHeader.replace("Affected model or feature", "Retired item             ")),
+    replaced(now, "## Past deprecations", "## Earlier changes"),
+  ]) allHeld(broken, /no longer has both tables of affected models/);
   const changelog = fixture("changelog.md"), [, sol, terra] = lineupOf(today()).entries;
   const later = replaced(changelog, "## December, 2026\n\n", "## December, 2026\n\n### Dec 12\n\nFeature · Model: gpt-6.2-sol\n\nRead [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) news.\n\n");
   assert.equal(enrich(sol, { ...today(), [CHANGELOG]: later }).fields.availability?.value?.releasedOn, "2026-11-17");
