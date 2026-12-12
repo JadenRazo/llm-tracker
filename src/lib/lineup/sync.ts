@@ -115,7 +115,11 @@ const withHashes = (evidence: Evidence[], docs: Map<string, FetchedDocument | Er
   return e.hash || !doc || doc instanceof Error ? e : { ...e, hash: doc.hash };
 });
 
-/** Key-order-independent JSON (jsonb reorders keys), without sighting times, to tell a changed lineup from a re-read one. */
+/**
+ * Key-order-independent JSON (jsonb reorders keys), without sighting times, to tell a changed
+ * lineup from a re-read one. Only what is stored counts: `alsoListed` and `carried` are not
+ * stored, and what they decide shows in the entries and excluded lists.
+ */
 function fingerprint(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(fingerprint).join(",")}]`;
   if (value && typeof value === "object") return `{${Object.keys(value).filter((k) => k !== "seenAt").sort().map((k) => `${JSON.stringify(k)}:${fingerprint((value as Record<string, unknown>)[k])}`).join(",")}}`;
@@ -265,7 +269,9 @@ export async function discoverLineup(provider: Provider, db: Database = getDb(),
           return page.body;
         }, previous);
         const fetched = new Map([...docs, ...pages]);
+        // Everything else in the result (alsoListed) reaches the rule unchanged.
         lineup = buildLineup({
+          ...result,
           models: result.models.map((m) => ({ ...m, evidence: withHashes(m.evidence, fetched) })),
           watch: result.watch.map((w) => ({ ...w, evidence: withHashes(w.evidence, fetched) })),
         }, adapter.allowed, confirmed, previous);

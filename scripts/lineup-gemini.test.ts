@@ -528,20 +528,21 @@ test("every current card gains an API line: the stored lineup stays, and a first
   assert.deepEqual([first.lineup.entries, first.error], [[], "Lineup document lists no generally available text model"]);
 });
 
-test("a model card or model page link outside the family sections is recorded first (review B1)", () => {
+test("a card above the first heading or a stray link inside the family is held; a link in introductory prose is not an entry", () => {
   const card = '{% card description="Our newest model." title="Gemini 12 Radon" variant="model-card" %}\n  *   *Model code* **gemini-12-radon**\n  {% button href="/docs/models/gemini-12-radon" /%}\n{% /card %}\n';
   const intro = change(fixture("models.md"), "[Latest Gemini models](/docs/latest-model).\n", "[Latest Gemini models](/docs/latest-model).\n\n" + card);
   const prose = change(fixture("models.md"), "[Latest Gemini models](/docs/latest-model).\n", "[Latest Gemini models](/docs/latest-model). New: [Gemini 12 Radon](/docs/models/gemini-12-radon).\n");
   const inSection = change(fixture("models.md"), '## Gemini 4  {% id="gemini-4" %}\n', '## Gemini 4  {% id="gemini-4" %}\n\nNew: [Gemini 12 Radon](/docs/models/gemini-12-radon.md)\n');
   const previous = previousOf(todayLineup());
-  for (const [body, ids] of [[intro, ["gemini-12-radon", ""]], [prose, ["gemini-12-radon"]], [inSection, ["gemini-12-radon"]]] as const) {
+  for (const [body, ids] of [[intro, [""]], [prose, []], [inSection, ["gemini-12-radon"]]] as const) {
     const docs = { ...today(), [LINEUP]: body }, result = discover(docs);
-    assert.deepEqual(result.watch.map((w) => [w.id, w.position, w.evidence[0].kind]).sort(), ids.map((id, i) => [id, ids.length - 1 - i, "docs-lineup"]).sort());
+    assert.deepEqual(result.watch.map((w) => [w.id, w.position, w.evidence[0].kind]), ids.map((id, i) => [id, i, "docs-lineup"]));
     assert.ok(result.models.every((m) => m.position >= ids.length));
     const stored = runWith(docs, previous);
-    assert.deepEqual([stored.error, stored.lineup.flagshipId], [null, "gemini-4-carbon"]);
-    assert.ok(heldEntries(stored.lineup).some((e) => e.id === "gemini-12-radon" || e.id === ""));
+    assert.deepEqual([stored.error, stored.lineup.flagshipId, stored.lineup.entries.map((m) => m.id)], [null, "gemini-4-carbon", TODAY_IDS]);
+    assert.deepEqual(heldEntries(stored.lineup).map((e) => e.id), ids);
   }
+  assert.equal(discover({ ...today(), [LINEUP]: inSection }).watch[0].url, page("gemini-12-radon"));
 });
 
 test("a dated price change announced outside the price tables fails pricing only", () => {
@@ -642,26 +643,21 @@ const withoutHydrogen = (body: string) => {
 };
 const introLinks = (body: string, slug: string, name: string) => change(body, "[Latest Gemini models](/docs/latest-model).\n", `[Latest Gemini models](/docs/latest-model). For everyday work, try [${name}](/docs/models/${slug}).\n`);
 
-test("introduction prose that lags the lineup never moves the flagship (round 6 item 3)", () => {
+test("introduction prose that lags the lineup is not an entry and never moves the flagship (round 6 item 3, round 7 policy)", () => {
   const previous = previousOf(todayLineup());
-  // (a) A published lower model leaves the list while the introduction still links it.
+  // (a) A published lower model leaves the list while the introduction still links it: the link is
+  // not a lineup entry, so the model is delisted; the flagship stays.
   const a = runWith({ ...today(), [LINEUP]: introLinks(withoutHydrogen(fixture("models.md")), "gemini-4-hydrogen", "Gemini 4 Hydrogen") }, previous);
-  assert.deepEqual([a.error, a.lineup.flagshipId, a.lineup.entries.map((m) => m.id)], [null, "gemini-4-carbon", TODAY_IDS]);
-  assert.deepEqual(heldEntries(a.lineup).map((e) => [e.id, e.shown]), [["gemini-4-hydrogen", true]]);
+  assert.deepEqual([a.error, a.lineup.flagshipId, a.lineup.entries.map((m) => m.id), heldEntries(a.lineup)], [null, "gemini-4-carbon", TODAY_IDS.slice(0, 2), []]);
   // (b) A new model takes its place in the list while the introduction lags.
   const replaced = introLinks(fixture("models.md").replaceAll("gemini-4-hydrogen", "gemini-9-xenon").replaceAll("Gemini 4 Hydrogen", "Gemini 9 Xenon"), "gemini-4-hydrogen", "Gemini 4 Hydrogen");
   const b = runWith({ ...today(), [LINEUP]: replaced, [page("gemini-9-xenon")]: fixture("gemini-9-xenon.md") }, previous);
   assert.equal(b.error, null);
   assert.equal(b.lineup.flagshipId, "gemini-4-carbon");
-  // The new model is published; the old one is held and stays shown where it was until the prose catches up.
-  assert.ok(b.lineup.entries.some((m) => m.id === "gemini-9-xenon"));
-  assert.deepEqual(heldEntries(b.lineup).map((e) => [e.id, e.shown]), [["gemini-4-hydrogen", true]]);
+  assert.deepEqual([b.lineup.entries.map((m) => m.id), heldEntries(b.lineup)], [["gemini-4-carbon", "gemini-4-neon", "gemini-9-xenon"], []]);
   // (c) A new model is listed first while the introduction still links a delisted one.
   const c = runWith(xenonDocs({ [LINEUP]: introLinks(withoutHydrogen(fixture("models-invented.md")), "gemini-4-hydrogen", "Gemini 4 Hydrogen") }), previous);
   assert.deepEqual([c.error, c.lineup.flagshipId, c.lineup.entries[0].id], [null, "gemini-9-xenon", "gemini-9-xenon"]);
-  // The link's watch entry names the model page in the same form as a model's URL.
-  const watch = discover({ ...today(), [LINEUP]: introLinks(withoutHydrogen(fixture("models.md")), "gemini-4-hydrogen", "Gemini 4 Hydrogen") }).watch;
-  assert.deepEqual(watch.map((w) => [w.id, w.url]), [["gemini-4-hydrogen", page("gemini-4-hydrogen")]]);
   // A link to a model the page files readably is not a watch entry at all.
   assert.deepEqual(discover({ ...today(), [LINEUP]: introLinks(fixture("models.md"), "gemini-4-neon", "Gemini 4 Neon") }).watch, []);
 });
@@ -669,13 +665,17 @@ test("introduction prose that lags the lineup never moves the flagship (round 6 
 test("the lineup's Deprecated annotation and a deprecations row for the same ID remove a published model (review B3)", () => {
   const previous = previousOf(todayLineup());
   const annotated = change(fixture("models.md"), "[Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen)\n", "[Gemini 4 Hydrogen](/docs/models/gemini-4-hydrogen) (Deprecated)\n");
-  const docs = { ...today(), [LINEUP]: annotated };
+  const hydrogenRow = "  * \x60gemini-4-hydrogen\x60\n  * November 12, 2026\n  * No shutdown date announced";
+  const dated = change(fixture("deprecations.md"), hydrogenRow, "  * \x60gemini-4-hydrogen\x60\n  * November 12, 2026\n  * June 1, 2027");
+  const docs = { ...today(), [LINEUP]: annotated, [DEPRECATIONS]: dated };
   const model = discover(docs).models.find((m) => m.id === "gemini-4-hydrogen")!;
   assert.deepEqual(adapter.confirmationDocuments(model), [model.url, DEPRECATIONS]);
   assert.deepEqual(adapter.confirm(context(model, docs)).lifecycle, "deprecated");
   const run = runWith(docs, previous);
   assert.deepEqual([run.error, run.lineup.flagshipId, run.lineup.entries.map((m) => m.id), heldEntries(run.lineup)], [null, "gemini-4-carbon", TODAY_IDS.slice(0, 2), []]);
   assert.deepEqual(run.lineup.excluded.find((e) => e.id === "gemini-4-hydrogen")!.reason, "Provider marks it deprecated");
+  // A row that announces no shutdown date does not agree: held and shown (review 6 B4).
+  assert.equal(adapter.confirm(context(model, { ...docs, [DEPRECATIONS]: fixture("deprecations.md") })).lifecycle, "ga");
   // Either document alone states nothing: without the deprecations row the model is held and shown.
   const unlisted = { ...docs, [DEPRECATIONS]: fixture("deprecations.md").replaceAll("\x60gemini-4-hydrogen\x60", "\x60gemini-4-hydrogen-old\x60") };
   assert.equal(adapter.confirm(context(model, unlisted)).lifecycle, "ga");
@@ -699,4 +699,48 @@ test("status wording, round 6: missed forms hold; feature-qualified and launch s
   // The same ID list in the lineup's family callout holds the named model only.
   const listed = discover({ ...today(), [LINEUP]: change(fixture("models.md"), "  \x60gemini-4-argon\x60 is [deprecated]", "  \x60gemini-4-hydrogen\x60 and \x60gemini-4-argon\x60 are [deprecated]") });
   assert.deepEqual(listed.models.slice(0, 3).map((m) => typeof m.undecided), ["undefined", "undefined", "string"]);
+});
+
+// ---- Round 7: models filed below the current section stay published --------
+
+/** The card block of one model in a lineup document. */
+const cardOf = (body: string, title: string) => { const at = body.indexOf(`title="${title}"`), start = body.lastIndexOf("  {% card ", at); return body.slice(start, body.indexOf("{% /card %}\n", at) + 12); };
+const FAMILY = '## Gemini 4  {% id="gemini-4" %}\n';
+const sectionAbove = (body: string, heading: string, cards: string) => change(body, FAMILY, `${heading}\n\n{% card-grid columns="3" %}\n${cards}\n{% /card-grid %}\n\n${FAMILY}`);
+
+test("a section above the family that repeats or adds models never drops or demotes the stored lineup (review 6 A1)", () => {
+  const previous = previousOf(todayLineup()), lineup = fixture("models.md");
+  // (1) A highlight section repeating a published lower model: Neon was already in the lineup and
+  // Carbon is still listed, so the run fails and the stored lineup is kept.
+  const featured = sectionAbove(lineup, '## Featured models  {% id="featured" %}', cardOf(lineup, "Gemini 4 Neon"));
+  const result = discover({ ...today(), [LINEUP]: featured });
+  // Neon is the current section's entry; the family below still files Carbon and Hydrogen.
+  assert.deepEqual([result.models.map((m) => m.id), result.alsoListed?.map((m) => m.id).slice(0, 2)], [["gemini-4-neon"], ["gemini-4-carbon", "gemini-4-hydrogen"]]);
+  assert.equal(result.alsoListed?.[0].url, page("gemini-4-carbon"));
+  const one = runWith({ ...today(), [LINEUP]: featured }, previous);
+  assert.match(one.error ?? "", /Flagship would change to gemini-4-neon, which was already in the lineup/);
+  // (2) A new lower-tier model highlighted above and also listed fourth in the family: it is published,
+  // and it becomes the flagship because it is a newly listed model the provider puts first on the page.
+  // Every stored model stays, below it in stored order.
+  const boronCard = cardOf(lineup, "Gemini 4 Neon").replaceAll("gemini-4-neon", "gemini-4-boron").replaceAll("Gemini 4 Neon", "Gemini 4 Boron");
+  const hydrogenCard = cardOf(lineup, "Gemini 4 Hydrogen");
+  const added = sectionAbove(change(lineup, hydrogenCard, hydrogenCard + "\n" + boronCard), '## Featured models  {% id="featured" %}', boronCard);
+  const two = runWith({ ...today(), [LINEUP]: added, [page("gemini-4-boron")]: inventedPage("gemini-4-boron", "Gemini 4 Boron") }, previous);
+  assert.deepEqual([two.error, two.lineup.flagshipId, two.lineup.entries.map((m) => m.id)], [null, "gemini-4-boron", ["gemini-4-boron", ...TODAY_IDS]]);
+  // (3) One section per model: the first is the current section, and the others stay.
+  const split = change(change(lineup, cardOf(lineup, "Gemini 4 Neon"), '{% /card-grid %}\n\n## Gemini 4 Neon  {% id="neon" %}\n\n{% card-grid columns="3" %}\n' + cardOf(lineup, "Gemini 4 Neon")),
+    hydrogenCard, '{% /card-grid %}\n\n## Gemini 4 Hydrogen  {% id="hydrogen" %}\n\n{% card-grid columns="3" %}\n' + hydrogenCard);
+  const three = runWith({ ...today(), [LINEUP]: split }, previous);
+  assert.deepEqual([three.error, three.lineup.flagshipId, three.lineup.entries.map((m) => m.id)], [null, "gemini-4-carbon", TODAY_IDS]);
+});
+
+test("a new generation on top with one generally available model becomes the flagship; today's models stay below it", () => {
+  const previous = previousOf(todayLineup());
+  const xenon = cardOf(fixture("models-invented.md"), "Gemini 9 Xenon");
+  const launch = sectionAbove(fixture("models.md"), '## Gemini 9  {% id="gemini-9" %}', xenon);
+  const docs = { ...today(), [LINEUP]: launch, [page("gemini-9-xenon")]: fixture("gemini-9-xenon.md") };
+  const run = runWith(docs, previous);
+  assert.deepEqual([run.error, run.lineup.flagshipId, run.lineup.entries.map((m) => m.id), heldEntries(run.lineup)], [null, "gemini-9-xenon", ["gemini-9-xenon", ...TODAY_IDS], []]);
+  // A first run has nothing stored, so only the new generation is published.
+  assert.deepEqual(runWith(docs).lineup.entries.map((m) => m.id), ["gemini-9-xenon"]);
 });

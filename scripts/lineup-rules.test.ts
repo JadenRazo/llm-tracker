@@ -166,6 +166,42 @@ test("demotion guard: a still-listed flagship is never replaced by a model that 
   assert.deepEqual([moved.flagshipId, heldEntries(moved).length], ["omega-3-lite", 0]);
 });
 
+test("a page ordered by generation: published models the document still files stay, and the flagship moves only to a new model", () => {
+  const core = model("omega-3-core", 0), lite = model("omega-3-lite", 1), mini = model("omega-3-mini", 2);
+  const previous = { entries: [core, lite, mini], flagshipId: "omega-3-core" };
+  const filed = [core, lite, mini].map((m) => ({ id: m.id, url: m.url }));
+  const run = (models: DiscoveredModel[], over: Record<string, ConfirmationResult> = {}, alsoListed = filed) => {
+    const result = { models, watch: [], alsoListed };
+    const asked: string[] = [];
+    const confirmed = confirmModels({ confirm: ({ model: m }) => { asked.push(m.id); const said = over[m.id] ?? GA; if ("error" in said) throw new Error(said.error); return said; } }, result, () => "", previous);
+    return { lineup: buildLineup(result, allowed, confirmed, previous), asked };
+  };
+  // A highlight section above the family repeats one lower model: nothing is dropped, and the
+  // flagship does not move to a model that was already below it.
+  const highlight = run([{ ...lite, position: 0 }]);
+  assert.deepEqual(highlight.asked, ["omega-3-lite", "omega-3-core", "omega-3-mini"], "the pages of the models filed further down are read");
+  assert.deepEqual(highlight.lineup.entries.map((m) => m.id), ["omega-3-lite", "omega-3-core", "omega-3-mini"]);
+  assert.throws(() => assertUsableLineup(highlight.lineup, previous), /Flagship would change to omega-3-lite, which was already in the lineup, while the stored flagship omega-3-core is still listed/);
+  // A new generation on top: its models lead, and the older family stays below while its pages still confirm it.
+  const next = model("omega-4-core", 0);
+  const launch = run([next]);
+  assert.deepEqual([launch.lineup.entries.map((m) => m.id), launch.lineup.flagshipId, heldEntries(launch.lineup).length], [["omega-4-core", "omega-3-core", "omega-3-lite", "omega-3-mini"], "omega-4-core", 0]);
+  assert.doesNotThrow(() => assertUsableLineup(launch.lineup, previous));
+  // The order of the older family is stable from run to run.
+  const again = { entries: launch.lineup.entries, flagshipId: launch.lineup.flagshipId };
+  const second = buildLineup({ models: [next], watch: [], alsoListed: filed }, allowed, pages([next, core, lite, mini]), again);
+  assert.deepEqual(second.entries.map((m) => [m.id, m.position]), launch.lineup.entries.map((m) => [m.id, m.position]));
+  // Its own page removes an older model; an unreadable page holds it, still shown; delisting removes it.
+  const retired = run([next], { "omega-3-lite": { lifecycle: "deprecated", modelClass: "chat" }, "omega-3-mini": { error: "page not readable" } });
+  assert.deepEqual([retired.lineup.entries.map((m) => m.id), heldEntries(retired.lineup).map((e) => [e.id, e.shown]), retired.lineup.carried], [["omega-4-core", "omega-3-core", "omega-3-mini"], [["omega-3-mini", true]], ["omega-3-mini"]]);
+  assert.deepEqual(run([next], {}, filed.slice(0, 1)).lineup.entries.map((m) => m.id), ["omega-4-core", "omega-3-core"]);
+  // It never publishes a model that was not published before.
+  assert.deepEqual(run([next], {}, [...filed, { id: "omega-2-old", url: "https://docs.example-lab.test/models/omega-2-old" }]).lineup.entries.map((m) => m.id), ["omega-4-core", "omega-3-core", "omega-3-lite", "omega-3-mini"]);
+  // A reorder among models that were already in the lineup does not move the flagship either.
+  const reordered = buildLineup({ models: [{ ...lite, position: 0 }, { ...core, position: 1 }, mini], watch: [] }, allowed, pages([core, lite, mini]), previous);
+  assert.throws(() => assertUsableLineup(reordered, previous), /which was already in the lineup, while the stored flagship omega-3-core is still listed/);
+});
+
 test("flagship guard counts a held entry at the same position, and the cap never cuts held entries", () => {
   const core = model("omega-3-core", 0), lite = model("omega-3-lite", 1);
   const previous = { entries: [core, lite], flagshipId: "omega-3-core" };
@@ -186,12 +222,17 @@ test("a lifecycle word in a model's ID or name holds it, whatever the documents 
   const core = model("omega-3-core", 1);
   for (const [id, name] of [["omega-4-next-preview", "Omega 4 Next"], ["omega-4-next", "Omega 4 Next (Beta)"], ["omega-4-exp", "Omega 4"], ["omega-4-experimental-0612", "Omega 4"]]) {
     const candidate = model(id, 0, { name });
-    const asked: string[] = [];
-    confirmModels({ confirm: ({ model: m }) => { asked.push(m.id); return GA; } }, { models: [candidate, core], watch: [] }, () => "");
-    assert.deepEqual(asked, ["omega-3-core"], id);
+    // Its page is read, but a page that calls it generally available does not publish it.
     const lineup = buildLineup({ models: [candidate, core], watch: [] }, allowed, pages([candidate, core]));
     assert.deepEqual([lineup.entries.map((m) => m.id), heldEntries(lineup).map((e) => e.id)], [["omega-3-core"], [id]], id);
     assert.match(heldEntries(lineup)[0].reason, /lifecycle word/);
+    // A page that agrees with the word makes it a stated preview: quiet, and no obstacle to a
+    // generally available sibling listed below it becoming the flagship.
+    const sibling = model("omega-4-core", 1), previous = { entries: [core], flagshipId: "omega-3-core" };
+    const listed = [candidate, sibling, { ...core, position: 2 }];
+    const agreed = buildLineup({ models: listed, watch: [] }, allowed, pages(listed, { [id]: { lifecycle: "preview", modelClass: "chat" } }), previous);
+    assert.deepEqual([agreed.entries.map((m) => m.id), heldEntries(agreed).length, agreed.excluded.map((e) => e.reason)], [["omega-4-core", "omega-3-core"], 0, ["Provider marks it preview"]], id);
+    assert.doesNotThrow(() => assertUsableLineup(agreed, previous));
   }
   // Ordinary words that merely contain those letters are not lifecycle words.
   const fine = [model("omega-4-express", 0, { name: "Omega 4 Express" }), model("omega-4-alphabet", 1, { name: "Omega 4 Betatron" })];
@@ -309,8 +350,10 @@ test("invariants hold over random lineups: what is published, what is removed, a
       const place = pick([undefined, -1, 0, 1, 3, 9]);
       return { id: form === "id" ? target : "(unreadable)", name: form === "name" ? target.toUpperCase() : null, evidence: [evidence(rand() < 0.85 ? "docs-lineup" : "page-source")], reason: "not a list item", ...(place === undefined ? {} : { position: place }), ...(form === "url" ? { url: `https://docs.example-lab.test/models/${target}` } : {}) };
     });
-    const lineup = buildLineup({ models: listed, watch }, allowed, confirmed, previous);
-    const label = `run ${run}: ${JSON.stringify({ before: before.map((m) => m.id), listed: listed.map((m) => [m.id, m.lifecycle, m.modelClass, m.undecided ?? "", m.evidence[0].kind]), pages: [...confirmed], watch: watch.map((w) => [w.id, w.name, w.url ?? "", w.position ?? "", w.evidence[0].kind]), entries: lineup.entries.map((m) => m.id), carried: lineup.carried })}`;
+    const alsoListed = rand() < 0.4 ? shuffled(universe).slice(0, 1 + Math.floor(rand() * 4)).map((id) => ({ id, url: `https://docs.example-lab.test/models/${id}` })) : undefined;
+    for (const m of before) if (alsoListed?.some((a) => a.id === m.id) && !confirmed.has(m.id) && rand() < 0.8) confirmed.set(m.id, pick([GA, GA, GA, { lifecycle: "deprecated", modelClass: "chat" }, { lifecycle: "unknown", modelClass: "chat" }, { error: "page not readable" }] as ConfirmationResult[]));
+    const lineup = buildLineup({ models: listed, watch, ...(alsoListed ? { alsoListed } : {}) }, allowed, confirmed, previous);
+    const label = `run ${run}: ${JSON.stringify({ before: before.map((m) => m.id), listed: listed.map((m) => [m.id, m.lifecycle, m.modelClass, m.undecided ?? "", m.evidence[0].kind]), pages: [...confirmed], watch: watch.map((w) => [w.id, w.name, w.url ?? "", w.position ?? "", w.evidence[0].kind]), also: alsoListed?.map((a) => a.id), entries: lineup.entries.map((m) => m.id), carried: lineup.carried })}`;
     const ids = lineup.entries.map((m) => m.id), carried = new Set(lineup.carried);
     const listedFirstParty = new Map(listed.filter((m) => m.evidence[0].kind === "docs-lineup").map((m) => [m.id, m]));
     assert.equal(new Set(ids).size, ids.length, `no model is published twice; ${label}`);
@@ -323,6 +366,7 @@ test("invariants hold over random lineups: what is published, what is removed, a
         continue;
       }
       const l = listedFirstParty.get(m.id);
+      if (!l && earlier.has(m.id) && alsoListed?.some((a) => a.id === m.id)) { assert.ok(cleanPage(confirmed.get(m.id), m), `a model filed further down stays only while its own page confirms it; ${label}`); continue; }
       assert.ok(l && cleanPage(confirmed.get(m.id), l) && l.lifecycle !== "deprecated" && l.lifecycle !== "preview" && l.modelClass !== "other" && !l.undecided && !m.id.includes("preview"), `a published model is listed first-party and its own page confirms it; ${label}`);
     }
     // REMOVED: only when the provider stops listing it, or its own page says so.
@@ -330,7 +374,7 @@ test("invariants hold over random lineups: what is published, what is removed, a
       if (ids.includes(m.id)) { kept++; continue; }
       removed++;
       const unreadableEntry = watch.some((w) => w.evidence[0].kind === "docs-lineup" && (w.id === m.id || w.name === m.name || w.url === m.url));
-      assert.ok((!listedFirstParty.has(m.id) && !unreadableEntry) || out(confirmed.get(m.id)), `a stored model leaves only when delisted or stated out by its own page; ${label}`);
+      assert.ok((!listedFirstParty.has(m.id) && !unreadableEntry && !alsoListed?.some((a) => a.id === m.id)) || out(confirmed.get(m.id)), `a stored model leaves only when delisted or stated out by its own page; ${label}`);
     }
     // FLAGSHIP: when a usable lineup changes it, the new one was confirmed in this run, nothing
     // unknown sits at or above it, and a still-listed-first stored flagship only yields to a new model.
@@ -341,7 +385,7 @@ test("invariants hold over random lineups: what is published, what is removed, a
       const next = lineup.entries[0], old = listedFirstParty.get(previous.flagshipId);
       assert.ok(!carried.has(next.id) && cleanPage(confirmed.get(next.id), listedFirstParty.get(next.id)), `a new flagship was confirmed in this run; ${label}`);
       assert.ok(!heldEntries(lineup).some((e) => !e.shown && e.position <= next.position), `nothing unknown is listed at or above a new flagship; ${label}`);
-      if (carried.has(previous.flagshipId)) assert.ok(!earlier.has(next.id), `while the stored flagship is carried, only a newly listed model takes over; ${label}`);
+      assert.ok(!earlier.has(next.id) || !ids.includes(previous.flagshipId), `while the stored flagship is still in the lineup, only a newly listed model takes over; ${label}`);
       if (old && old.position <= next.position && earlier.has(next.id)) assert.fail(`a flagship the provider still lists first never yields to a model that was already in the lineup; ${label}`);
     }
   }

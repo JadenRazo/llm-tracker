@@ -75,7 +75,19 @@ export interface ExcludedEntry { id: string; name: string; reason: string; held:
 /** What one document states about a model's availability and type. */
 export interface Confirmation { lifecycle: Lifecycle; modelClass: ModelClass }
 export type ConfirmationResult = Confirmation | { error: string };
-export interface DiscoveryResult { models: DiscoveredModel[]; watch: WatchEntry[] }
+export interface DiscoveryResult {
+  models: DiscoveredModel[];
+  watch: WatchEntry[];
+  /**
+   * Models that the lineup document still files outside its current-lineup
+   * section, for a provider whose page is ordered by generation (an older
+   * family further down the same page). It never publishes anything new: it
+   * only tells the rules that a model which is already published has not been
+   * delisted, so it stays while its own page still confirms it. `url` is in
+   * the same form as `DiscoveredModel.url`.
+   */
+  alsoListed?: { id: string; url: string }[];
+}
 
 // ---- Per-field enrichment ---------------------------------------------------
 

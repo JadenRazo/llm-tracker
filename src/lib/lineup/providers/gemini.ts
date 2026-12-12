@@ -500,15 +500,15 @@ function discover(doc: (url: string) => string | null, seenAt: string): Discover
     }
   };
   // Text outside every section, up to and inside the family run (the page's introduction
-  // above the first heading included): a card or model page link there is recorded first.
+  // above the first heading included). A card there is a structural entry that could not be
+  // read: recorded first and held. A link in prose there is not a lineup entry.
   const outside = (s: Section | undefined) => {
-    const text = s?.before ?? "";
-    const found = unfiledLinks([text], filed).map((slug) => ({ id: slug, reason: `Model page "${slug}" is linked outside any model family section` }));
-    if (text.includes("{% card ")) found.unshift({ id: "", reason: "A card sits outside any model family section" });
-    for (const f of found) watch.push({ id: f.id, name: null, evidence: [{ kind: "docs-lineup", url: LINEUP, seenAt, note: "outside sections" }], position: position++, reason: f.reason, ...(f.id ? { url: pageUrl(f.id) } : {}) });
+    if (!(s?.before ?? "").includes("{% card ")) return;
+    watch.push({ id: "", name: null, evidence: [{ kind: "docs-lineup", url: LINEUP, seenAt, note: "outside sections" }], position: position++, reason: "A card sits outside any model family section" });
   };
   for (let i = 0; i <= start; i++) outside(all[i]);
-  for (let i = start; i < all.length && looksLikeFamily(all[i]); i++) {
+  let i = start;
+  for (; i < all.length && looksLikeFamily(all[i]); i++) {
     const section = all[i], next = all[i + 1];
     const annotated = next?.title === allModelsHeading(section.title) ? next : undefined;
     if (i > start) outside(section);
@@ -522,7 +522,28 @@ function discover(doc: (url: string) => string | null, seenAt: string): Discover
     if (read.current) break;
   }
   need(models.length || watch.length, "Lineup document lists no model");
-  return { models, watch };
+  return { models, watch, alsoListed: alsoListed(all.slice(i + 1), taken) };
+}
+
+/**
+ * Models the page still files below the current family: a card with a model
+ * code, or a readable row of a model table, in any later section. They are not
+ * lineup entries; they tell the rules that a published model which is no
+ * longer in the current family has not been delisted (a highlight section
+ * above the family, one section per model, a new generation on top).
+ */
+const MAX_ALSO_LISTED = 500;
+function alsoListed(later: Section[], skip: Set<string>): { id: string; url: string }[] {
+  const found = new Map<string, string>(), bySlug = new Map<string, string>();
+  const add = (id: string, slug: string) => { if (!skip.has(id) && !found.has(id) && found.size < MAX_ALSO_LISTED) found.set(id, pageUrl(slug)); };
+  for (const section of later) for (const t of blocks(section.body, "{% table", "{% /table %}")) {
+    for (const [id, row] of annotations(t.inner)) if (row.name && row.slug) { add(id, row.slug); bySlug.set(row.slug, id); }
+  }
+  for (const section of later) for (const card of cards(section.body)) {
+    const id = card.code ?? (card.slug ? bySlug.get(card.slug) : undefined);
+    if (id && card.slug && /^[a-z0-9][a-z0-9._-]{0,99}$/.test(id)) add(id, card.slug);
+  }
+  return [...found].map(([id, url]) => ({ id, url }));
 }
 
 // ---- Model page --------------------------------------------------------------
@@ -772,8 +793,9 @@ function pricingPageSection(ctx: DetailContext): string | null {
 
 // ---- Availability -------------------------------------------------------------
 
+/** A row of the deprecations page for exactly this ID that carries a shutdown date. */
 function listedAsDeprecated(ctx: DetailContext): boolean {
-  try { deprecationRow(ctx); return true; } catch { return false; }
+  try { return deprecationRow(ctx).retires !== null; } catch { return false; }
 }
 function deprecationRow(ctx: DetailContext): { released: string; retires: string | null; deprecatedSection: boolean } {
   const matches: { released: string; shutdown: string; heading: string }[] = [];
@@ -823,7 +845,7 @@ export const geminiAdapter: ProviderAdapter = {
     rejectPageStatements(page, ctx.model);
     const version = versionStatus(page, ctx.model.id).lifecycle;
     // Two official documents agree that this model is deprecated: the lineup's reviewed
-    // "Deprecated" value for this entry and a row of the deprecations page for exactly this ID.
+    // "Deprecated" value for this entry and a deprecations-page row for exactly this ID with a shutdown date.
     // The deprecations row alone states nothing.
     const lifecycle = ctx.model.lifecycle === "deprecated" && version !== "deprecated" && listedAsDeprecated(ctx) ? "deprecated" : version;
     let modelClass: ModelClass = "unknown";

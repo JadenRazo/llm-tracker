@@ -23,7 +23,6 @@ const ALLOWED_PATHS = /^\/api\/docs\/(?:models(?:\/[a-z0-9][a-z0-9._-]*)?|change
 // fails with a named error instead of reading the wrong part of a page.
 /** models.md: the provider's own current lineup, in its order. */
 const FEATURED_HEADING = "Featured models";
-const FEATURED_START = /^## Featured models[ \t]*$/m;
 /**
  * all.md: category headings that have been reviewed, and what each states
  * about its members. A heading states only a negative (deprecated, or not a
@@ -32,7 +31,7 @@ const FEATURED_START = /^## Featured models[ \t]*$/m;
  * until a person reviews it, because the heading may mean a special-purpose
  * group.
  */
-const CATALOG_GROUPS: Record<string, Partial<Confirmation>> = {
+const CATALOG_GROUPS: Readonly<Record<string, Partial<Confirmation>>> = {
   "Flagship models": {},
   "More models": {},
   "Open-weight models": {},
@@ -66,13 +65,13 @@ const LIFECYCLE_VOCABULARY = /\b(?:deprecated|legacy|retired|retiring|retirement
  * about access to the model. Confirmation, availability and access all use
  * this one pattern.
  */
-const STATUS_STATEMENT = /\b(?:is|are|remains?|was|will be)\s+(?:currently\s+|now\s+|still\s+|only\s+)?(?:in\s+(?:an?\s+)?(?:public\s+|private\s+|limited\s+|early\s+|research\s+)?(?:preview|beta|alpha)\b|(?:an?\s+)?(?:research\s+|limited\s+)?preview\b|experimental\b|(?:being\s+)?(?:deprecated|retired|sunset)\b|scheduled\s+(?:for|to\s+be)\s+(?:retirement|deprecation|shutdown|retired|deprecated|shut\s*down)\b|shut\s*down\b|available\s+only\b|only\s+available\b|available\s+(?:in|as)\s+(?:an?\s+)?(?:public\s+|private\s+|limited\s+|early\s+|research\s+)?(?:preview|beta|alpha|early\s+access)\b|available\s+(?:only\s+)?(?:to|for)\s+(?:approved|verified|eligible|select|selected|trusted|allowlisted)\b|available\s+(?:only\s+)?to\s+(?:a\s+)?(?:small|limited|select|selected)\s+(?:group|number|set|list)\s+of\b|available\s+by\s+(?:application|invitation)\b|(?:limited|restricted)\s+to\s+(?:[^\s.;]+\s+){0,4}?(?:organizations|orgs|customers|partners|developers|users|accounts|teams|enterprises|members|businesses|companies|researchers|testers|participants|programs?)\b|not\s+(?:yet\s+)?(?:generally\s+)?available\b|invite.only\b|by\s+(?:invitation|application)\b|rolling\s+out\s+(?:gradually\s+)?to\s+(?:approved|verified|eligible|select|selected|trusted|allowlisted)\b)|\b(?:released|launched|offered|available)\s+(?:as|in)\s+(?:an?\s+)?(?:public\s+|private\s+|limited\s+|early\s+|research\s+)?(?:preview|beta|alpha)\b|\brequires?\s+(?:prior\s+)?approval\b|\bmust\s+be\s+(?:verified|approved)\s+to\b|\bfor\s+(?:approved|verified|eligible|selected|trusted|allowlisted)\s+(?:organizations|customers|partners|developers|users|accounts)\b|\bwill\s+(?:be\s+)?(?:retire|retired|deprecate|deprecated|shut\s*down|sunset)\b/i;
+const STATUS_STATEMENT = /\b(?:is|are|remains?|was|will be)\s+(?:currently\s+|now\s+|still\s+|only\s+)?(?:in\s+(?:an?\s+)?(?:public\s+|private\s+|limited\s+|early\s+|research\s+)?(?:preview|beta|alpha)\b|(?:an?\s+)?(?:research\s+|limited\s+)?preview\b|experimental\b|(?:being\s+)?(?:deprecated|retired|sunset)\b|scheduled\s+(?:for|to\s+be)\s+(?:retirement|deprecation|shutdown|retired|deprecated|shut\s*down)\b|shut\s*down\b|available\s+only\b|only\s+available\b|available\s+(?:in|as)\s+(?:an?\s+)?(?:public\s+|private\s+|limited\s+|early\s+|research\s+)?(?:preview|beta|alpha|early\s+access)\b|available\s+(?:only\s+)?(?:to|for)\s+(?:approved|verified|eligible|select|selected|trusted|allowlisted)\b|available\s+(?:only\s+)?to\s+(?:a\s+)?(?:small|limited|select|selected)\s+(?:group|number|set|list)\s+of\b|available\s+by\s+(?:application|invitation)\b|(?:limited|restricted)\s+to\s+(?:[^\s.;]+\s+){0,4}?(?:organizations|orgs|customers|partners|developers|users|accounts|teams|enterprises|members|businesses|companies|researchers|testers|participants|programs?)\b|not\s+(?:yet\s+)?(?:generally\s+)?available\b|invite.only\b|by\s+(?:invitation|application)\b|rolling\s+out\s+(?:gradually\s+)?to\s+(?:approved|verified|eligible|select|selected|trusted|allowlisted)\b)|\b(?:released|launched|offered|available)\s+(?:as|in)\s+(?:an?\s+)?(?:public\s+|private\s+|limited\s+|early\s+|research\s+)?(?:preview|beta|alpha)\b|\brequires?\s+(?:prior\s+)?(?:approval|(?:organization\s+)?verification)\b|\bmust\s+be\s+(?:verified|approved)\s+to\b|\bfor\s+(?:approved|verified|eligible|selected|trusted|allowlisted)\s+(?:organizations|customers|partners|developers|users|accounts)\b|\bwill\s+(?:be\s+)?(?:retire|retired|deprecate|deprecated|shut\s*down|sunset)\b/i;
 /** Words that may open a status sentence before its subject. */
 const LEAD_IN = /^(?:(?:currently|now|today|for now|at this time|as of [^,]{1,40})\s*,?\s*)?/i;
 /**
  * Is a status sentence about the model itself? Its subject (the text before the
- * statement) is empty, "it", "this model", the model's name or ID, or the
- * sentence is a requirement on the user that names the model after it ("must
+ * statement) is empty, "it", "this model", the model's name or ID alone, or
+ * access to one of those, or the sentence is a requirement on the user that names the model after it ("must
  * be verified to use this model"). A restriction needs a limiting word (only,
  * limited to, restricted to, select, verified, approved, allowlisted, by
  * application or invitation) applied to who may use the model: launch copy
@@ -83,10 +82,12 @@ function aboutModel(sentence: string, name: string, id: string): boolean {
   const m = STATUS_STATEMENT.exec(sentence);
   if (!m) return false;
   const subject = sentence.slice(0, m.index).replace(LEAD_IN, "").replace(/[\s,:;]+$/, "").trim();
-  const names = (text: string) => /\b(?:this model|the model)\b/i.test(text) || (!!name && text.includes(name)) || text.includes(id);
-  // Only a requirement placed on the user ("must be verified to use this model") names the model after the statement;
-  // elsewhere a trailing name is the context of a feature ("Ultrafast mode is in beta for <model>").
-  return !subject || /^(?:it|this|this version)$/i.test(subject) || names(subject) || (/^must\b/i.test(m[0]) && names(sentence.slice(m.index + m[0].length)));
+  // The subject is the model itself, or access to it; a feature of the model ("X's persistent
+  // reasoning", "Ultrafast mode for X") is not, even though it contains the name.
+  const model = subject.replace(/^(?:access to|using|use of)\s+/i, "").replace(/^`([^`]+)`$/, "$1");
+  const isModel = !model || /^(?:it|this|this model|the model|this version)$/i.test(model) || model === name || model === id;
+  // Only a requirement placed on the user ("must be verified to use this model") names the model after the statement.
+  return isModel || (/^must\b/i.test(m[0]) && (/\b(?:this model|the model)\b/i.test(sentence) || (!!name && sentence.includes(name)) || sentence.includes(id)));
 }
 /** What may separate model IDs in a deprecations cell that lists only models. */
 const ONLY_IDS = /^(?:[\s,;]|\band\b|\bor\b|<br\s*\/?>)*$/i;
@@ -248,13 +249,13 @@ const filings = new WeakMap<Membership[], Filing>();
 function filing(groups: Membership[]): Filing {
   const known = filings.get(groups);
   if (known) return known;
-  const unreviewed = groups.find((g) => !(g.heading in CATALOG_GROUPS));
+  const unreviewed = groups.find((g) => !groupVerdict(g.heading));
   // Filed under headings that disagree (a text group and a special-purpose or deprecated one):
   // the catalog states both, so it settles nothing.
-  const verdicts = new Set(groups.filter((g) => g.heading in CATALOG_GROUPS).map((g) => JSON.stringify(CATALOG_GROUPS[g.heading])));
+  const verdicts = new Set(groups.map((g) => JSON.stringify(groupVerdict(g.heading))));
   const result: Filing = {
-    deprecated: groups.some((g) => CATALOG_GROUPS[g.heading]?.lifecycle === "deprecated" || retiredAnnotation(g.tagline)),
-    other: groups.some((g) => CATALOG_GROUPS[g.heading]?.modelClass === "other"),
+    deprecated: groups.some((g) => groupVerdict(g.heading)?.lifecycle === "deprecated" || retiredAnnotation(g.tagline)),
+    other: groups.some((g) => groupVerdict(g.heading)?.modelClass === "other"),
     undecided: !groups.length ? "Not listed in the model catalog" : unreviewed ? `Filed under a catalog heading not yet reviewed: "${quote(unreviewed.heading)}"` : undefined,
     disagree: !unreviewed && verdicts.size > 1 ? `Filed under catalog headings that disagree: "${quote([...new Set(groups.map((g) => g.heading))].join(", "))}"` : undefined,
     words: groups.find((g) => LIFECYCLE_VOCABULARY.test(g.tagline))?.tagline,
@@ -309,9 +310,8 @@ function linkedSlugs(line: string): string[] {
 function discover(doc: (url: string) => string | null, seenAt: string): DiscoveryResult {
   const lineup = doc(LINEUP) ?? fail("Lineup document missing");
   const catalog = catalogGroups(doc(CATALOG) ?? fail("Model catalog missing"));
-  const body = content(lineup), featured = onlySection(body, FEATURED_HEADING, "Lineup document");
-  // The page's introduction, above the featured section, is read for stray links too.
-  const intro = body.slice(0, body.search(FEATURED_START));
+  // Only the featured section is the lineup: links in the page's introduction or other sections are prose, not entries.
+  const featured = onlySection(content(lineup), FEATURED_HEADING, "Lineup document");
   const models: DiscoveredModel[] = [], watch: WatchEntry[] = [];
   const evidence = (): Evidence[] => [{ kind: "docs-lineup", url: LINEUP, seenAt }];
   // Every model-page link in the section that does not become an entry, in document order.
@@ -335,11 +335,8 @@ function discover(doc: (url: string) => string | null, seenAt: string): Discover
   }
   // Nothing in the featured section vanishes: a link that did not become an entry (prose above
   // the list, another bullet style, an unreadable entry) is reported with its position and held.
-  // Links in the introduction come before every entry: negative positions, in document order.
   const listed = new Set(models.map((m) => m.id));
-  const above = intro.split("\n").flatMap((line) => linkedSlugs(line).filter((slug) => !listed.has(slug)).map((slug) => ({ slug, line })));
-  const strays = above.map((s, i) => ({ ...s, position: i - above.length })).concat(stray);
-  for (const s of strays) {
+  for (const s of stray) {
     if (listed.has(s.slug)) continue;
     listed.add(s.slug);
     watch.push({ id: s.slug.slice(0, 100), name: null, url: pageUrl(s.slug), evidence: evidence(), reason: `Unrecognized featured entry: ${quote(s.line)}`, position: s.position });
@@ -704,4 +701,6 @@ export const openaiAdapter: ProviderAdapter = {
     },
     availability,
   },
-};
+};/** The reviewed verdict of a catalog heading; undefined for an unreviewed one (own keys only, so "constructor" is not a heading). */
+const groupVerdict = (heading: string): Partial<Confirmation> | undefined => Object.prototype.hasOwnProperty.call(CATALOG_GROUPS, heading) ? CATALOG_GROUPS[heading] : undefined;
+

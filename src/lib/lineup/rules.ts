@@ -79,13 +79,26 @@ export function lifecycleWord(model: Pick<DiscoveredModel, "id" | "name">): stri
 export function needsConfirmation(model: DiscoveredModel, previous: PreviousLineup | null): boolean {
   if (!MODEL_ID.test(model.id)) return false;
   if (previous?.entries.some((m) => m.id === model.id)) return true;
-  return !statedOut(model) && !model.undecided && !lifecycleWord(model);
+  return !statedOut(model) && !model.undecided;
+}
+
+/**
+ * Published models that left the current-lineup section while the lineup
+ * document still files them further down (see `DiscoveryResult.alsoListed`),
+ * in their stored order. The provider has not delisted them.
+ */
+export function stillFiled(result: DiscoveryResult, previous: PreviousLineup | null, allowed: (url: string) => boolean = () => true): DiscoveredModel[] {
+  if (!previous || !result.alsoListed?.length) return [];
+  // A sighting outside first-party sources is not a listing.
+  const listed = new Set(result.models.filter((m) => publishable(m.evidence, allowed)).map((m) => m.id));
+  const ids = new Set(result.alsoListed.map((a) => a.id)), urls = new Set(result.alsoListed.map((a) => a.url));
+  return previous.entries.filter((m) => !listed.has(m.id) && (ids.has(m.id) || urls.has(m.url)));
 }
 
 /** Ask each such model's own page, in the provider's order. A page that cannot be read is an error for that model only. */
 export function confirmModels(adapter: Pick<ProviderAdapter, "confirm">, result: DiscoveryResult, doc: DetailContext["doc"], previous: PreviousLineup | null = null): Map<string, ConfirmationResult> {
   const confirmed = new Map<string, ConfirmationResult>();
-  for (const model of [...result.models].sort((a, b) => a.position - b.position)) {
+  for (const model of [...[...result.models].sort((a, b) => a.position - b.position), ...stillFiled(result, previous)]) {
     if (confirmed.has(model.id) || !needsConfirmation(model, previous)) continue;
     if (confirmed.size >= MAX_CONFIRMATIONS) break;
     try { confirmed.set(model.id, adapter.confirm({ model, doc })); }
@@ -150,8 +163,14 @@ export function buildLineup(result: DiscoveryResult, allowed: (url: string) => b
       else stated(reason);
       continue;
     }
+    // A lifecycle word in the ID or name is never published on the page's say-so, but the
+    // page can agree with it: then the model is a stated preview, not an unknown.
     const word = lifecycleWord(model);
-    if (word) { hold(`Its ID or name carries the lifecycle word "${word}"`); continue; }
+    if (word) {
+      if (pageSays && statedOut(pageSays)) stated(pageSays.modelClass === "other" ? "Not a general text model" : `Provider marks it ${pageSays.lifecycle}`);
+      else hold(`Its ID or name carries the lifecycle word "${word}"`);
+      continue;
+    }
     if (model.undecided) { hold(`Its lineup entry says something this site cannot classify: ${model.undecided}`.slice(0, 300)); continue; }
     if (!page) { hold("Its own page was not read"); continue; }
     if ("error" in page) { hold(`Its own page could not confirm it: ${page.error}`); continue; }
@@ -176,6 +195,25 @@ export function buildLineup(result: DiscoveryResult, allowed: (url: string) => b
     if (known) { seen.add(known.id); entries.push(known); carried.add(known.id); }
     excluded.push({ id: (known?.id ?? w.id).slice(0, 100), name: (known?.name ?? w.name ?? w.id).slice(0, 120), reason: `Listed by the provider, but unreadable: ${w.reason}`.slice(0, 300), held: true, position: known ? known.position : w.position ?? -1, ...(known ? { shown: true as const } : {}) });
   }
+  // REMOVAL NEEDS DELISTING OR THE MODEL'S OWN STATUS, for a page ordered by generation too. A
+  // published model that left the current-lineup section but that the document still files
+  // further down stays, after the current entries and in its stored order, while its own page
+  // still confirms it. Its own page removes it; an unreadable page holds it, still shown.
+  const base = Math.max(-1, ...result.models.map((m) => m.position), ...entries.map((m) => m.position)) + 1;
+  stillFiled(result, previous, allowed).filter((m) => !seen.has(m.id)).forEach((m, index) => {
+    seen.add(m.id);
+    const id = m.id.slice(0, 100), name = m.name.trim().slice(0, 120) || id, position = base + index;
+    const page = confirmed.get(m.id);
+    const status = page && !("error" in page) ? resolveStatus({ lifecycle: "unknown", modelClass: m.modelClass }, page) : null;
+    if (status?.modelClass === "other") excluded.push({ id, name, reason: "Not a general text model", held: false, position });
+    else if (status?.lifecycle === "preview" || status?.lifecycle === "deprecated") excluded.push({ id, name, reason: `Provider marks it ${status.lifecycle}`, held: false, position });
+    else {
+      entries.push({ ...m, position });
+      if (status?.lifecycle === "ga" && status.modelClass === "chat") return;
+      carried.add(m.id);
+      excluded.push({ id, name, reason: "Filed in an older section of the lineup document, and its own page could not confirm it in this run", held: true, position, shown: true });
+    }
+  });
   // The provider's order; at the same place, a model confirmed in this run comes before a carried one.
   entries.sort((a, b) => a.position - b.position || Number(carried.has(a.id)) - Number(carried.has(b.id)));
   // DEMOTION GUARD. A flagship is replaced by a model the provider newly lists, or when the
@@ -213,16 +251,18 @@ export function heldEntries(lineup: Pick<Lineup, "excluded">): ExcludedEntry[] {
 export function assertUsableLineup(lineup: Lineup, previous: PreviousLineup | null = null): void {
   if (!lineup.entries.length) throw new Error("Lineup document lists no generally available text model");
   if (lineup.entries.length > 40) throw new Error("Lineup document lists an implausible number of models");
-  // FLAGSHIP GUARD. The flagship changes only on a clean reading, and only to a model this
-  // run confirmed. While an unknown entry listed at or above the would-be flagship is undecided
+  // FLAGSHIP GUARD. The flagship changes only on a clean reading, only to a model this run
+  // confirmed, and only to a newly listed model unless the stored flagship is gone. While an unknown entry listed at or above the would-be flagship is undecided
   // (it may be the provider's new top model), or the would-be flagship is itself only carried
   // over from the stored lineup, the stored lineup stays. A held entry for a model that is
   // already published is not an unknown: it does not block a new model from taking over.
   const first = lineup.entries[0];
   if (previous?.flagshipId && first.id !== previous.flagshipId) {
     if (lineup.carried?.includes(first.id)) throw new Error(`Flagship would change to ${first.id}, which this run could not confirm`);
-    // The stored flagship is still listed in some form but undecided: only a newly listed model may take over.
-    if (lineup.carried?.includes(previous.flagshipId) && previous.entries.some((m) => m.id === first.id)) throw new Error(`Flagship would change to ${first.id}, which was already in the lineup, while the stored flagship ${previous.flagshipId} is still listed and undecided`);
+    // While the stored flagship is still in the lineup (confirmed, or carried and undecided), only a
+    // newly listed model takes over. A model that was already in the lineup takes over only when
+    // the stored flagship is gone: delisted, or ruled out by its own page.
+    if (previous.entries.some((m) => m.id === first.id) && lineup.entries.some((m) => m.id === previous.flagshipId)) throw new Error(`Flagship would change to ${first.id}, which was already in the lineup, while the stored flagship ${previous.flagshipId} is still listed${lineup.carried?.includes(previous.flagshipId) ? " and undecided" : ""}`);
     const above = heldEntries(lineup).filter((e) => !e.shown && e.position <= first.position);
     if (above.length) throw new Error(`Flagship would change to ${first.id} while ${above[0].id} is listed above it and undecided: ${above[0].reason}`.slice(0, 400));
   }

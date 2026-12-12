@@ -23,6 +23,8 @@ const ALL = "All models";
 const ROW_ID = "Claude API ID";
 const ROW_PAGE = "Model page";
 const ROW_DESCRIPTION = "Description";
+/** The provider's own platform: its row of a model page's "Model IDs" table. */
+const FIRST_PARTY = "Claude API";
 /** The lineup section's own statement that its models are general text models. Without it every entry is "unknown". */
 const TEXT_MODELS = /(?:^|\.\s)All current models support text\b[^.\n]{0,200}\btext output\b/m;
 /** A retirement commitment with no date set. It is not a retirement date, and not a statement of availability. */
@@ -256,14 +258,28 @@ const noteOf = (rest: string) => (rest.startsWith("(") && rest.endsWith(")") ? r
  * "Access"), followed by a status predicate. A statement about another model,
  * a feature or a parameter is nothing.
  */
+/**
+ * A status or limit scoped to a named platform or product ("in beta on <platform>",
+ * "when used in <product>") is about that platform, not the model's general
+ * availability. The provider's own API is not such a scope. Applies to preview and access
+ * statements only.
+ */
+const SCOPE = new RegExp(String.raw`^(?:[^.]{0,200}?\bwhen used (?:in|on|with|through)\b| (?:on|through|via) (?!(?:the )?${FIRST_PARTY}\b)(?:the )?(?:[A-Z]|[a-z0-9-]+\.[a-z]{2,}\b))`);
+
 function statesOwnStatus(raw: string, model: { id: string; name: string }, ownSection: boolean): boolean {
   const s = raw.replace(/^[*\-•]\s+/, "").replace(/^[A-Z][\w ]{0,30}:\s+/, "");
-  const predicate = (rest: string) => { if (STATUS_PREDICATE.test(rest)) return true; const open = OPEN_ACCESS.exec(rest); return open !== null && LIMITING.test(open[1]); };
+  const predicate = (rest: string) => {
+    const stated = STATUS_PREDICATE.exec(rest) ?? OPEN_ACCESS.exec(rest);
+    if (!stated || (stated.length > 1 && !LIMITING.test(stated[1]))) return false;
+    // A retirement or deprecation counts whatever follows it ("on March 1, 2027").
+    return /retir|deprecat|shut down/i.test(stated[0]) || !SCOPE.test(rest.slice(stated.index + stated[0].length));
+  };
   for (const name of [model.name, model.id, `\`${model.id}\``]) {
     for (const subject of [name, `Access to ${name}`]) if (s.startsWith(subject) && predicate(s.slice(subject.length))) return true;
   }
   if (!ownSection) return false;
-  if (SUBJECTLESS_STATEMENT.test(s)) return true;
+  const subjectless = SUBJECTLESS_STATEMENT.exec(s);
+  if (subjectless) return !SCOPE.test(s.slice(subjectless[0].length));
   const own = PAGE_SUBJECTS.exec(s);
   return own !== null && predicate(s.slice(own[0].length));
 }
@@ -394,22 +410,22 @@ function discover(doc: (url: string) => string | null, seenAt: string): Discover
     const known = listed !== null && listed.length > 0;
     models.push({ id, name, tagline, url, position, lifecycle, modelClass: known && textModels ? "chat" : "unknown", releasedOn: null, evidence, ...(doubts.length ? { undecided: doubts.join("; ").slice(0, 280) } : {}) });
   }
-  // A model page linked from the lineup section, or the text above it, that is not
-  // a column of the table is a lineup entry this code cannot read: held, not dropped.
-  const headingLine = outline(body).heads.find((h) => h.level === 2 && h.title === LATEST)!.line;
-  const above = outline(body).lines.slice(0, headingLine);
+  // A model page linked from the lineup section that is not a column of the table is a
+  // lineup entry this code cannot read: held, not dropped. Links outside the section (the
+  // page introduction) are not lineup entries, and neither is a link to a model the page
+  // files in its all-models table: that is an older model, catalogued, not a new one.
   const [tableStart, tableEnd] = candidates[0].lines;
-  const latestLines = latest.split("\n");
   // Positions: strictly before the first column above the table, strictly after the last one below it.
-  const around: [string, number][] = [...above.map((l) => [l, -1] as [string, number]),
-    ...latestLines.flatMap((l, k) => (k >= tableStart && k < tableEnd ? [] : [[l, k < tableStart ? -1 : header.length - 1] as [string, number]]))];
+  const around = latest.split("\n").flatMap((l, k) => (k >= tableStart && k < tableEnd ? [] : [[l, k < tableStart ? -1 : header.length - 1] as [string, number]]));
   const known = new Set(models.flatMap((m) => [m.url, m.name]));
+  const catalogued = allModelsIndex(body);
   for (const [line, position] of around) {
     // Markdown links and the href of a component (<Card href="...">) both link a page.
     const found = [...(line.includes("](") ? linksIn(line) : []), ...(line.includes("href=") ? hrefsIn(line) : [])];
     for (const l of found) {
       const url = pageUrl(l.href);
       if (!url || !MODEL_PAGE.test(new URL(url).pathname) || known.has(url) || (l.label && known.has(l.label))) continue;
+      if (catalogued?.has(`url:${url}`) || (l.label && catalogued?.has(`name:${l.label}`))) continue;
       known.add(url);
       watch.push({ id: url.split("/").at(-2)!.slice(0, 100), name: l.label.slice(0, 120) || null, evidence, reason: "A model page linked from the lineup section is not a column of the lineup table", position, url });
     }
@@ -592,7 +608,7 @@ function identity(ctx: DetailContext) {
   need(field("url") === ctx.model.url, "Model page URL does not match the lineup link");
   const ids = body.split("\n").filter((l) => l.startsWith("Model ID: ")).map((l) => code(l.slice(10)));
   need(ids.length === 1 && ids[0] === ctx.model.id, `Model page ID is not ${ctx.model.id}`.slice(0, 120));
-  need(code(value(specification(ctx, "Model IDs", "Platform|Model ID"), "Claude API")) === ctx.model.id, "Model page Claude API ID does not match");
+  need(code(value(specification(ctx, "Model IDs", "Platform|Model ID"), FIRST_PARTY)) === ctx.model.id, "Model page Claude API ID does not match");
 }
 
 /**

@@ -508,12 +508,12 @@ test("links in the lineup section: components, fragments, and a new model above 
     assert.deepEqual(result.models.map((m) => m.id), ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
     return buildLineup(result, adapter.allowed, confirmModels(adapter, result, reader(docs), previous), previous);
   };
-  // The lineup prose still links the old flagship: it stays shown in its old place, held under its own ID,
-  // and the unknown model linked above the table keeps the stored lineup.
+  // The lineup prose still links the old flagship, which the all-models table files: that link holds nothing.
+  // The unknown model linked in the section, above the table, keeps the stored lineup.
   const linked = run(moved);
-  assert.deepEqual(linked.excluded.map((e) => [e.id, e.held, e.position, e.shown ?? false]).sort(), [["claude-fable-5-2", true, 0, true], ["zephyr-9", true, -1, false]]);
-  assert.throws(() => assertUsableLineup(linked, previous), /Flagship would change to claude-opus-5-5, which was already in the lineup, while the stored flagship claude-fable-5-2 is still listed and undecided/);
-  // The old flagship is gone from the section entirely: the flagship would move to Opus while the new model is undecided above it.
+  assert.deepEqual(linked.excluded.map((e) => [e.id, e.held, e.position]), [["zephyr-9", true, -1]]);
+  assert.throws(() => assertUsableLineup(linked, previous), /Flagship would change to claude-opus-5-5 while zephyr-9/);
+  // The same with the old flagship's link gone from the section.
   const gone = run(replaceOnce(moved, "Use [Claude Fable 5.2](https://platform.claude.com/docs/en/models/fable-5-2/overview) for", "Use the top model for"));
   assert.deepEqual(gone.excluded.map((e) => [e.id, e.held, e.position]), [["zephyr-9", true, -1]]);
   assert.throws(() => assertUsableLineup(gone, previous), /Flagship would change/);
@@ -532,37 +532,47 @@ function withoutColumn(body: string, name: string) {
   }).join("\n");
 }
 
-test("introductory prose that lags the lineup table: held in place, never a new flagship (the reviewer's B1)", () => {
+test("links that lag the lineup table: a catalogued older model holds nothing, an unknown one in the section is held (the reviewer's B1)", () => {
   const base0 = lineupOf(today), previous = { entries: base0.entries, flagshipId: base0.flagshipId };
   const opusUrl = `${DOCS}/models/opus-5-5/overview`;
-  // Today's prose links Opus by the page whose slug differs from its API ID: the watch entry carries the page URL.
   const run = (docs: Docs) => { const result = discover(docs); return { result, lineup: buildLineup(result, adapter.allowed, confirmModels(adapter, result, reader(docs), previous), previous) }; };
   const ids = (lineup: ReturnType<typeof lineupOf>) => lineup.entries.map((m) => m.id);
-  // (a) Opus leaves the table while the prose above still links it, by its name or by other words.
+  // (a) Opus leaves the table while the section's prose still links it, by its name or by other words. The
+  // all-models table still files it, so the link is to a catalogued model: nothing is held, the flagship stays.
   for (const body of [withoutColumn(today[LINEUP], "Claude Opus 5.5"), replaceOnce(withoutColumn(today[LINEUP], "Claude Opus 5.5"), "start with [Claude Opus 5.5](", "start with [the Opus model](")]) {
     const { result, lineup } = run({ ...today, [LINEUP]: body });
-    assert.deepEqual(result.watch.map((w) => [w.id, w.url, w.position]), [["opus-5-5", opusUrl, -1]]);
-    assert.deepEqual(lineup.excluded.map((e) => [e.id, e.held, e.shown, e.position]), [["claude-opus-5-5", true, true, 1]]);
-    // Opus keeps its stored position (1); Sonnet, now in column 1 and confirmed, sorts before it.
-    assert.deepEqual([ids(lineup), lineup.flagshipId], [["claude-fable-5-2", "claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"], "claude-fable-5-2"]);
+    assert.deepEqual([result.watch, lineup.excluded], [[], []]);
+    assert.deepEqual([ids(lineup), lineup.flagshipId], [["claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5"], "claude-fable-5-2"]);
     assert.doesNotThrow(() => assertUsableLineup(lineup, previous));
   }
-  // (b) A new model takes Opus's column, its own page and all-models row in place, while the prose still links Opus.
+  // (b) A new model takes Opus's column, with its own page and all-models row, while the prose still links Opus.
   const rename = (s: string) => s.replaceAll("Claude Opus 5.5", "Claude Opus 6").replaceAll("claude-opus-5-5", "claude-opus-6").replaceAll("/opus-5-5/", "/opus-6/");
   const prose = today[LINEUP].split("\n").find((line) => line.startsWith("If you’re unsure which model to use"))!;
-  const replaced = { ...today, [LINEUP]: replaceOnce(rename(today[LINEUP]), rename(prose), prose), [`${DOCS}/models/opus-6/overview.md`]: rename(today[`${opusUrl}.md`]) };
-  const { lineup: next } = run(replaced);
-  assert.deepEqual([ids(next), next.flagshipId], [["claude-fable-5-2", "claude-opus-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], "claude-fable-5-2"]);
-  assert.deepEqual(next.excluded.map((e) => [e.id, e.held, e.shown]), [["claude-opus-5-5", true, true]]);
+  const opusRow = today[LINEUP].split("\n").find((line) => line.startsWith("| [Claude Opus 5.5]("))!;
+  const renamed = replaceOnce(rename(today[LINEUP]), rename(prose), prose), opus6 = { [`${DOCS}/models/opus-6/overview.md`]: rename(today[`${opusUrl}.md`]) };
+  // Opus 5.5 still filed in the all-models table: it simply leaves the lineup.
+  const { result: filed, lineup: next } = run({ ...today, ...opus6, [LINEUP]: replaceOnce(renamed, rename(opusRow), `${rename(opusRow)}\n${opusRow}`) });
+  assert.deepEqual([filed.watch, next.excluded], [[], []]);
+  assert.deepEqual([ids(next), next.flagshipId], [["claude-fable-5-2", "claude-opus-6", "claude-sonnet-5-5", "claude-haiku-5-5"], "claude-fable-5-2"]);
   assert.doesNotThrow(() => assertUsableLineup(next, previous));
+  // Opus 5.5 filed nowhere but linked in the section: an unreadable entry, matched to the published model by
+  // its page URL (the slug differs from the API ID), which stays shown and held; Opus 6 is still published.
+  const { result: unfiled, lineup: held } = run({ ...today, ...opus6, [LINEUP]: renamed });
+  assert.deepEqual(unfiled.watch.map((w) => [w.id, w.url, w.position]), [["opus-5-5", opusUrl, -1]]);
+  assert.deepEqual([ids(held), held.flagshipId], [["claude-fable-5-2", "claude-opus-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], "claude-fable-5-2"]);
+  assert.deepEqual(held.excluded.map((e) => [e.id, e.held, e.shown]), [["claude-opus-5-5", true, true]]);
+  assert.doesNotThrow(() => assertUsableLineup(held, previous));
   // (c) A new model listed first while the prose still links older models: it becomes the flagship,
   // also when it takes the column of the old flagship the prose links.
   for (const body of [invented[LINEUP], withoutColumn(invented[LINEUP], "Claude Fable 5.2")]) {
     const { lineup } = run({ ...invented, [LINEUP]: body });
-    assert.equal(lineup.flagshipId, "claude-zephyr-9");
-    assert.ok(lineup.excluded.every((e) => e.shown), JSON.stringify(lineup.excluded));
+    assert.deepEqual([lineup.flagshipId, lineup.excluded], ["claude-zephyr-9", []]);
     assert.doesNotThrow(() => assertUsableLineup(lineup, previous));
   }
+  // A link in the page introduction, above the lineup section's heading, is not a lineup entry.
+  const intro = replaceOnce(today[LINEUP], "## Latest models\n", "Meet [Claude Zephyr 9](https://platform.claude.com/docs/en/models/zephyr-9/overview), our newest model.\n\n## Latest models\n");
+  const { result: introduced, lineup: unchanged } = run({ ...today, [LINEUP]: intro });
+  assert.deepEqual([introduced.watch, unchanged.excluded, unchanged.flagshipId], [[], [], "claude-fable-5-2"]);
 });
 
 test("statement wording: preview and request-access wording holds; limits on quantities do not", () => {
@@ -587,7 +597,9 @@ test("statement wording: preview and request-access wording holds; limits on qua
   const sibling = page.split("\n").find((line) => line.startsWith("[Claude Mythos 5.2]"))!.split(". ")[0] + ".";
   assert.deepEqual(lineupOf({ ...today, [fableUrl]: replaceOnce(page, overview, `${overview}\n${sibling}\n`) }).excluded, []);
   // Launch copy naming who can use the model through which platforms is not a restriction (the reviewer's C).
-  for (const sentence of ["Claude Zephyr 9 is available to customers on the Claude API, Amazon Bedrock, and Claude Models on Google Cloud.", "It is available to developers through the Claude API.", "Access to Claude Zephyr 9 is available to all developers on the Claude API."]) {
+  for (const sentence of ["Claude Zephyr 9 is available to customers on the Claude API, Amazon Bedrock, and Claude Models on Google Cloud.", "It is available to developers through the Claude API.", "Access to Claude Zephyr 9 is available to all developers on the Claude API.",
+    // A status or limit scoped to a named platform or product is about that platform.
+    "Claude Zephyr 9 is available in beta on Microsoft Foundry.", "It is limited to users on paid plans when used in claude.ai.", "Available in preview through Amazon Bedrock."]) {
     const docs = { ...invented, [zephyrPage]: replaceOnce(invented[zephyrPage], zephyrIntro, `${zephyrIntro}\n${sentence}\n`) };
     const lineup = lineupOf(docs);
     assert.deepEqual([lineup.flagshipId, lineup.excluded], ["claude-zephyr-9", []], sentence);

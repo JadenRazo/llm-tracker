@@ -51,21 +51,29 @@ The rules are in `src/lib/lineup/rules.ts`.
   text model) in either document wins. If the page is silent, missing, or is
   the page of another model, the entry is **held**: it is reported until a
   person resolves it. A lifecycle word (preview, beta, alpha, experimental,
-  exp) as a token of a model's ID or name holds it, whatever the documents
-  say. Free text in a lineup entry that cannot be classified with certainty
+  exp) as a token of a model's ID or name is never published: its page is
+  read, and when the page states preview, deprecated or not a text model the
+  entry is a quiet stated exclusion; any other page holds it. Free text in a lineup entry that cannot be classified with certainty
   (`undecided`) holds it too. At most 12 listed models are confirmed per run,
   in the provider's order.
 - **Removal rule.** A published model leaves the lineup only when the
   provider stops listing it or its own page states the negative. A negative
   read from the lineup document alone (a note, a label, a callout that may be
   about something else) holds it, still shown, and its page is asked again on
-  every run until the two agree.
+  every run until the two agree. On a page ordered by generation, a published
+  model that left the current-lineup section but that the document still
+  files further down (`alsoListed`) stays, after the current entries and in
+  its stored order, while its own page still confirms it; an unreadable page
+  holds it, still shown. `alsoListed` never publishes anything new.
 - **Held and carried models.** A held model that an earlier run published
   stays published meanwhile (`shown`), carried over unchanged in the place
   the provider now lists it; a held model that was never published is not
   shown. An entry of the lineup section that cannot be read at all (no model
-  link, a malformed ID, a page off the allowlist, a model link in the section
-  that did not become an entry) is held as well. When it links to or names a
+  link, a malformed ID, a page off the allowlist, a model-page link inside the
+  section that did not become an entry) is held as well. A link in prose
+  outside the section (the introduction above its heading, other sections) is
+  not a lineup entry: at most a quiet sighting. A structural entry (a card, a
+  table row) placed above the section's first heading is still an entry. When it links to or names a
   published model, that model stays shown in the place it had, held under its
   own ID; when the same model is also listed readably, nothing is held. Any
   other unreadable entry is an unknown, held at its position (listed first
@@ -80,9 +88,11 @@ The rules are in `src/lib/lineup/rules.ts`.
   this run, never to a carried one. While an unknown held entry is listed at
   or above the would-be new flagship, the run fails and the stored lineup
   stays. Held entries of models that are already published do not block a
-  new model from taking over. While the stored flagship itself is carried
-  (still listed in some form, but undecided), only a newly listed model can
-  take over; a model that was already in the lineup cannot.
+  new model from taking over. While the stored flagship is still in the
+  lineup (confirmed, or carried and undecided), the flagship changes only to
+  a newly listed model. A model that was already in the lineup takes over only
+  when the stored flagship is gone: delisted, or ruled out by its own page.
+  Otherwise the run fails and the stored lineup stays.
 - **Demotion guard.** A flagship the provider still lists first is replaced
   only by a newly listed model or when the provider stops listing it. A
   reading that it is out (even from its own page) that would hand the
