@@ -78,7 +78,7 @@ CloudFront E1CNTRS4U5EXW7 ──▶ API Gateway ──▶ Lambda raizcloud-claud
                                                      │
 Polling is SEPARATE: three Lambdas                   ▼
 raizcloud-claude-tracker-poller-t1/t2/t3 ──▶ Postgres on the anchor EC2
-  (EventBridge: 10m / 30m / 2h)                (PgBouncer 10.20.0.249:6432)
+  (EventBridge: 10m / 30m / 2h)                (PgBouncer, port 6432)
 ```
 
 ### The pollers ship with the site
