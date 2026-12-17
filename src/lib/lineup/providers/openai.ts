@@ -481,17 +481,28 @@ function pricing(ctx: DetailContext): { value: FieldValues["pricing"]; sourceUrl
   const [intro, ...subsections] = found[0].text.split(/^### /m);
   const introText = straight(intro).replace(/\s+/g, " ").trim();
   if (introText && !PRICING_INTROS.includes(introText)) fail(`Unrecognized pricing introduction: ${quote(introText)}`);
-  for (const sub of subsections) { const title = sub.split("\n")[0].trim(); if (title !== "Text tokens") fail(`Unrecognized pricing subsection: ${quote(title)}`); }
-  if (subsections.length !== 1) fail(subsections.length ? "Text-token pricing is repeated" : "Text-token pricing missing");
+  // The notes follow the table, under it or in a subsection of their own.
+  const tables: string[][] = [], notes: string[][] = [];
+  for (const sub of subsections) {
+    const end = sub.indexOf("\n"), title = (end < 0 ? sub : sub.slice(0, end)).trim();
+    if (title !== "Text tokens" && title !== "Pricing notes") fail(`Unrecognized pricing subsection: ${quote(title)}`);
+    (title === "Text tokens" ? tables : notes).push(end < 0 ? [] : sub.slice(end + 1).split("\n").map((l) => l.trim()).filter(Boolean));
+  }
+  if (tables.length !== 1) fail(tables.length ? "Text-token pricing is repeated" : "Text-token pricing missing");
+  if (notes.length > 1) fail("Pricing notes are repeated");
+  // The one reviewed sentence above the table; naming another model, or another rate, fails as a note.
+  const caption = `Standard rates for \`${ctx.model.id}\` (short context).`;
+  if (tables[0][0] === caption) tables[0].shift();
   const rates = new Map<string, number>(), tiers = new Set<Tier>(), stated: string[] = [];
   let longContext: LongContext | undefined;
-  for (const line of subsections[0].split("\n").slice(1).map((l) => l.trim()).filter(Boolean)) {
-    if (line.startsWith("|")) {
-      if (line === "| Metric | Price | Unit |" || /^\|(?: *-+:? *\|){3}$/.test(line)) continue;
+  // A table row counts only under "Text tokens"; anywhere else it is read as a note, and fails.
+  const read = (line: string, priced: boolean) => {
+    if (priced && line.startsWith("|")) {
+      if (line === "| Metric | Price | Unit |" || /^\|(?: *-+:? *\|){3}$/.test(line)) return;
       const row = line.match(PRICE_ROW) ?? fail(`Unrecognized pricing row: ${quote(line)}`);
       if (rates.has(row[1])) fail(`Price for ${row[1]} is ambiguous`);
       rates.set(row[1], Number(row[2]));
-      continue;
+      return;
     }
     let match: RegExpMatchArray | null = null;
     const note = PRICING_NOTES.find((n) => (match = line.match(n.pattern))) ?? fail(`Unrecognized pricing note: ${quote(line)}`);
@@ -499,7 +510,9 @@ function pricing(ctx: DetailContext): { value: FieldValues["pricing"]; sourceUrl
     if (note.long) { if (longContext) fail("Conflicting long-context prices"); longContext = note.long(m); }
     for (const tier of note.tiers ?? []) tiers.add(tier);
     if (note.says) stated.push(note.says(m));
-  }
+  };
+  for (const line of tables[0]) read(line, true);
+  for (const line of notes[0] ?? []) read(line, false);
   const input = rates.get("Input") ?? fail("Standard input price missing");
   const output = rates.get("Output") ?? fail("Standard output price missing");
   const separate = ["Caching", ...TIERS.filter((t) => tiers.has(t))];
