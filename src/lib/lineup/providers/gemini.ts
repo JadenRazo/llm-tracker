@@ -6,7 +6,7 @@
 // and line-by-line work, regular expressions only with bounded repetition).
 
 import { lifecycleWord, statedOut } from "../rules";
-import { taggedForm } from "./rendered-markdown";
+import { anchored, cut, taggedForm } from "./rendered-markdown";
 import type { AlsoListed, Confirmation, DetailContext, DiscoveredModel, DiscoveryResult, Evidence, FieldValues, Lifecycle, ModelClass, ProviderAdapter, WatchEntry } from "../types";
 
 const ORIGIN = "https://aistudio.google.com";
@@ -57,18 +57,6 @@ function attributes(tag: string): Map<string, string> {
   return found;
 }
 
-/** Removes every "open ... close" span; an unclosed span runs to the end. */
-function cut(body: string, open: string, close: string): string {
-  let out = "", at = 0;
-  for (;;) {
-    const start = body.indexOf(open, at);
-    if (start < 0) return out + body.slice(at);
-    out += body.slice(at, start);
-    const end = body.indexOf(close, start + open.length);
-    if (end < 0) return out;
-    at = end + close.length;
-  }
-}
 
 /**
  * Drops what a reader never sees as page content: HTML comments, scripts and
@@ -108,7 +96,10 @@ function sectionsOnce(body: string): Section[] {
       close();
       const text = line.slice(3).trimEnd(), tag = text.lastIndexOf("{%");
       const hasTag = tag >= 0 && text.endsWith("%}");
-      current = { title: clean(hasTag ? text.slice(0, tag) : text), id: hasTag ? attributes(text.slice(tag)).get("id") ?? null : null, lines: [], before: outside.join("\n") };
+      // A rendered page that could not be translated still names its sections ("## Title {#id}"):
+      // the section is found, and what it holds is then read or refused like any other.
+      const anchor = hasTag ? null : anchored(text);
+      current = { title: clean(hasTag ? text.slice(0, tag) : anchor ? anchor.title : text), id: hasTag ? attributes(text.slice(tag)).get("id") ?? null : anchor?.id ?? null, lines: [], before: outside.join("\n") };
       outside = [];
     } else if (line.startsWith("# ")) close();
     else if (current) current.lines.push(line);
@@ -707,7 +698,7 @@ function priceNotes(scope: string, name: string): PriceNotes {
   return notes;
 }
 /** The Standard tier's table: header and rows, cells as plain text. */
-function standardTable(scope: string): { header: string[]; body: string[][]; footnote: string } {
+function standardTable(scope: string): { header: string[]; body: string[][]; footnote: string; tierTexts: string[] } {
   const tabs = onlyBlock(scope, "{% tabs %}", "{% /tabs %}", "Pricing tiers missing or ambiguous");
   const tiers = blocks(tabs, "{% tab ", "{% /tab %}");
   const stray = clean(without(tabs, "{% tab ", "{% /tab %}"));
@@ -716,7 +707,7 @@ function standardTable(scope: string): { header: string[]; body: string[][]; foo
   need(standard.length === 1, "Standard pricing tier missing or ambiguous");
   const [header, ...body] = tableRows(onlyBlock(standard[0].inner, "{% table %}", "{% /table %}", "Standard pricing table missing or ambiguous")).map((cells) => cells.map(plain));
   need(header?.length === 3 && body.length && body.every((cells) => cells.length === 3), "Unrecognized standard pricing table layout");
-  return { header, body, footnote: plain(without(standard[0].inner, "{% table %}", "{% /table %}")) };
+  return { header, body, footnote: plain(without(standard[0].inner, "{% table %}", "{% /table %}")), tierTexts: tiers.filter((t) => t !== standard[0]).map((t) => without(t.inner, "{% table %}", "{% /table %}")) };
 }
 
 const DATE = /\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s(?:\d{1,2},?\s)?\d{4}\b|\b\d{4}-\d{2}-\d{2}\b/;
@@ -738,7 +729,11 @@ function readPrices(scope: string, name: string): FieldValues["pricing"] {
   need(stray === undefined, `Unrecognized pricing section content: ${quote(stray ?? "")}`);
   for (const paragraph of rest.split(/\n[ \t]*\n/)) rejectUnknownPriceConditions(plain(paragraph));
   const notes = priceNotes(scope, name);
-  const { header, body, footnote } = standardTable(scope);
+  const { header, body, footnote, tierTexts } = standardTable(scope);
+  // A "*" in the Standard table is explained under it, in the tier. One explained only after the last tier, or nowhere, is unread.
+  need(!!footnote || ![header, ...body].some((cells) => cells.some((cell) => cell.endsWith("*"))), "Standard pricing table marks a footnote that is not under it");
+  // Only the Standard tier is read, but a price condition stated in another tier's notes is not passed over.
+  for (const text of tierTexts) for (const paragraph of text.split(/\n[ \t]*\n/)) rejectUnknownPriceConditions(plain(paragraph.replace(/\{%[^%]{0,500}%\}/g, " ")));
   const unknownFootnote = clean(footnote.replace(SEARCH_BILLING, ""));
   need(!unknownFootnote, `Unrecognized standard pricing qualifier: ${quote(unknownFootnote)}`);
   for (const cells of body) need(PRICE_ROWS.includes(cells[0]), `Unrecognized standard pricing row: ${quote(cells[0])}`);

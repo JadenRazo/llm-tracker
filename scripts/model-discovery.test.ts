@@ -187,6 +187,13 @@ test("gemini_models reads the rendered docs as it read the tagged ones", async (
     assert.deepEqual([detail.contextWindow, detail.maxOutput, detail.capabilities.functionCalling, detail.capabilities.imageGeneration], [1048576, 65536, true, false], id);
   }
 
+  // A card whose title cannot be read is skipped, not named by guess, and a card inside an HTML comment is not read.
+  const lineupPage = page("rendered/models.md");
+  const untitled = parseModelCards(lineupPage.replace("Gemini 4 Neon — ", "Gemini 4 Neon: "));
+  assert.deepEqual([untitled.length, untitled.some((m) => m.id === "gemini-4-neon")], [28, false]);
+  const hidden = parseModelCards("<!--\n\n[Gemini 9 Ghost](/docs/models/gemini-9-ghost) — Preview — hidden.\n\n-->\n\n" + lineupPage);
+  assert.deepEqual([hidden.length, hidden.some((m) => m.id === "gemini-9-ghost")], [29, false]);
+
   resetDatabase([[], [], []]);
   serve(GEMINI_INDEX, page("rendered/models.md"));
   const result = await runGeminiModels();

@@ -245,14 +245,22 @@ directory (2026-12-17).
 When a rendered page changes shape:
 
 - Change the translation only to restore structure the page still states.
-  It must not decide a value. What it cannot read stays plain text, so the
-  field fails or the entry is held, as for any unread page.
+  It must not decide a value. What it cannot read stays plain text or becomes
+  a block no rule accepts, so the field fails or the entry is held, as for
+  any unread page.
+- Every quote becomes a callout. `> **Note:**` and `> Note: text` are both a
+  note (likewise caution, warning and info). A quote under any other label,
+  or none, becomes a `quote` callout: its text is still scanned for status
+  statements, and a pricing section refuses it.
 - A table is translated only in the plain layout (one tag per line, no
   attributes, rows of equal length). Any other table stays text, with any
   table inside it.
-- A pricing tier is a title line, a blank line, at most one note, and a
-  table; `* ` paragraphs under the table are its footnotes. Any other text
-  ends the tiers, so the rules for text outside them still see it.
+- A pricing tier is one of the known tier names (`TIERS`) on a line of its
+  own, a blank line, at most one note, and a table. A tier keeps one `* `
+  footnote for each `*` its table carries. Any further footnote, any other
+  text and any table under another title are outside the tiers, where the
+  price rules refuse what they do not know. Add a tier name only after
+  reading the page that introduces it.
 - New wording inside a cell, a badge, an annotation or an API line is a
   reviewed value in the adapter (step 4), not a translation change.
 
