@@ -10,6 +10,8 @@
 //   {% /card %}
 //   {% card badge="Stable" description="…" href="/docs/models/gemini-3.8-flash"
 //      title="Gemini 3.8 Flash" variant="model" /%}
+// Since December 2026 the pages arrive rendered, without those tags. They are
+// rewritten to this form before parsing (see rendered-markdown.ts).
 // The new pages send no ETag or Last-Modified, so this source always re-reads
 // the lineup and never reports "unchanged".
 // Rows stay keyed by the docs slug in the card's link, as they always were, so
@@ -41,6 +43,7 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { tryGetDb, type Database } from "@/lib/db";
 import { events, models } from "@/lib/db/schema";
+import { taggedForm } from "@/lib/lineup/providers/rendered-markdown";
 import { fetchConditional, loadPersistedCacheHeaders } from "@/lib/poller/conditional-fetch";
 import type { RunResult } from "@/lib/poller/runner";
 import type { Provider } from "@/lib/providers";
@@ -84,7 +87,8 @@ function capabilityKey(label: string): string {
  * "Max output"); earlier models list "Input token limit" / "Output token limit".
  * Capabilities are `[**Name**](link)` followed by a supported/not-supported badge.
  */
-export function parseModelDetail(md: string): ModelDetail {
+export function parseModelDetail(body: string): ModelDetail {
+  const md = body.includes("{%") ? body : taggedForm(body);
   const detail: ModelDetail = { contextWindow: null, maxOutput: null, capabilities: {} };
   const limit = (label: string): number | null => {
     const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -134,7 +138,8 @@ function slugFromHref(href: string | undefined): string | null {
 const cardAttributes = (raw: string): Record<string, string | undefined> =>
   Object.fromEntries([...raw.matchAll(/([a-z-]+)="([^"]*)"/g)].map((m) => [m[1]!, m[2]!]));
 
-export function parseModelCards(md: string): ParsedModel[] {
+export function parseModelCards(body: string): ParsedModel[] {
+  const md = body.includes("{%") ? body : taggedForm(body, true);
   const seen = new Set<string>();
   const out: ParsedModel[] = [];
   const add = (attrs: Record<string, string | undefined>, href: string | undefined) => {

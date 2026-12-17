@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { assertUsableLineup, buildLineup, confirmModels, heldEntries, type PreviousLineup } from "@/lib/lineup/rules";
 import { enrichFields, fieldDisplay } from "@/lib/lineup/merge";
 import { geminiAdapter as adapter } from "@/lib/lineup/providers/gemini";
+import { dropFences, taggedForm } from "@/lib/lineup/providers/rendered-markdown";
 import { FIELD_NAMES, type DiscoveredModel, type DiscoveryResult, type FieldName, type ProfileFields } from "@/lib/lineup/types";
 
 // Fixtures: official Gemini API docs captured 2026-12-12 (complete Markdown
@@ -227,9 +228,9 @@ test("unreviewed wording fails one field and names the line", () => {
 });
 
 test("the adapter names no model and fetches only the official docs it reads", () => {
-  const source = readFileSync("src/lib/lineup/providers/gemini.ts", "utf8");
-  const listed = discover(today()).models;
-  assert.ok(listed.length >= 3);
+  const source = readFileSync("src/lib/lineup/providers/gemini.ts", "utf8") + readFileSync("src/lib/lineup/providers/rendered-markdown.ts", "utf8");
+  const listed = [...discover(today()).models, ...discover(renderedDocs()).models];
+  assert.ok(listed.length >= 6);
   for (const model of listed) for (const word of [model.id, model.name]) assert.ok(!source.includes(word), `source names ${word}`);
   assert.doesNotMatch(source, /gemini-\w/i);
   for (const url of [LINEUP, PRICING, DEPRECATIONS, page("gemini-4-carbon"), page("gemini-3.8-flash")]) assert.equal(adapter.allowed(url), true, url);
@@ -807,4 +808,170 @@ test("a current card that shows a new code but links a published model's page do
   assert.deepEqual([run.error, run.lineup.flagshipId, run.lineup.entries.map((m) => m.id)], [null, "gemini-4-carbon", TODAY_IDS]);
   // The published ID stays shown and held; the new code is a new entry whose page (still naming the old ID) holds it.
   assert.deepEqual(heldEntries(run.lineup).map((e) => [e.id, e.shown ?? false]).sort(), [["gemini-4-hydrogen", true], ["gemini-4-hydrogen-002", false]]);
+});
+
+// ---- The rendered form of the docs ----------------------------------------------
+// Since 2026-12-15 the same pages arrive rendered: HTML tables, "> **Note:**"
+// quotes, cards as paragraphs, pricing tiers as a title line above a table.
+// Fixtures in rendered/: the official pages captured 2026-12-17 (complete bodies).
+
+const rendered = (name: string) => fixture(`rendered/${name}`);
+function renderedDocs(): Record<string, string> {
+  return { [LINEUP]: rendered("models.md"), [PRICING]: rendered("pricing.md"), [DEPRECATIONS]: rendered("deprecations.md"),
+    [page("gemini-4-carbon")]: rendered("gemini-4-carbon.md"), [page("gemini-4-neon")]: rendered("gemini-4-neon.md"), [page("gemini-4-hydrogen")]: rendered("gemini-4-hydrogen.md") };
+}
+const SPEC_HEADING = "## gemini-4-carbon {#gemini-4-carbon}", STANDARD = "\nStandard\n\n<table>";
+
+test("rendered docs: the same lineup, and every field value the tagged pages gave", () => {
+  const docs = renderedDocs(), result = discover(docs), lineup = build(result, docs);
+  assert.deepEqual(result.watch, []);
+  assert.deepEqual([lineup.entries.map((m) => m.id), lineup.flagshipId, heldEntries(lineup)], [TODAY_IDS, "gemini-4-carbon", []]);
+  assert.doesNotThrow(() => assertUsableLineup(lineup));
+  // The realtime models, two of them new since the tagged capture, are stated out by their own entries.
+  assert.deepEqual(lineup.excluded.map((e) => [e.id, e.reason, e.held]), ["gemini-live-1", "gemini-live-duplex-1", "gemini-4-live-translate", "gemini-4-live"].map((id) => [id, "Not a general text model", false]));
+  const before = today(), was = lineupOf(before);
+  assert.deepEqual(lineup.entries.map((m) => [m.id, m.name, m.url, m.tagline]), was.entries.map((m) => [m.id, m.name, m.url, m.tagline]));
+  for (const model of lineup.entries) {
+    const now = enrich(model, docs), then = enrich(was.entries.find((m) => m.id === model.id)!, before);
+    assert.deepEqual(now.errors, [], model.id);
+    onlyFails(now, {});
+    for (const name of FIELD_NAMES) assert.deepEqual(now.fields[name]?.value, then.fields[name]?.value, `${model.id} ${name}`);
+  }
+  assert.deepEqual(Object.fromEntries(FIELD_NAMES.map((name) => [name, enrich(lineup.entries[0], docs).fields[name]?.value])), CARBON_VALUES);
+});
+
+test("rendered docs: nothing of the page structure is left untranslated, and tagged pages are not rewritten", () => {
+  for (const name of ["models.md", "pricing.md", "deprecations.md", "gemini-4-carbon.md", "gemini-4-neon.md", "gemini-4-hydrogen.md"]) {
+    const tagged = taggedForm(rendered(name));
+    assert.deepEqual(tagged.match(/^<\/?[a-z][^\n]{0,80}$/gm), null, name);
+    assert.ok(!tagged.includes("{#") && !tagged.includes("> **"), name);
+    // The tagged capture of the same page passes through: only fenced code is dropped, as before.
+    assert.equal(taggedForm(fixture(name), true), dropFences(fixture(name)), name);
+  }
+  const carbon = taggedForm(rendered("gemini-4-carbon.md"));
+  assert.equal(carbon.split('{% table variant="model" %}').length, 2);
+  assert.deepEqual([...carbon.matchAll(/\{% tab title="([^"]{1,40})" %\}/g)].map((m) => m[1]), ["Standard", "Batch", "Flex", "Priority", "Contributor"]);
+  assert.deepEqual([carbon.split("{% tabs %}").length, carbon.split("{% /tabs %}").length], [2, 2]);
+  // Every model card and linked card of the lineup page became a card: 6 with specs, 23 linked.
+  const cards = taggedForm(rendered("models.md"), true);
+  assert.deepEqual([cards.split('variant="model-card" %}').length - 1, cards.split('variant="model" /%}').length - 1], [6, 23]);
+});
+
+test("rendered docs: a table that is not the plain layout stays text, and what a cell or a title holds cannot become structure", () => {
+  const table = (rows: string) => `# T\n\n<table>\n${rows}</table>\n`;
+  const cell = (text: string, tag = "td") => `<${tag}>\n\n${text}\n\n</${tag}>\n`, row = (...cells: string[]) => `<tr>\n${cells.join("")}</tr>\n`;
+  const good = table(row(cell("Property", "th"), cell("Description", "th")) + row(cell("a"), cell("b")));
+  assert.equal(taggedForm(good), '# T\n\n{% table variant="model" %}\n  * Property\n  * Description\n\n  ---\n\n  * a\n  * b\n{% /table %}\n');
+  for (const [name, body] of Object.entries({
+    "attribute on the table": good.replace("<table>", '<table class="x">'), "attribute on a cell": good.replace("<td>", '<td colspan="2">'), "rows of different length": table(row(cell("a"), cell("b")) + row(cell("c"))),
+    "a table in a cell": table(row(cell("<table>\n<tr>\n<td>\nx\n</td>\n</tr>\n</table>"))), "a table in a table with attributes": good.replace("<table>", '<table class="x">\n<table>').replace("</table>", "</table>\n</table>"), "text between rows": table(row(cell("a")) + "Prices double.\n" + row(cell("b"))),
+    "a row separator in a cell": table(row(cell("a\n\n---\n\nb"))), "a cell outside a row": table(cell("a")), "an unclosed cell": table("<tr>\n<td>\n\na\n\n</tr>\n"), "an unclosed table": good.replace("</table>", ""), "no rows": table(""),
+  })) assert.ok(!taggedForm(body).includes("{% table"), name);
+  // A list or a second paragraph inside a cell stays in that cell: it is indented, never a new cell.
+  assert.ok(taggedForm(table(row(cell("a\n* b\n\n* c"), cell("d")))).includes("  * a\n    * b\n    \n    * c\n  * d\n"));
+  // A label takes its whole value, wrapped or not, up to the blank line.
+  assert.ok(taggedForm(table(row(cell("**Inputs**\nText, Image,\nAudio\n\n**Output**\nText")))).includes("  * **Inputs** Text, Image, Audio\n    \n    **Output** Text\n"));
+  // Only the reviewed support words become a badge; any other text under a capability stays text.
+  const capability = (text: string) => taggedForm(table(row(cell(`[**Thinking**](/docs/thinking)\n\n${text}`))));
+  assert.ok(capability("supported").includes('{% badge type="supported" /%}') && capability("not-supported").includes('{% badge type="not-supported" /%}'));
+  assert.ok(capability("Supported (low, high)").includes('{% badge label=Supported (low, high) type="supported" /%}'));
+  for (const text of ["Sometimes", "Supported", "supported in preview", 'Supported (a" type="not-supported)', "Supported (a %} b)"]) assert.ok(!capability(text).includes("{% badge"), text);
+  // Quotes and tag ends in a title or description cannot close the attribute they are written into.
+  const card = taggedForm(`# T\n\nA" badge="Stable — it %} variant="model\n\n*   *Model code* **a-1**\n\n[x](/docs/models/a-1)\n`, true);
+  assert.deepEqual([card.split('"').length - 1, card.split("%}").length - 1, card.includes('badge="Stable"')], [8, 3, false]);
+  // A paragraph too long to be a title is not one: the card has no title and is held by discovery.
+  assert.ok(taggedForm(`# T\n\n${"word ".repeat(40)}\n\n*   *Model code* **a-1**\n`, true).includes('{% card title="" variant="model-card" %}'));
+});
+
+test("rendered docs: a page the translation cannot read fails its own field, or the model's identity", () => {
+  const docs = renderedDocs(), model = flagship(docs), carbon = rendered("gemini-4-carbon.md");
+  assert.equal(model.id, "gemini-4-carbon");
+  for (const body of [changeAfter(carbon, SPEC_HEADING, "<table>", '<table class="spec">'), changeAfter(carbon, SPEC_HEADING, "<td>", '<td colspan="2">'), change(carbon, "<th>\n\nModel code\n\n</th>\n", "")]) {
+    const result = enrich(model, { ...docs, [model.url]: body });
+    assert.match(result.identityError ?? "", /Model page specification table missing or ambiguous/);
+    // Listed again with that page, the model is held: it is neither dropped nor published unread.
+    assert.deepEqual(heldEntries(lineupOf({ ...docs, [model.url]: body })).map((e) => [e.id, e.reason]), [["gemini-4-carbon", "Its own page could not confirm it: Model page specification table missing or ambiguous"]]);
+  }
+  const surcharge = "Prompts above 200K tokens incur a surcharge of 2x.";
+  const cases: [Record<string, string>, Partial<Record<FieldName, RegExp>>][] = [
+    [{ [model.url]: change(carbon, "(PDF, Office, OpenDocument)\n", "(PDF, Office, OpenDocument),\nHolograms\n") }, { inputs: /Unrecognized inputs modality "Holograms"/ }],
+    [{ [model.url]: change(carbon, "[**Thinking**](/docs/thinking)\n\nSupported (low, medium, high)", "[**Thinking**](/docs/thinking)\n\nSometimes") }, { reasoning: /Model page thinking capability missing or ambiguous/ }],
+    [{ [model.url]: change(carbon, "Supported (low, medium, high)", "Supported (up to 32K thinking tokens)") }, { reasoning: /Unrecognized thinking support: "label=Supported \(up to 32K thinking tokens\)/ }],
+    [{ [model.url]: change(carbon, "*   Stable: `gemini-4-carbon`", "*   Frozen: `gemini-4-carbon`") }, { availability: /Unrecognized version status "Frozen"/ }],
+    // Pricing: text the tier layout does not account for is never inside a tier, so the rules for stray text see it.
+    [{ [model.url]: change(carbon, STANDARD, `\nStandard\n\n${surcharge}\n\n<table>`) }, { pricing: /Unrecognized pricing section content/, access: /Standard pricing tier missing or ambiguous/ }],
+    [{ [model.url]: changeAfter(carbon, STANDARD, "</table>\n\n* A customer", `</table>\n\n${surcharge}\n\n* A customer`) }, { pricing: /Unrecognized pricing condition: "Prompts above 200K tokens incur a surcharge of 2x\."/, access: /Pricing tiers missing or ambiguous/ }],
+    [{ [model.url]: change(carbon, "query performed.\n\n\nBatch\n", `query performed.\n\n${surcharge}\n\nBatch\n`) }, { pricing: /Unrecognized pricing condition: "Prompts above 200K tokens incur a surcharge of 2x\."/, access: /Pricing tiers missing or ambiguous/ }],
+    [{ [model.url]: change(carbon, "query performed.\n\n\nBatch\n", "query performed plus an extra token surcharge.\n\n\nBatch\n") }, { pricing: /Unrecognized standard pricing qualifier: "\* A customer-submitted request/ }],
+    [{ [model.url]: change(carbon, "query performed.\n\n\nBatch\n", "query performed.\n\n* Prompts above 200K tokens incur a surcharge of 2x.\n\n\nBatch\n") }, { pricing: /Unrecognized standard pricing qualifier/ }],
+    [{ [model.url]: change(carbon, "Gemini 4 Carbon is not available on the Free tier. Every token", "Gemini 4 Carbon is not available on the Free tier. Every token above 200K costs twice the normal rate. Every token") }, { pricing: /Unrecognized pricing note: "Every token above 200K costs twice the normal rate\."/, access: /Unrecognized pricing note/ }],
+    [{ [model.url]: change(carbon, STANDARD, "\nStandard pricing\n\n<table>") }, { pricing: /Standard pricing tier missing/, access: /Standard pricing tier missing/ }],
+    [{ [model.url]: changeAfter(carbon, STANDARD, "$4.00", "From $4.00") }, { pricing: /Unrecognized price conditions: "From \$4\.00"/ }],
+    [{ [model.url]: changeAfter(carbon, STANDARD, "</tbody>", "<tr>\n<td>\n\nLong-context surcharge\n\n</td>\n<td>\n\nNot available\n\n</td>\n<td>\n\n2x above 200K tokens\n\n</td>\n</tr>\n</tbody>") }, { pricing: /Unrecognized standard pricing row: "Long-context surcharge"/ }],
+    [{ [model.url]: change(carbon, "## Pricing {#pricing}\n", "## Pricing {#pricing}\n\nPrices double above 200K input tokens.\n") }, { pricing: /Unrecognized pricing condition: "Prices double above 200K input tokens\."/ }],
+    [{ [model.url]: change(carbon, "## Pricing {#pricing}\n", "## Pricing {#pricing}\n\n> Prices double above 200K input tokens.\n") }, { pricing: /Unrecognized pricing condition: "> Prices double above 200K input tokens\."/ }],
+    [{ [PRICING]: changeAfter(rendered("pricing.md"), "## Gemini 4 Carbon {#gemini-4-carbon}", "$4.00", "$4.50") }, { pricing: /\(\$4 \/ \$20\) and pricing page \(\$4\.5 \/ \$20\) disagree/ }],
+    [{ [DEPRECATIONS]: change(rendered("deprecations.md"), "`gemini-4-carbon`\n\n</td>\n<td>\n\nNovember 10, 2026", "`gemini-4-carbon`\n\n</td>\n<td>\n\nMid-November 2026") }, { availability: /Unrecognized release date: "Mid-November 2026"/ }],
+  ];
+  for (const [replace, failing] of cases) onlyFails(enrich(model, { ...docs, ...replace }), failing);
+  // A verified price is kept, with its own date, when the page stops being readable.
+  const verified = enrich(model, docs, {}, t1).fields, later = enrich(model, { ...docs, ...cases[4][0] }, verified, t2);
+  assert.deepEqual([fieldDisplay(later.fields.pricing), later.fields.pricing?.value, later.fields.pricing?.verifiedAt, later.fields.pricing?.failedAt], ["kept", CARBON_VALUES.pricing, t1, t2]);
+});
+
+test("rendered docs: a lineup entry the translation cannot read is held, never dropped or published", () => {
+  const docs = renderedDocs(), lineup = rendered("models.md");
+  const neon = "Gemini 4 Neon — ", allModels = "## All Gemini 4 models {#all-gemini-4-models}";
+  const held = (body: string) => { const built = lineupOf({ ...docs, [LINEUP]: body }); return [built.flagshipId, built.entries.map((m) => m.id), heldEntries(built).map((e) => [e.id, e.reason])]; };
+  const without = TODAY_IDS.filter((id) => id !== "gemini-4-neon"), hold = "Its lineup entry says something this site cannot classify: ";
+  // A badge, in the place the linked cards put theirs: a reviewed one is read, any other holds the model.
+  assert.deepEqual(held(change(lineup, neon, neon + "Preview — ")), ["gemini-4-carbon", without, []]);
+  assert.deepEqual(held(change(lineup, neon, neon + "Limited — ")), ["gemini-4-carbon", without, [["gemini-4-neon", hold + 'unreviewed badge "Limited"']]]);
+  assert.deepEqual(held(change(lineup, allModels, "> **Note:**\n> \n> Gemini 4 Neon is currently in preview.\n\n" + allModels)), ["gemini-4-carbon", without, [["gemini-4-neon", hold + 'callout: "Gemini 4 Neon is currently in preview."']]]);
+  // Unreviewed wording in both of an entry's slots holds it; one reviewed slot still states it out.
+  const reworded = change(change(lineup, "Live Interactions (WebRTC & WebSocket) only", "REST only"), "(Live Interactions API, `v1beta`)", "(Private access)");
+  assert.deepEqual(held(reworded), ["gemini-4-carbon", TODAY_IDS, [["gemini-live-duplex-1", hold + 'unreviewed annotation "Private access"; unreviewed API line "REST only"']]]);
+  assert.deepEqual(held(change(lineup, "Live Interactions (WebRTC & WebSocket) only", "REST only")), ["gemini-4-carbon", TODAY_IDS, []]);
+  // A card that lost its title or its links is a held entry under its model code.
+  const titleLine = lineup.split("\n").find((line) => line.startsWith(neon))!;
+  assert.deepEqual(held(change(lineup, titleLine + "\n", "")), ["gemini-4-carbon", [...without, "gemini-4-neon"], [["gemini-4-neon", 'Listed by the provider, but unreadable: Card in "Gemini 4" without a title']]]);
+  assert.deepEqual(held(change(lineup, "[Try in AI Studio](https://aistudio.google.com/prompts/new_chat?model=gemini-4-neon) [/docs/models/gemini-4-neon](/docs/models/gemini-4-neon)\n", "")),
+    ["gemini-4-carbon", [...without, "gemini-4-neon"], [["gemini-4-neon", 'Listed by the provider, but unreadable: Card in "Gemini 4" without a single model page link']]]);
+  // A page with neither form is a failed discovery: the stored lineup stays.
+  assert.throws(() => discover({ ...docs, [LINEUP]: "<!doctype html><title>Google AI Studio</title>" }), /Lineup document has no section of cards or models/);
+});
+
+test("rendered docs: 2 MiB hostile documents are translated and read in linear time", () => {
+  const size = 2 * 1024 * 1024;
+  const fill = (unit: string) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
+  const cases: Record<string, string> = {
+    "opening tables": fill("<table>\n"), "open cells": fill("<table>\n<tr>\n<td>\n"), "empty tables": fill("<table>\n</table>\n"), "one-cell tables": fill("<table>\n<tr>\n<td>\na\n</td>\n</tr>\n</table>\n"),
+    "tier titles": fill("Standard\n\n"), "tier titles over open tables": fill("Standard\n\n<table>\n"), "tier titles and notes": fill("Standard\n\n> **Note:**\n> a\n\n"), "notes": fill("> **Note:** a\n"),
+    "notes with open fences": fill("> **Note:**\n> ```\n\n"), "heading ids": fill("## a {#a}\n"), "one heading of {#": "## " + fill("{#"), "spec lists": fill("*   *a* **b**\n\n"),
+    "linked cards": fill("[a](/docs/models/a) — b — c\n\n"), "titled cards": fill("a — b\n\n*   *a* **b**\n\n[a](/docs/models/a)\n\n"), "one line of links": fill("[a](b) "), "labels": fill("**a**\nb\n"),
+  };
+  // The translation alone, at the size limit.
+  for (const [name, payload] of Object.entries(cases)) {
+    const started = performance.now();
+    taggedForm(payload, true);
+    assert.ok(performance.now() - started < 2_000, `${name}: ${Math.round(performance.now() - started)} ms`);
+  }
+  // Then what reads the translation, alone and inside today's pages where the parsers look. These payloads
+  // are up to a million lines or blocks where the older test's are one line, so each read is timed on its
+  // own and has more room: anything worse than linear takes minutes at this size.
+  const base = renderedDocs(), model = discover(base).models[0];
+  for (const name of ["one-cell tables", "tier titles and notes", "titled cards"]) {
+    const payload = cases[name];
+    for (const docs of [
+      { [LINEUP]: payload, [model.url]: payload, [PRICING]: payload, [DEPRECATIONS]: payload },
+      { [LINEUP]: change(base[LINEUP], "## Gemini 4 {#gemini-4}\n", "## Gemini 4 {#gemini-4}\n\n" + payload + "\n"), [model.url]: change(change(base[model.url], "**Inputs**", payload + "\n**Inputs**"), STANDARD, "\nStandard\n\n" + payload + "\n<table>"),
+        [PRICING]: base[PRICING].replace("> **Note:**", payload + "\n> **Note:**"), [DEPRECATIONS]: base[DEPRECATIONS].replace("<table>", payload + "\n<table>") },
+    ]) {
+      for (const [step, read] of Object.entries({ discovery: () => discover(docs), confirmation: () => adapter.confirm(context(model, docs)), fields: () => enrich(model, docs) })) {
+        const started = performance.now();
+        try { read(); } catch { /* time is the point */ }
+        assert.ok(performance.now() - started < 10_000, `${name}, ${step}: ${Math.round(performance.now() - started)} ms`);
+      }
+    }
+  }
 });

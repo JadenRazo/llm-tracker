@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { parseModelIndex, parseModelDetail, runOpenaiModels } from "@/lib/sources/openai/openai_models";
-import { runGeminiModels } from "@/lib/sources/gemini/gemini_models";
+import { parseModelCards, parseModelDetail as parseGeminiDetail, runGeminiModels } from "@/lib/sources/gemini/gemini_models";
 import { CATALOG_MODEL_ID, catalogPrice, officialModelPage, readCatalogModel } from "@/lib/model-directory";
 import { staleSources, type SourceState } from "@/lib/source-health";
 import { requestedIds as requestedModelIds } from "@/lib/benchmarks/selection";
@@ -165,4 +165,31 @@ test("a catalog lookup separates found, not found and unavailable", async () => 
   // The page the lineup itself links to wins over the template.
   assert.deepEqual(officialModelPage("claude", "claude-zephyr-9", "https://platform.claude.com/docs/en/models/zephyr-9/overview"), { label: "Official model page", url: "https://platform.claude.com/docs/en/models/zephyr-9/overview" });
   assert.equal(officialModelPage("openai", "gpt-7-nova", null).url, "https://developers.openai.com/api/docs/models/gpt-7-nova");
+});
+
+// Since 2026-12-15 the Gemini docs arrive rendered (HTML tables, cards as paragraphs)
+// where they used to carry Markdoc tags. Both captures are of the same official pages.
+test("gemini_models reads the rendered docs as it read the tagged ones", async () => {
+  const page = (name: string) => readFileSync(`scripts/fixtures/lineup/gemini/${name}`, "utf8");
+  const tagged = parseModelCards(page("models.md")), rendered = parseModelCards(page("rendered/models.md"));
+  assert.equal(rendered.length, 29);
+  assert.equal(new Set(rendered.map((m) => m.id)).size, rendered.length);
+  // Every model both captures list reads the same: ID, name, description and release stage.
+  const shared = rendered.filter((r) => tagged.some((t) => t.id === r.id));
+  assert.ok(shared.length >= 26);
+  const reworded = shared.filter((r) => JSON.stringify(r) !== JSON.stringify(tagged.find((t) => t.id === r.id))).map((r) => r.id);
+  assert.deepEqual(reworded, ["gemini-3.1-flash-live-preview"]); // Google reworded this one description between the captures
+  assert.deepEqual(rendered.slice(0, 3), tagged.slice(0, 3));
+  assert.deepEqual(rendered.filter((r) => !tagged.some((t) => t.id === r.id)).map((r) => [r.id, r.releaseStage]), [["gemini-live-1", null], ["gemini-live-duplex-1", null], ["lyria-4", "New"]]);
+  for (const id of ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen"]) {
+    const detail = parseGeminiDetail(page(`rendered/${id}.md`));
+    assert.deepEqual(detail, parseGeminiDetail(page(`${id}.md`)), id);
+    assert.deepEqual([detail.contextWindow, detail.maxOutput, detail.capabilities.functionCalling, detail.capabilities.imageGeneration], [1048576, 65536, true, false], id);
+  }
+
+  resetDatabase([[], [], []]);
+  serve(GEMINI_INDEX, page("rendered/models.md"));
+  const result = await runGeminiModels();
+  assert.equal(result.status, "ok");
+  for (const id of ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-live-1"]) assert.equal(inserted().filter((r) => r.id === id).length, 1, id);
 });

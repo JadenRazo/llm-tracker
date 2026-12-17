@@ -1,10 +1,12 @@
-// Google (Gemini API) adapter. The docs are Markdoc: Markdown plus
-// `{% tag attr="value" %}` blocks. Every identifier, name and label comes from
+// Google (Gemini API) adapter. The docs are read as Markdoc: Markdown plus
+// `{% tag attr="value" %}` blocks. Pages served in rendered form are rewritten
+// to it first (see rendered-markdown.ts). Every identifier, name and label comes from
 // the fetched documents; the constants below are structural anchors only.
 // Documents are untrusted and up to 2 MiB: every scan here is linear (indexOf
 // and line-by-line work, regular expressions only with bounded repetition).
 
 import { lifecycleWord, statedOut } from "../rules";
+import { taggedForm } from "./rendered-markdown";
 import type { AlsoListed, Confirmation, DetailContext, DiscoveredModel, DiscoveryResult, Evidence, FieldValues, Lifecycle, ModelClass, ProviderAdapter, WatchEntry } from "../types";
 
 const ORIGIN = "https://aistudio.google.com";
@@ -82,18 +84,7 @@ function scrub(body: string): string {
   scrubbed.set(body, result);
   return result;
 }
-function scrubOnce(body: string): string {
-  body = cut(cut(cut(body, "<!--", "-->"), "<script", "</script>"), "<SCRIPT", "</SCRIPT>");
-  if (!body.includes("```") && !body.includes("~~~")) return body;
-  const out: string[] = [];
-  let fence: string | null = null;
-  for (const line of body.split("\n")) {
-    const marker = line.includes("```") || line.includes("~~~") ? line.match(/^[ \t]{0,40}(`{3}|~{3})/)?.[1] : undefined;
-    if (marker && (fence === null || marker === fence)) { fence = fence === null ? marker : null; continue; }
-    if (fence === null) out.push(line);
-  }
-  return out.join("\n");
-}
+const scrubOnce = (body: string, cards = false) => taggedForm(cut(cut(cut(body, "<!--", "-->"), "<script", "</script>"), "<SCRIPT", "</SCRIPT>"), cards);
 
 interface Section { title: string; id: string | null; body: string; before: string }
 /** Level-2 sections; "## Title  {% id="x" %}". A quoted "> ##" line is not a heading; "# " ends a section. */
@@ -285,9 +276,11 @@ const ANNOTATIONS = new Map<string, { lifecycle?: Lifecycle; other?: true }>([
   ["Shut down", { lifecycle: "deprecated" }],
   ["Live API / WebSocket only", { other: true }],
   ["Live API / WebSocket only; audio input", { other: true }],
+  ["Live Interactions API and `BidiGenerateContent`", { other: true }],
+  ["Live Interactions API, `v1beta`", { other: true }],
 ]);
-/** The one reviewed card API line: a model served only through the realtime interface. */
-const SPECIAL_API = "Live API (WebSocket) only";
+/** The reviewed card API lines: a model served only through the realtime interfaces. */
+const SPECIAL_APIS = ["Live API (WebSocket) only", "Live Interactions (WebRTC/WS) & BidiGenerateContent", "Live Interactions (WebRTC & WebSocket) only"];
 
 /**
  * A sentence that states a model's own status or access: a status after a
@@ -381,7 +374,7 @@ function listed(card: Card | null, id: string, name: string, row: Annotation | u
     else { if (known.lifecycle) lifecycles.push(known.lifecycle); if (known.other) other = true; }
   }
   if (card?.api != null) {
-    if (card.api === SPECIAL_API) other = true;
+    if (SPECIAL_APIS.includes(card.api)) other = true;
     else undecided.push(`unreviewed API line "${card.api.slice(0, 40)}"`);
   }
   // Callouts never state: a statement about this model holds it, one about anything else is nothing.
@@ -490,7 +483,7 @@ const looksLikeFamily = (s: Section) => s.body.includes("{% card ") || s.body.in
 function discover(doc: (url: string) => string | null, seenAt: string): DiscoveryResult {
   const raw = doc(LINEUP);
   need(raw !== null, "Lineup document was not fetched");
-  const all = sections(scrub(raw));
+  const all = sections(scrubOnce(raw, true));
   const start = all.findIndex(looksLikeFamily);
   need(start >= 0, "Lineup document has no section of cards or models");
   const models: DiscoveredModel[] = [], watch: WatchEntry[] = [];
@@ -741,7 +734,7 @@ function readPrices(scope: string, name: string): FieldValues["pricing"] {
   // Outside the tiers: a header around the model code, a description, notes.
   for (const layout of blocks(scope, "{% two-column-layout %}", "{% /two-column-layout %}")) rejectUnknownPriceConditions(plain(layout.inner.replace(/\{%[^%]{0,500}%\}/g, " ")));
   const rest = without(without(without(scope, "{% tabs %}", "{% /tabs %}"), "{% two-column-layout %}", "{% /two-column-layout %}"), '{% callout type="note" %}', "{% /callout %}").replaceAll("{% hr /%}", "");
-  const stray = rest.split("\n").find((line) => line.includes("{%") || line.trimStart().startsWith("|"));
+  const stray = rest.split("\n").find((line) => line.includes("{%") || /^\s*[|<]/.test(line));
   need(stray === undefined, `Unrecognized pricing section content: ${quote(stray ?? "")}`);
   for (const paragraph of rest.split(/\n[ \t]*\n/)) rejectUnknownPriceConditions(plain(paragraph));
   const notes = priceNotes(scope, name);

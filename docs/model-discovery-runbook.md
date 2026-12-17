@@ -226,6 +226,36 @@ workflow from the Actions tab.
 
 Never fix a miss by typing a value into the database or the code.
 
+### A provider changes the form of every page
+
+On 2026-12-15 Google stopped serving its docs as Markdoc source
+(`{% table %}`, `{% card %}`, `{% callout %}`) and began serving them rendered:
+HTML tables, `> **Note:**` quotes, cards as paragraphs, pricing tiers as a
+title line above a table. Every Gemini field failed at once with
+`Model page specification table missing or ambiguous`, and `gemini_models`
+parsed no cards.
+
+The reading rules were not rewritten. `src/lib/lineup/providers/rendered-markdown.ts`
+rewrites the rendered form as the tagged one, and the adapter and
+`gemini_models` read the result as before. A page that already carries tags
+is not rewritten, so both forms are read. Fixtures of both are kept:
+`scripts/fixtures/lineup/gemini/` (tagged, 2026-12-12) and its `rendered/`
+directory (2026-12-17).
+
+When a rendered page changes shape:
+
+- Change the translation only to restore structure the page still states.
+  It must not decide a value. What it cannot read stays plain text, so the
+  field fails or the entry is held, as for any unread page.
+- A table is translated only in the plain layout (one tag per line, no
+  attributes, rows of equal length). Any other table stays text, with any
+  table inside it.
+- A pricing tier is a title line, a blank line, at most one note, and a
+  table; `* ` paragraphs under the table are its footnotes. Any other text
+  ends the tiers, so the rules for text outside them still see it.
+- New wording inside a cell, a badge, an annotation or an API line is a
+  reviewed value in the adapter (step 4), not a translation change.
+
 ## Adding a provider
 
 1. Add the provider to `src/lib/providers.ts`.
