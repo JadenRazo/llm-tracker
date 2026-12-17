@@ -684,6 +684,8 @@ test("pricing notes under their own heading: only the reviewed caption, subsecti
     [replaced(body, notes, "### Audio tokens\n"), /Unrecognized pricing subsection: Audio tokens/],
     [replaced(body, notes, "### Pricing notes (preview)\n"), /Unrecognized pricing subsection: Pricing notes \(preview\)/],
     [replaced(body, "### Text tokens\n", notes), /Pricing notes are repeated|Text-token pricing missing/],
+    // "Short context" in the caption says a long-context rate exists: without it the price is half read.
+    [replaced(body, long + "\n", ""), /Short-context rates are stated without a long-context rate/],
   ];
   for (const [page_, error] of cases) {
     const changed = { ...docs, [page("gpt-6.3-astra")]: page_ }, result = enrich(astra, changed);

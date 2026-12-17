@@ -492,7 +492,8 @@ function pricing(ctx: DetailContext): { value: FieldValues["pricing"]; sourceUrl
   if (notes.length > 1) fail("Pricing notes are repeated");
   // The one reviewed sentence above the table; naming another model, or another rate, fails as a note.
   const caption = `Standard rates for \`${ctx.model.id}\` (short context).`;
-  if (tables[0][0] === caption) tables[0].shift();
+  const captioned = tables[0][0] === caption;
+  if (captioned) tables[0].shift();
   const rates = new Map<string, number>(), tiers = new Set<Tier>(), stated: string[] = [];
   let longContext: LongContext | undefined;
   // A table row counts only under "Text tokens"; anywhere else it is read as a note, and fails.
@@ -513,6 +514,8 @@ function pricing(ctx: DetailContext): { value: FieldValues["pricing"]; sourceUrl
   };
   for (const line of tables[0]) read(line, true);
   for (const line of notes[0] ?? []) read(line, false);
+  // "Short context" says that a long-context rate exists: without it the price is half read.
+  if (captioned && !longContext) fail("Short-context rates are stated without a long-context rate");
   const input = rates.get("Input") ?? fail("Standard input price missing");
   const output = rates.get("Output") ?? fail("Standard output price missing");
   const separate = ["Caching", ...TIERS.filter((t) => tiers.has(t))];
