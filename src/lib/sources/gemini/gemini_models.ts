@@ -10,6 +10,8 @@
 //   {% /card %}
 //   {% card badge="Stable" description="…" href="/docs/models/gemini-3.8-flash"
 //      title="Gemini 3.8 Flash" variant="model" /%}
+// Since December 2026 the pages arrive rendered, without those tags. They are
+// rewritten to this form before parsing (see rendered-markdown.ts).
 // The new pages send no ETag or Last-Modified, so this source always re-reads
 // the lineup and never reports "unchanged".
 // Rows stay keyed by the docs slug in the card's link, as they always were, so
@@ -41,6 +43,8 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { tryGetDb, type Database } from "@/lib/db";
 import { events, models } from "@/lib/db/schema";
+import { reviewedBadge } from "@/lib/lineup/providers/gemini";
+import { cut, taggedForm } from "@/lib/lineup/providers/rendered-markdown";
 import { fetchConditional, loadPersistedCacheHeaders } from "@/lib/poller/conditional-fetch";
 import type { RunResult } from "@/lib/poller/runner";
 import type { Provider } from "@/lib/providers";
@@ -84,7 +88,8 @@ function capabilityKey(label: string): string {
  * "Max output"); earlier models list "Input token limit" / "Output token limit".
  * Capabilities are `[**Name**](link)` followed by a supported/not-supported badge.
  */
-export function parseModelDetail(md: string): ModelDetail {
+export function parseModelDetail(body: string): ModelDetail {
+  const md = taggedForm(cut(body, "<!--", "-->"));
   const detail: ModelDetail = { contextWindow: null, maxOutput: null, capabilities: {} };
   const limit = (label: string): number | null => {
     const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -134,9 +139,13 @@ function slugFromHref(href: string | undefined): string | null {
 const cardAttributes = (raw: string): Record<string, string | undefined> =>
   Object.fromEntries([...raw.matchAll(/([a-z-]+)="([^"]*)"/g)].map((m) => [m[1]!, m[2]!]));
 
-export function parseModelCards(md: string): ParsedModel[] {
+export const parseModelCards = (body: string): ParsedModel[] => readCards(body).models;
+/** Model pages that only a line of the form "[text](page) — phrase" links: a card without a reviewed badge, or a sentence. */
+export const unnamedModelLinks = (body: string): string[] => readCards(body).unnamed;
+function readCards(body: string): { models: ParsedModel[]; unnamed: string[] } {
+  const md = taggedForm(cut(body, "<!--", "-->"), true);
   const seen = new Set<string>();
-  const out: ParsedModel[] = [];
+  const out: ParsedModel[] = [], unsure = new Set<string>();
   const add = (attrs: Record<string, string | undefined>, href: string | undefined) => {
     const slug = slugFromHref(href);
     const displayName = (attrs.title ?? "").replace(/\s+/g, " ").trim();
@@ -157,9 +166,12 @@ export function parseModelCards(md: string): ParsedModel[] {
     const attrs = cardAttributes(hit[1]!);
     if (attrs.variant !== "model" && attrs.variant !== "model-card") continue;
     const link = hit[2] === undefined ? attrs.href : hit[2].match(/\{% button href="(\/docs\/models\/[^"]+)"/)?.[1];
+    // A linked card names a model only under a reviewed badge. An empty badge marks a line that may be a
+    // sentence (see rendered-markdown.ts), and any other word may be the start of one: its text names nothing.
+    if (hit[2] === undefined && attrs.badge !== undefined && !reviewedBadge(attrs.badge)) { const slug = slugFromHref(link); if (slug) unsure.add(slug); continue; }
     add(attrs, link);
   }
-  return out;
+  return { models: out, unnamed: [...unsure].filter((slug) => !seen.has(slug)).slice(0, 20) };
 }
 
 /**
@@ -233,7 +245,7 @@ export async function runGeminiModels(): Promise<RunResult> {
     return { inserted: 0, updated: 0, skipped: 1, status: "skipped" };
   }
 
-  const parsed = parseModelCards(res.body);
+  const { models: parsed, unnamed } = readCards(res.body);
   if (parsed.length === 0) {
     const dbFallback = tryGetDb();
     if (dbFallback) await enrichMissingLimits(dbFallback, new Date());
@@ -325,6 +337,8 @@ export async function runGeminiModels(): Promise<RunResult> {
 
   const enriched = await enrichMissingLimits(db, now);
   if (foreign.length > 0) throw new Error(`model ID already used by another provider, not stored: ${foreign.join(", ").slice(0, 200)}`);
+  // The rest of the page is stored; a model the page may list in a line this code cannot tell from a sentence is reported.
+  if (unnamed.length > 0) throw new Error(`model page linked by a line that is a card without a reviewed badge, or a sentence; not read: ${unnamed.join(", ").slice(0, 200)}`);
 
   return {
     inserted,

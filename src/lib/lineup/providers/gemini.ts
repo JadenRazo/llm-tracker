@@ -1,10 +1,12 @@
-// Google (Gemini API) adapter. The docs are Markdoc: Markdown plus
-// `{% tag attr="value" %}` blocks. Every identifier, name and label comes from
+// Google (Gemini API) adapter. The docs are read as Markdoc: Markdown plus
+// `{% tag attr="value" %}` blocks. Pages served in rendered form are rewritten
+// to it first (see rendered-markdown.ts). Every identifier, name and label comes from
 // the fetched documents; the constants below are structural anchors only.
 // Documents are untrusted and up to 2 MiB: every scan here is linear (indexOf
 // and line-by-line work, regular expressions only with bounded repetition).
 
 import { lifecycleWord, statedOut } from "../rules";
+import { anchored, cut, taggedForm } from "./rendered-markdown";
 import type { AlsoListed, Confirmation, DetailContext, DiscoveredModel, DiscoveryResult, Evidence, FieldValues, Lifecycle, ModelClass, ProviderAdapter, WatchEntry } from "../types";
 
 const ORIGIN = "https://aistudio.google.com";
@@ -55,18 +57,6 @@ function attributes(tag: string): Map<string, string> {
   return found;
 }
 
-/** Removes every "open ... close" span; an unclosed span runs to the end. */
-function cut(body: string, open: string, close: string): string {
-  let out = "", at = 0;
-  for (;;) {
-    const start = body.indexOf(open, at);
-    if (start < 0) return out + body.slice(at);
-    out += body.slice(at, start);
-    const end = body.indexOf(close, start + open.length);
-    if (end < 0) return out;
-    at = end + close.length;
-  }
-}
 
 /**
  * Drops what a reader never sees as page content: HTML comments, scripts and
@@ -82,18 +72,7 @@ function scrub(body: string): string {
   scrubbed.set(body, result);
   return result;
 }
-function scrubOnce(body: string): string {
-  body = cut(cut(cut(body, "<!--", "-->"), "<script", "</script>"), "<SCRIPT", "</SCRIPT>");
-  if (!body.includes("```") && !body.includes("~~~")) return body;
-  const out: string[] = [];
-  let fence: string | null = null;
-  for (const line of body.split("\n")) {
-    const marker = line.includes("```") || line.includes("~~~") ? line.match(/^[ \t]{0,40}(`{3}|~{3})/)?.[1] : undefined;
-    if (marker && (fence === null || marker === fence)) { fence = fence === null ? marker : null; continue; }
-    if (fence === null) out.push(line);
-  }
-  return out.join("\n");
-}
+const scrubOnce = (body: string, cards = false) => taggedForm(cut(cut(cut(body, "<!--", "-->"), "<script", "</script>"), "<SCRIPT", "</SCRIPT>"), cards);
 
 interface Section { title: string; id: string | null; body: string; before: string }
 /** Level-2 sections; "## Title  {% id="x" %}". A quoted "> ##" line is not a heading; "# " ends a section. */
@@ -117,7 +96,10 @@ function sectionsOnce(body: string): Section[] {
       close();
       const text = line.slice(3).trimEnd(), tag = text.lastIndexOf("{%");
       const hasTag = tag >= 0 && text.endsWith("%}");
-      current = { title: clean(hasTag ? text.slice(0, tag) : text), id: hasTag ? attributes(text.slice(tag)).get("id") ?? null : null, lines: [], before: outside.join("\n") };
+      // A rendered page that could not be translated still names its sections ("## Title {#id}"):
+      // the section is found, and what it holds is then read or refused like any other.
+      const anchor = hasTag ? null : anchored(text);
+      current = { title: clean(hasTag ? text.slice(0, tag) : anchor ? anchor.title : text), id: hasTag ? attributes(text.slice(tag)).get("id") ?? null : anchor?.id ?? null, lines: [], before: outside.join("\n") };
       outside = [];
     } else if (line.startsWith("# ")) close();
     else if (current) current.lines.push(line);
@@ -279,15 +261,19 @@ function statedLifecycle(word: string): Lifecycle | null {
  * The reviewed exact values of the structured slots that belong to one entry.
  * A slot holding any other value makes the entry undecided (held), never excluded.
  */
+/** Whether a card's badge is one of the reviewed values. */
+export const reviewedBadge = (badge: string): boolean => BADGES.has(lowerWord(badge));
 const BADGES = new Map<string, Lifecycle | null>([["stable", "ga"], ["new", null], ["preview", "preview"], ["experimental", "preview"], ["deprecated", "deprecated"]]);
 const ANNOTATIONS = new Map<string, { lifecycle?: Lifecycle; other?: true }>([
   ["Deprecated", { lifecycle: "deprecated" }],
   ["Shut down", { lifecycle: "deprecated" }],
   ["Live API / WebSocket only", { other: true }],
   ["Live API / WebSocket only; audio input", { other: true }],
+  ["Live Interactions API and `BidiGenerateContent`", { other: true }],
+  ["Live Interactions API, `v1beta`", { other: true }],
 ]);
-/** The one reviewed card API line: a model served only through the realtime interface. */
-const SPECIAL_API = "Live API (WebSocket) only";
+/** The reviewed card API lines: a model served only through the realtime interfaces. */
+const SPECIAL_APIS = ["Live API (WebSocket) only", "Live Interactions (WebRTC/WS) & BidiGenerateContent", "Live Interactions (WebRTC & WebSocket) only"];
 
 /**
  * A sentence that states a model's own status or access: a status after a
@@ -313,7 +299,7 @@ function subjectOf(prefix: string): string {
   while (words.length && /^[,:;]*$/.test(words[words.length - 1])) words.pop();
   if (words.length) words[words.length - 1] = words[words.length - 1].replace(/[,:;]{1,10}$/, "");
   while (words.length && LINKING.has(words[words.length - 1].toLowerCase())) words.pop();
-  return words.join(" ").replace(/^(?:note|important|caution|warning):\s/i, "").replace(/^(?:access to|use of)\s/i, "");
+  return words.join(" ").replace(/^(?:note|important|caution|warning|info|tip):\s/i, "").replace(/^(?:access to|use of)\s/i, "");
 }
 /** Every status statement of a text, with its subject; one pass. */
 function statusStatements(text: string): Found[] {
@@ -372,7 +358,7 @@ function listed(card: Card | null, id: string, name: string, row: Annotation | u
   if (badge != null) {
     const key = lowerWord(badge);
     const stated = BADGES.get(key);
-    if (stated === undefined) undecided.push(`unreviewed badge "${badge.slice(0, 40)}"`);
+    if (stated === undefined) undecided.push(badge ? `unreviewed badge "${badge.slice(0, 40)}"` : "a linked entry without a badge");
     else if (stated) lifecycles.push(stated);
   }
   if (row?.note != null) {
@@ -381,7 +367,7 @@ function listed(card: Card | null, id: string, name: string, row: Annotation | u
     else { if (known.lifecycle) lifecycles.push(known.lifecycle); if (known.other) other = true; }
   }
   if (card?.api != null) {
-    if (card.api === SPECIAL_API) other = true;
+    if (SPECIAL_APIS.includes(card.api)) other = true;
     else undecided.push(`unreviewed API line "${card.api.slice(0, 40)}"`);
   }
   // Callouts never state: a statement about this model holds it, one about anything else is nothing.
@@ -459,7 +445,11 @@ function unfiledLinks(texts: string[], known: Set<string>): string[] {
 function filedSlugs(all: Section[]): Set<string> {
   const filed = new Set<string>();
   for (const section of all) {
-    for (const card of cards(section.body)) { if (card.slug) filed.add(card.slug); for (const slug of linkedSlugs(card.inner)) filed.add(slug); }
+    for (const card of cards(section.body)) {
+      if (card.badge === "") continue; // may be a sentence (see rendered-markdown.ts): it files nothing
+      if (card.slug) filed.add(card.slug);
+      for (const slug of linkedSlugs(card.inner)) filed.add(slug);
+    }
     for (const t of blocks(section.body, "{% table", "{% /table %}")) for (const row of annotations(t.inner).values()) if (row.slug) filed.add(row.slug);
   }
   return filed;
@@ -490,7 +480,7 @@ const looksLikeFamily = (s: Section) => s.body.includes("{% card ") || s.body.in
 function discover(doc: (url: string) => string | null, seenAt: string): DiscoveryResult {
   const raw = doc(LINEUP);
   need(raw !== null, "Lineup document was not fetched");
-  const all = sections(scrub(raw));
+  const all = sections(scrubOnce(raw, true));
   const start = all.findIndex(looksLikeFamily);
   need(start >= 0, "Lineup document has no section of cards or models");
   const models: DiscoveredModel[] = [], watch: WatchEntry[] = [];
@@ -696,6 +686,8 @@ function scheduledRate(raw: string): { initial: number; change?: { date: string;
 }
 
 const SEARCH_BILLING = "* A customer-submitted request to Gemini may result in one or more queries to Google Search. You will be charged for each individual search query performed.";
+/** Footnotes of the tiers this code does not read. Neither qualifies a Standard rate. */
+const TIER_FOOTNOTES = [SEARCH_BILLING, "* Discounts and model availability are subject to change."];
 const BILLS_ALL_TOKENS = "Every token the model processes is counted and billed, including thinking tokens and internal tool system instructions and function declarations when using grounding.";
 const PRICE_ROWS = ["Input price", "Output price", "Output price (including thinking tokens)", "Context caching price", "Grounding with Google Search", "Grounding with Google Search*", "Grounding with Google Maps", "Used to improve our products"];
 
@@ -714,7 +706,7 @@ function priceNotes(scope: string, name: string): PriceNotes {
   return notes;
 }
 /** The Standard tier's table: header and rows, cells as plain text. */
-function standardTable(scope: string): { header: string[]; body: string[][]; footnote: string } {
+function standardTable(scope: string): { header: string[]; body: string[][]; footnote: string; others: { title: string; text: string }[] } {
   const tabs = onlyBlock(scope, "{% tabs %}", "{% /tabs %}", "Pricing tiers missing or ambiguous");
   const tiers = blocks(tabs, "{% tab ", "{% /tab %}");
   const stray = clean(without(tabs, "{% tab ", "{% /tab %}"));
@@ -723,17 +715,18 @@ function standardTable(scope: string): { header: string[]; body: string[][]; foo
   need(standard.length === 1, "Standard pricing tier missing or ambiguous");
   const [header, ...body] = tableRows(onlyBlock(standard[0].inner, "{% table %}", "{% /table %}", "Standard pricing table missing or ambiguous")).map((cells) => cells.map(plain));
   need(header?.length === 3 && body.length && body.every((cells) => cells.length === 3), "Unrecognized standard pricing table layout");
-  return { header, body, footnote: plain(without(standard[0].inner, "{% table %}", "{% /table %}")) };
+  return { header, body, footnote: plain(without(standard[0].inner, "{% table %}", "{% /table %}")), others: tiers.filter((t) => t !== standard[0]).map((t) => ({ title: attributes(t.tag).get("title") ?? "", text: without(t.inner, "{% table %}", "{% /table %}") })) };
 }
 
 const DATE = /\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s(?:\d{1,2},?\s)?\d{4}\b|\b\d{4}-\d{2}-\d{2}\b/;
 const MONEY = /\$\s?\d|\bUSD\b|\d\s?(?:dollars|cents)\b/i;
 /** A sentence outside the reviewed price tables that ties an amount to a date is an announced change this code does not read. */
 function rejectDatedPrices(body: string) {
-  for (const paragraph of without(body, "{% tabs %}", "{% /tabs %}").split(/\n[ \t]*\n/)) {
-    if (!MONEY.test(paragraph)) continue;
-    for (const sentence of plain(paragraph.replace(/\{%[^%]{0,500}%\}/g, " ")).split(/(?<=[.!?])\s/)) need(!(MONEY.test(sentence) && DATE.test(sentence)), `Unrecognized dated price statement: ${quote(sentence)}`);
-  }
+  for (const paragraph of without(body, "{% tabs %}", "{% /tabs %}").split(/\n[ \t]*\n/)) rejectDatedPrice(paragraph);
+}
+function rejectDatedPrice(paragraph: string) {
+  if (!MONEY.test(paragraph)) return;
+  for (const sentence of plain(paragraph.replace(/\{%[^%]{0,500}%\}/g, " ")).split(/(?<=[.!?])\s/)) need(!(MONEY.test(sentence) && DATE.test(sentence)), `Unrecognized dated price statement: ${quote(sentence)}`);
 }
 
 /** Standard paid rates of one price section (model page or pricing page), with every reviewed check. */
@@ -741,11 +734,27 @@ function readPrices(scope: string, name: string): FieldValues["pricing"] {
   // Outside the tiers: a header around the model code, a description, notes.
   for (const layout of blocks(scope, "{% two-column-layout %}", "{% /two-column-layout %}")) rejectUnknownPriceConditions(plain(layout.inner.replace(/\{%[^%]{0,500}%\}/g, " ")));
   const rest = without(without(without(scope, "{% tabs %}", "{% /tabs %}"), "{% two-column-layout %}", "{% /two-column-layout %}"), '{% callout type="note" %}', "{% /callout %}").replaceAll("{% hr /%}", "");
-  const stray = rest.split("\n").find((line) => line.includes("{%") || line.trimStart().startsWith("|"));
+  const stray = rest.split("\n").find((line) => line.includes("{%") || /^\s*[|<>]/.test(line));
   need(stray === undefined, `Unrecognized pricing section content: ${quote(stray ?? "")}`);
   for (const paragraph of rest.split(/\n[ \t]*\n/)) rejectUnknownPriceConditions(plain(paragraph));
   const notes = priceNotes(scope, name);
-  const { header, body, footnote } = standardTable(scope);
+  const { header, body, footnote, others } = standardTable(scope);
+  // Nothing follows the tiers. The rendered docs do not mark where the last tier ends, so what stands
+  // after its table may speak for every tier, in any spelling: none of it is read, so none is accepted.
+  const tail = scope.slice(scope.lastIndexOf("{% /tabs %}") + "{% /tabs %}".length).replaceAll("{% hr /%}", "");
+  need(!clean(bounded(tail)), `Unrecognized text after the pricing tiers: ${quote(tail)}`);
+  // A "*" in the Standard table is explained under it, in the tier, by the one reviewed footnote. A mark
+  // explained only after the last tier, or nowhere, or any other mark, is a qualifier this code has not read.
+  for (const cell of [header, ...body].flat()) need(!cell.endsWith("**") && (!cell.endsWith("*") || !!footnote), `Standard pricing table marks a footnote that is not under it: ${quote(cell)}`);
+  // Only the Standard tier is read. The rendered docs do not say where the last tier ends, so a sentence
+  // in another tier may speak for all of them: its notes may state no price condition or dated price,
+  // and under its table only the reviewed footnotes are accepted.
+  for (const tier of others) {
+    for (const note of blocks(tier.text, "{% callout", "{% /callout %}")) for (const paragraph of note.inner.split(/\n[ \t]*\n/)) { rejectUnknownPriceConditions(plain(paragraph)); rejectDatedPrice(paragraph); }
+    let unknown = plain(without(tier.text, "{% callout", "{% /callout %}"));
+    for (const known of TIER_FOOTNOTES) unknown = unknown.replace(known, "");
+    need(!clean(unknown), `Unrecognized footnote in the ${tier.title.slice(0, 40)} pricing tier: ${quote(unknown)}`);
+  }
   const unknownFootnote = clean(footnote.replace(SEARCH_BILLING, ""));
   need(!unknownFootnote, `Unrecognized standard pricing qualifier: ${quote(unknownFootnote)}`);
   for (const cells of body) need(PRICE_ROWS.includes(cells[0]), `Unrecognized standard pricing row: ${quote(cells[0])}`);

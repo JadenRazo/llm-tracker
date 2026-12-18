@@ -644,3 +644,56 @@ test("the adapter source names no model, family or ID it reads today", () => {
   const words = new Set(models.flatMap((m) => [m.id, m.name, ...m.name.split(/\s+/), ...m.id.split("-")].filter((w) => w.length > 2)));
   for (const word of words) assert.equal(new RegExp(`(?<![A-Za-z0-9.-])${literal(word)}(?![A-Za-z0-9-])`, "i").test(source), false, word);
 });
+
+// ---- Pricing notes in a subsection of their own ---------------------------------
+// Since 2026-12-17 the model pages put a caption above the price table and the notes
+// under "### Pricing notes". Fixtures in 2026-12-17/: the four pages, complete.
+
+const moved = (id: string) => fixture(`2026-12-17/${id}.md`);
+const movedDocs = (): Record<string, string> => ({ ...today(), ...Object.fromEntries(TODAY.map((id) => [page(id), moved(id)])) });
+
+test("pricing notes under their own heading: every model reads as before", () => {
+  const docs = movedDocs(), lineup = lineupOf(docs);
+  assert.deepEqual([lineup.entries.map((m) => m.id), lineup.flagshipId], [TODAY, "gpt-6.3-astra"]);
+  for (const model of lineup.entries) {
+    assert.ok(moved(model.id).includes("\n### Pricing notes\n") && !fixture(`${model.id}.md`).includes("### Pricing notes"), model.id);
+    const result = enrich(model, docs);
+    assert.deepEqual(result.errors, [], model.id);
+    verifiedExcept(result.fields, []);
+    for (const name of FIELD_NAMES) assert.deepEqual(result.fields[name]?.value, EXPECTED[model.id][name], `${model.id} ${name}`);
+  }
+});
+
+test("pricing notes under their own heading: only the reviewed caption, subsections and notes are accepted", () => {
+  const docs = movedDocs(), astra = lineupOf(docs).entries[0], body = moved("gpt-6.3-astra");
+  const caption = "Standard rates for `gpt-6.3-astra` (short context).", notes = "### Pricing notes\n", batch = "- Batch costs half the Standard rate.";
+  const long = body.split("\n").find((line) => line.startsWith("- Above 272,000 input tokens"))!;
+  const cases: [string, RegExp][] = [
+    // The caption is accepted for the page's own model and its stated context only, and once.
+    [replaced(body, caption, "Standard rates for `gpt-6.2-sol` (short context)."), /Unrecognized pricing note: Standard rates for `gpt-6\.2-sol` \(short context\)\./],
+    [replaced(body, caption, "Standard rates for `gpt-6.3-astra` (long context)."), /Unrecognized pricing note: Standard rates for `gpt-6\.3-astra` \(long context\)\./],
+    [replaced(body, caption, "Introductory rates for `gpt-6.3-astra` (short context)."), /Unrecognized pricing note: Introductory rates/],
+    [replaced(body, caption, caption + "\n\n" + caption), /Unrecognized pricing note: Standard rates for/],
+    [replaced(body, notes, notes + "\n" + caption + "\n"), /Unrecognized pricing note: Standard rates for/],
+    // A note is reviewed wherever it stands; a price row counts only in the table's subsection.
+    [replaced(body, batch, "- Prices rise by a quarter for requests sent on weekends.\n" + batch), /Unrecognized pricing note: - Prices rise by a quarter for requests sent on weekends\./],
+    [replaced(body, batch, "| Input | $1 | 1M tokens |\n" + batch), /Unrecognized pricing note: \| Input \| \$1 \| 1M tokens \|/],
+    [replaced(body, notes, notes + "\n" + long + "\n"), /Conflicting long-context prices/],
+    [replaced(body, notes, "### Text tokens\n\n" + long + "\n\n" + notes), /Text-token pricing is repeated/],
+    [replaced(body, "## Endpoints", notes + "\n" + batch + "\n\n## Endpoints"), /Pricing notes are repeated/],
+    [replaced(body, notes, "### Audio tokens\n"), /Unrecognized pricing subsection: Audio tokens/],
+    [replaced(body, notes, "### Pricing notes (preview)\n"), /Unrecognized pricing subsection: Pricing notes \(preview\)/],
+    [replaced(body, "### Text tokens\n", notes), /Pricing notes are repeated|Text-token pricing missing/],
+    // "Short context" in the caption says a long-context rate exists: without it the price is half read.
+    [replaced(body, long + "\n", ""), /Short-context rates are stated without a long-context rate/],
+  ];
+  for (const [page_, error] of cases) {
+    const changed = { ...docs, [page("gpt-6.3-astra")]: page_ }, result = enrich(astra, changed);
+    verifiedExcept(result.fields, ["pricing"]);
+    assert.match(result.fields.pricing?.error ?? "", error);
+    assert.equal(lineupOf(changed).flagshipId, "gpt-6.3-astra");
+  }
+  // The notes alone, without the price table, give no price.
+  const tableGone = body.slice(0, body.indexOf("### Text tokens")) + body.slice(body.indexOf(notes));
+  assert.match(enrich(astra, { ...docs, [page("gpt-6.3-astra")]: tableGone }).fields.pricing?.error ?? "", /Text-token pricing missing/);
+});

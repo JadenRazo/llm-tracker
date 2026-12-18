@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { parseModelIndex, parseModelDetail, runOpenaiModels } from "@/lib/sources/openai/openai_models";
-import { runGeminiModels } from "@/lib/sources/gemini/gemini_models";
+import { parseModelCards, parseModelDetail as parseGeminiDetail, runGeminiModels, unnamedModelLinks } from "@/lib/sources/gemini/gemini_models";
 import { CATALOG_MODEL_ID, catalogPrice, officialModelPage, readCatalogModel } from "@/lib/model-directory";
 import { staleSources, type SourceState } from "@/lib/source-health";
 import { requestedIds as requestedModelIds } from "@/lib/benchmarks/selection";
@@ -165,4 +165,58 @@ test("a catalog lookup separates found, not found and unavailable", async () => 
   // The page the lineup itself links to wins over the template.
   assert.deepEqual(officialModelPage("claude", "claude-zephyr-9", "https://platform.claude.com/docs/en/models/zephyr-9/overview"), { label: "Official model page", url: "https://platform.claude.com/docs/en/models/zephyr-9/overview" });
   assert.equal(officialModelPage("openai", "gpt-7-nova", null).url, "https://developers.openai.com/api/docs/models/gpt-7-nova");
+});
+
+// Since 2026-12-15 the Gemini docs arrive rendered (HTML tables, cards as paragraphs)
+// where they used to carry Markdoc tags. Both captures are of the same official pages.
+test("gemini_models reads the rendered docs as it read the tagged ones", async () => {
+  const page = (name: string) => readFileSync(`scripts/fixtures/lineup/gemini/${name}`, "utf8");
+  const tagged = parseModelCards(page("models.md")), rendered = parseModelCards(page("rendered/models.md"));
+  assert.equal(rendered.length, 29);
+  assert.equal(new Set(rendered.map((m) => m.id)).size, rendered.length);
+  // Every model both captures list reads the same: ID, name, description and release stage.
+  const shared = rendered.filter((r) => tagged.some((t) => t.id === r.id));
+  assert.ok(shared.length >= 26);
+  const reworded = shared.filter((r) => JSON.stringify(r) !== JSON.stringify(tagged.find((t) => t.id === r.id))).map((r) => r.id);
+  assert.deepEqual(reworded, ["gemini-3.1-flash-live-preview"]); // Google reworded this one description between the captures
+  assert.deepEqual(rendered.slice(0, 3), tagged.slice(0, 3));
+  assert.deepEqual(rendered.filter((r) => !tagged.some((t) => t.id === r.id)).map((r) => [r.id, r.releaseStage]), [["gemini-live-1", null], ["gemini-live-duplex-1", null], ["lyria-4", "New"]]);
+  for (const id of ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen"]) {
+    const detail = parseGeminiDetail(page(`rendered/${id}.md`));
+    assert.deepEqual(detail, parseGeminiDetail(page(`${id}.md`)), id);
+    assert.deepEqual([detail.contextWindow, detail.maxOutput, detail.capabilities.functionCalling, detail.capabilities.imageGeneration], [1048576, 65536, true, false], id);
+  }
+
+  // A card whose title cannot be read is skipped, not named by guess, and a card inside an HTML comment is not read.
+  const lineupPage = page("rendered/models.md");
+  const untitled = parseModelCards(lineupPage.replace("Gemini 4 Neon — ", "Gemini 4 Neon: "));
+  assert.deepEqual([untitled.length, untitled.some((m) => m.id === "gemini-4-neon")], [28, false]);
+  const hidden = parseModelCards("<!--\n\n[Gemini 9 Ghost](/docs/models/gemini-9-ghost) — Preview — hidden.\n\n-->\n\n" + lineupPage);
+  assert.deepEqual([hidden.length, hidden.some((m) => m.id === "gemini-9-ghost")], [29, false]);
+  // A tag shown in fenced code does not make the page a tagged one, and the sample is not read as a model.
+  const sample = parseModelCards('\x60\x60\x60\n{% card href="/docs/models/gemini-9-ghost" title="Gemini 9 Ghost" variant="model" /%}\n\x60\x60\x60\n\n' + lineupPage);
+  assert.deepEqual([sample.length, sample.some((m) => m.id === "gemini-9-ghost")], [29, false]);
+  assert.deepEqual(parseGeminiDetail("\x60\x60\x60\n{% table %}\n\x60\x60\x60\n\n" + page("rendered/gemini-4-carbon.md")), parseGeminiDetail(page("rendered/gemini-4-carbon.md")));
+  // A link to a model page followed by one phrase may be a card without a badge or a sentence. It never names
+  // a model: the model keeps the name its card gives it, and one that no card lists is reported, not stored.
+  const firstCard = lineupPage.split("\n").find((line) => line.startsWith("Gemini 4 Carbon — "))!;
+  const sentence = (text: string, slug: string, rest = "still supported.") => lineupPage.replace(firstCard, `[${text}](/docs/models/${slug}) — ${rest}\n\n${firstCard}`);
+  // The same when the line has a second dash, or opens with a word that is not a reviewed badge.
+  for (const rest of ["still supported.", "still supported — but we recommend another model.", "Limited — for some accounts."]) {
+    const renamed = sentence("Our fast model", "gemini-4-neon", rest);
+    assert.deepEqual([parseModelCards(renamed), unnamedModelLinks(renamed)], [parseModelCards(lineupPage), []], rest);
+    const unlisted = sentence("Our next model", "gemini-9-ghost", rest);
+    assert.deepEqual([parseModelCards(unlisted), unnamedModelLinks(unlisted)], [parseModelCards(lineupPage), ["gemini-9-ghost"]], rest);
+  }
+  resetDatabase([[], [], []]);
+  serve(GEMINI_INDEX, sentence("Our next model", "gemini-9-ghost"));
+  await assert.rejects(runGeminiModels(), /model page linked by a line that is a card without a reviewed badge, or a sentence; not read: gemini-9-ghost/);
+  // The rest of the page was stored before the report.
+  assert.deepEqual([inserted().some((r) => r.id === "gemini-9-ghost"), inserted().filter((r) => r.id === "gemini-4-carbon").length], [false, 1]);
+
+  resetDatabase([[], [], []]);
+  serve(GEMINI_INDEX, page("rendered/models.md"));
+  const result = await runGeminiModels();
+  assert.equal(result.status, "ok");
+  for (const id of ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-live-1"]) assert.equal(inserted().filter((r) => r.id === id).length, 1, id);
 });

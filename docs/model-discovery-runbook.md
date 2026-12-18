@@ -226,6 +226,56 @@ workflow from the Actions tab.
 
 Never fix a miss by typing a value into the database or the code.
 
+### A provider changes the form of every page
+
+On 2026-12-15 Google stopped serving its docs as Markdoc source
+(`{% table %}`, `{% card %}`, `{% callout %}`) and began serving them rendered:
+HTML tables, `> **Note:**` quotes, cards as paragraphs, pricing tiers as a
+title line above a table. Every Gemini field failed at once with
+`Model page specification table missing or ambiguous`, and `gemini_models`
+parsed no cards.
+
+The reading rules were not rewritten. `src/lib/lineup/providers/rendered-markdown.ts`
+rewrites the rendered form as the tagged one, and the adapter and
+`gemini_models` read the result as before. A page that already carries tags
+is not rewritten, so both forms are read. Fixtures of both are kept:
+`scripts/fixtures/lineup/gemini/` (tagged, 2026-12-12) and its `rendered/`
+directory (2026-12-17).
+
+When a rendered page changes shape:
+
+- Change the translation only to restore structure the page still states.
+  It must not decide a value. What it cannot read stays plain text or becomes
+  a block no rule accepts, so the field fails or the entry is held, as for
+  any unread page.
+- Every quote becomes a callout. `> **Note:**` and `> Note: text` are both a
+  note (likewise caution, warning and info). A quote under any other label,
+  or none, becomes a `quote` callout: the status rules read it like any
+  callout, and a pricing section refuses it.
+- A table is translated only in the plain layout (one tag per line, no
+  attributes, rows of equal length). Any other table stays text, with any
+  table inside it.
+- A pricing tier is one of the known tier names (`TIERS`) on a line of its
+  own, a blank line, at most one note, and a table. A footnote
+  (a line that opens with stars which are not a list item or emphasis:
+  `* text`, `** **Bold:** text`, `**text`) is written as the tagged form
+  writes it wherever it stands outside a callout. A tier keeps the first footnote for each mark its table carries;
+  any other footnote, any other text and any table under another title are
+  outside the tiers, where the price rules refuse what they do not know.
+  The rendered page does not say where the last tier ends, so the adapter
+  accepts nothing after the tiers, and only reviewed footnotes in the tiers
+  it does not read (`TIER_FOOTNOTES`). Add a tier name or a footnote only after reading the
+  page that introduces it.
+- A linked card is `[Title](page) — Badge — description`, and a badge is one
+  word. A link to a model page followed by anything else may be a card
+  without a badge or a sentence. Under a `## ` heading it becomes a card
+  with an empty badge, which holds the entry until the page is read. In the
+  page's introduction it stays a sentence. `gemini_models` names a model
+  from a linked card only under a reviewed badge, and reports a model that
+  only such a line links.
+- New wording inside a cell, a badge, an annotation or an API line is a
+  reviewed value in the adapter (step 4), not a translation change.
+
 ## Adding a provider
 
 1. Add the provider to `src/lib/providers.ts`.
