@@ -257,8 +257,8 @@ When a rendered page changes shape:
   table inside it.
 - A pricing tier is one of the known tier names (`TIERS`) on a line of its
   own, a blank line, at most one note, and a table. A footnote
-  (`* text`, `** text`) is written as the tagged form writes it wherever it
-  stands. A tier keeps the first footnote for each mark its table carries;
+  (a line of stars, a space and text: `* text`, `** **Bold:** text`) is
+  written as the tagged form writes it wherever it stands outside a callout. A tier keeps the first footnote for each mark its table carries;
   any other footnote, any other text and any table under another title are
   outside the tiers, where the price rules refuse what they do not know.
   The rendered page does not say where the last tier ends, so the adapter
@@ -266,8 +266,10 @@ When a rendered page changes shape:
   (`TIER_FOOTNOTES`). Add a tier name or a footnote only after reading the
   page that introduces it.
 - A link to a model page followed by a single phrase may be a card without
-  a badge or a sentence. It becomes a card with an empty badge, which holds
-  the entry until the page is read.
+  a badge or a sentence. Under a `## ` heading it becomes a card with an
+  empty badge, which holds the entry until the page is read; it never names
+  a model, and `gemini_models` reports a model that only such a line links.
+  In the page's introduction it stays a sentence.
 - New wording inside a cell, a badge, an annotation or an API line is a
   reviewed value in the adapter (step 4), not a translation change.
 

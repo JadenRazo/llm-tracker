@@ -135,18 +135,42 @@ function tagHeading(line: string): string {
 /** A line that starts or ends an HTML table, in any spelling: only the plain one is translated. */
 const opensTable = (line: string) => line.length < MAX_LINE && line.includes("<t") && /^[ \t]{0,40}<table\b/.test(line);
 const closesTable = (line: string) => line.length < MAX_LINE && line.includes("</t") && /^[ \t]{0,40}<\/table\b/.test(line);
-/** The stars of a footnote line: "* text", "** text", up to four. Not a list item (three spaces), a label ("* *Label*") or bold text. */
-function footnoteMark(line: string | undefined): number {
-  if (line === undefined || line.charCodeAt(0) !== 42) return 0;
-  let stars = 1;
-  while (stars < 5 && line.charCodeAt(stars) === 42) stars++;
-  if (stars > 4 || line.charCodeAt(stars) !== 32) return 0;
-  const next = line.charCodeAt(stars + 1);
-  return Number.isNaN(next) || next === 32 || next === 42 ? 0 : stars;
+const SPEC = /^\*[ \t]+\*[^*]{1,80}\*[ \t]+\*\*[^*]{1,200}\*\*\s*$/;
+/**
+ * A footnote line: up to three spaces, a run of stars, white space, then its text, whatever
+ * the text opens with ("* text", "** **Bold:** text"). Returns where the text starts, or 0
+ * for any other line. Not a list item (one star and three spaces, as the docs write lists), not
+ * a card's "* *Label* **value**" line, and not emphasis ("*text*", "**Bold:** text").
+ */
+function footnoteText(line: string | undefined): number {
+  if (line === undefined) return 0;
+  let at = 0;
+  while (at < 3 && line.charCodeAt(at) === 32) at++;
+  if (line.charCodeAt(at) !== 42) return 0;
+  const first = at;
+  while (line.charCodeAt(at) === 42) at++;
+  const stars = at - first, gap = at;
+  while (line.charCodeAt(at) === 32 || line.charCodeAt(at) === 9) at++;
+  if (at >= line.length || (stars === 1 && at - gap >= 3)) return 0;
+  // Without a space it is a footnote only if the stars are never closed, as emphasis is.
+  if (at === gap) return line.indexOf("*", at) < 0 ? at : 0;
+  if (stars === 1 && line.charCodeAt(at) === 42 && line.length < MAX_LINE && SPEC.test(line.slice(first))) return 0;
+  return at;
+}
+/** The number of stars a footnote line opens with. */
+function footnoteStars(line: string): number {
+  let at = 0;
+  while (line.charCodeAt(at) === 32) at++;
+  const first = at;
+  while (line.charCodeAt(at) === 42) at++;
+  return at - first;
 }
 /** A footnote line as the tagged form writes it, so that it is never read as a sentence of the page. */
 const SUP = ["", "{% sup %}*{% /sup %} ", "{% sup %}**{% /sup %} ", "{% sup %}***{% /sup %} ", "{% sup %}****{% /sup %} "];
-const tagFootnote = (line: string, stars: number) => SUP[stars] + line.slice(stars + 1);
+function tagFootnote(line: string, text: number): string {
+  const stars = footnoteStars(line);
+  return (stars < SUP.length ? SUP[stars] : `{% sup %}${"*".repeat(stars)}{% /sup %} `) + line.slice(text);
+}
 /** The footnote mark a cell ends in ("Price*", "Price**"), as its number of stars; 0 for none, and for emphasis ("*text*"). */
 function markOf(cell: string[]): number {
   let at = cell.length - 1;
@@ -187,7 +211,7 @@ function tagBlocks(lines: string[]): string[] {
     const found = table(at);
     return found && { ...found, note };
   };
-  let inTiers = false;
+  let inTiers = false, inCallout = false;
   for (let i = 0; i < lines.length; i++) {
     const found = tier(i);
     if (found) {
@@ -201,15 +225,17 @@ function tagBlocks(lines: string[]): string[] {
       // the page no longer says where the last tier ends, so a footnote the table does not call for
       // is not the tier's.
       const kept = new Set<number>();
-      let next = skipBlank(i + 1), stars = footnoteMark(lines[next]);
-      for (; stars && found.marks.has(stars) && !kept.has(stars); next = skipBlank(i + 1), stars = footnoteMark(lines[next])) {
+      let next = skipBlank(i + 1), note = footnoteText(lines[next]);
+      for (; note; next = skipBlank(i + 1), note = footnoteText(lines[next])) {
+        const stars = footnoteStars(lines[next]);
+        if (!found.marks.has(stars) || kept.has(stars)) break;
         kept.add(stars);
-        out.push("", tagFootnote(lines[next], stars));
+        out.push("", tagFootnote(lines[next], note));
         for (i = next + 1; i < lines.length && lines[i].trim(); i++) out.push(lines[i]);
         i--;
       }
       out.push("{% /tab %}");
-      inTiers = !stars && tier(next) !== null;
+      inTiers = !note && tier(next) !== null;
       if (!inTiers) out.push("{% /tabs %}");
       continue;
     }
@@ -226,8 +252,11 @@ function tagBlocks(lines: string[]): string[] {
       }
       continue;
     }
-    const stars = footnoteMark(lines[i]);
-    out.push(stars ? tagFootnote(lines[i], stars) : lines[i].startsWith("#") ? tagHeading(lines[i]) : lines[i]);
+    // A footnote is tagged wherever it stands, except in a callout, whose own rules read all of its text.
+    const line = lines[i];
+    if (line.charCodeAt(0) === 123) { if (line.startsWith("{% callout ")) inCallout = true; else if (line === "{% /callout %}") inCallout = false; }
+    const note = inCallout ? 0 : footnoteText(line);
+    out.push(note ? tagFootnote(line, note) : line.startsWith("#") ? tagHeading(line) : line);
   }
   if (inTiers) out.push("{% /tabs %}");
   return out;
@@ -299,7 +328,6 @@ function badge(text: string): string | null {
 const attribute = (name: string, value: string) => `${name}="${value.replace(/\s+/g, " ").trim().replaceAll('"', "”").replaceAll("%}", "% }")}" `;
 /** A card's closing line: nothing but links. */
 const LINKS = /^(?:\[[^\]]{0,200}\]\([^)\s]{0,500}\)\s{0,8}){1,8}$/;
-const SPEC = /^\*[ \t]+\*[^*]{1,80}\*[ \t]+\*\*[^*]{1,200}\*\*\s*$/;
 
 /**
  * The lineup page's cards, in a translated document. Each starts its paragraph
@@ -307,16 +335,22 @@ const SPEC = /^\*[ \t]+\*[^*]{1,80}\*[ \t]+\*\*[^*]{1,200}\*\*\s*$/;
  *   [Title](/docs/models/slug) — Badge — description
  * or a "Title — description" paragraph, a list of "*Label* **value**" lines
  * and a line of links. A link followed by one phrase may be a card without a
- * badge or a sentence: it is a card with an empty badge, which no rule accepts,
- * so the entry is held. A spec list without a title paragraph is likewise a
- * card without a title: held, not lost.
+ * badge or a sentence. Under a "## " heading, where the cards are, it is a card
+ * with an empty badge, which no rule accepts: the entry is held, and it names
+ * nothing. In the page's introduction it stays the sentence it reads as. A spec
+ * list without a title paragraph is likewise a card without a title: held, not lost.
  */
 function tagCards(body: string): string {
   const parts = body.split(/\n[ \t]*\n/), out: string[] = [];
   let before: string | null = null; // the paragraph before, which may be a card's title
   let raw = 0; // inside a table that was left as text
+  let sectioned = false; // under a "## " heading, not under a "# " one
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i].charCodeAt(0) === 10 ? parts[i].replace(/^\n+/, "") : parts[i];
+    if (part.charCodeAt(0) === 35 || part.includes("\n#")) {
+      const second = part.startsWith("## ") ? 0 : part.lastIndexOf("\n## "), top = part.startsWith("# ") ? 0 : part.lastIndexOf("\n# ");
+      if (second >= 0 || top >= 0) sectioned = second > top;
+    }
     if (raw > 0 || part.includes("<table")) {
       for (const line of part.split("\n")) { if (opensTable(line)) raw++; else if (closesTable(line) && raw > 0) raw--; }
       before = null;
@@ -337,9 +371,9 @@ function tagCards(body: string): string {
       continue;
     }
     const linked = part.startsWith("[") && part.length < MAX_LINE ? part.trim().replace(/\s+/g, " ").match(/^\[([^\]]{1,200})\]\(([^)\s]{1,300})\) — (.{1,4000})$/) : null;
-    if (linked?.[2].includes(MODEL_PATH)) {
-      const [badge, ...rest] = linked[3].split(" — "), badged = rest.length > 0 && badge.length <= 40;
-      out.push(`{% card ${attribute("badge", badged ? badge : "")}${attribute("description", badged ? rest.join(" — ") : linked[3])}${attribute("href", linked[2])}${attribute("title", linked[1])}variant="model" /%}`);
+    const about = linked?.[2].includes(MODEL_PATH) ? linked[3].split(" — ") : null, badged = about !== null && about.length > 1 && about[0].length <= 40;
+    if (linked && about && (badged || sectioned)) {
+      out.push(`{% card ${attribute("badge", badged ? about[0] : "")}${attribute("description", badged ? about.slice(1).join(" — ") : linked[3])}${attribute("href", linked[2])}${attribute("title", linked[1])}variant="model" /%}`);
       before = null;
       continue;
     }

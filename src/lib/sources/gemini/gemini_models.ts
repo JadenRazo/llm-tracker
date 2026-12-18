@@ -138,10 +138,13 @@ function slugFromHref(href: string | undefined): string | null {
 const cardAttributes = (raw: string): Record<string, string | undefined> =>
   Object.fromEntries([...raw.matchAll(/([a-z-]+)="([^"]*)"/g)].map((m) => [m[1]!, m[2]!]));
 
-export function parseModelCards(body: string): ParsedModel[] {
+export const parseModelCards = (body: string): ParsedModel[] => readCards(body).models;
+/** Model pages that only a line of the form "[text](page) — phrase" links: a card without a badge, or a sentence. */
+export const unnamedModelLinks = (body: string): string[] => readCards(body).unnamed;
+function readCards(body: string): { models: ParsedModel[]; unnamed: string[] } {
   const md = taggedForm(cut(body, "<!--", "-->"), true);
   const seen = new Set<string>();
-  const out: ParsedModel[] = [];
+  const out: ParsedModel[] = [], unsure = new Set<string>();
   const add = (attrs: Record<string, string | undefined>, href: string | undefined) => {
     const slug = slugFromHref(href);
     const displayName = (attrs.title ?? "").replace(/\s+/g, " ").trim();
@@ -162,9 +165,11 @@ export function parseModelCards(body: string): ParsedModel[] {
     const attrs = cardAttributes(hit[1]!);
     if (attrs.variant !== "model" && attrs.variant !== "model-card") continue;
     const link = hit[2] === undefined ? attrs.href : hit[2].match(/\{% button href="(\/docs\/models\/[^"]+)"/)?.[1];
+    // An empty badge marks a line that may be a sentence (see rendered-markdown.ts): its text never names a model.
+    if (attrs.badge === "") { const slug = slugFromHref(link); if (slug) unsure.add(slug); continue; }
     add(attrs, link);
   }
-  return out;
+  return { models: out, unnamed: [...unsure].filter((slug) => !seen.has(slug)).slice(0, 20) };
 }
 
 /**
@@ -238,7 +243,7 @@ export async function runGeminiModels(): Promise<RunResult> {
     return { inserted: 0, updated: 0, skipped: 1, status: "skipped" };
   }
 
-  const parsed = parseModelCards(res.body);
+  const { models: parsed, unnamed } = readCards(res.body);
   if (parsed.length === 0) {
     const dbFallback = tryGetDb();
     if (dbFallback) await enrichMissingLimits(dbFallback, new Date());
@@ -330,6 +335,8 @@ export async function runGeminiModels(): Promise<RunResult> {
 
   const enriched = await enrichMissingLimits(db, now);
   if (foreign.length > 0) throw new Error(`model ID already used by another provider, not stored: ${foreign.join(", ").slice(0, 200)}`);
+  // The rest of the page is stored; a model the page may list in a line this code cannot tell from a sentence is reported.
+  if (unnamed.length > 0) throw new Error(`model page linked without a readable card, not stored: ${unnamed.join(", ").slice(0, 200)}`);
 
   return {
     inserted,

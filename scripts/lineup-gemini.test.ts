@@ -920,7 +920,7 @@ test("rendered docs: a page the translation cannot read fails its own field, or 
     [{ [model.url]: change(carbon, ownNote, "> Note: Gemini 4 Carbon is not available on the Free tier or on the Google AI Pro plan. Every") }, { access: /Model page and pricing page disagree on free-tier availability/ }],
     [{ [model.url]: change(carbon, ownNote, "> Note: Gemini 4 Carbon is not available on the Free tier. Every") }, {}],
   );
-  for (const quote of ["> Note: `gemini-4-carbon` is deprecated.", "> **Key Point:** Gemini 4 Carbon is deprecated.", "> Gemini 4 Carbon is deprecated."]) {
+  for (const quote of ["> Note: `gemini-4-carbon` is deprecated.", "> **Key Point:** Gemini 4 Carbon is deprecated.", "> Gemini 4 Carbon is deprecated.", "> Info: Gemini 4 Carbon is deprecated.", "> Tip: Gemini 4 Carbon is deprecated."]) {
     cases.push([{ [model.url]: change(carbon, pricingHeading, quote + "\n\n" + pricingHeading) }, { access: /Model page states its status in a callout/, availability: /Model page states its status in a callout/ }]);
   }
   // The tiers end where the page stops marking them: a footnote the last table does not mark, a table under an unknown title and a
@@ -940,6 +940,9 @@ test("rendered docs: a page the translation cannot read fails its own field, or 
     // A footnote under any number of stars is a footnote wherever it stands, never a sentence of the page.
     [{ [model.url]: change(carbon, lastNote, lastNote + "\n** " + longer + "\n") }, { pricing: /Unrecognized pricing section content: "\{% sup %\}\*\*\{% \/sup %\} Rates shown/ }],
     [{ [model.url]: change(carbon, pricingHeading, pricingHeading + "\n** " + longer + "\n") }, { pricing: /Unrecognized pricing section content: "\{% sup %\}\*\*\{% \/sup %\} Rates shown/ }],
+    [{ [model.url]: change(carbon, lastNote, lastNote + "\n* **Long prompts:** " + longer + "\n") }, { pricing: /Unrecognized pricing section content: "\{% sup %\}\*\{% \/sup %\} \*\*Long prompts:\*\* Rates shown/ }],
+    [{ [model.url]: change(carbon, pricingHeading, pricingHeading + "\n * " + longer + "\n") }, { pricing: /Unrecognized pricing section content: "\{% sup %\}\*\{% \/sup %\} Rates shown/ }],
+    [{ [model.url]: change(carbon, lastNote, lastNote + "\n***** " + longer + "\n") }, { pricing: /Unrecognized pricing section content: "\{% sup %\}\*\*\*\*\*\{% \/sup %\} Rates shown/ }],
     [{ [model.url]: changeAfter(carbon, STANDARD, "[No](/docs/terms)", "[No](/docs/terms)**") }, { pricing: /Standard pricing table marks a footnote that is not under it: "No\*\*"/ }],
     // An indented quote is a quote.
     [{ [model.url]: change(carbon, pricingHeading, pricingHeading + "\n   > " + longer + "\n") }, { pricing: /Unrecognized pricing section content: "\{% callout type="quote" %\}"/ }],
@@ -985,6 +988,8 @@ test("rendered docs: a lineup entry the translation cannot read is held, never d
   const first = lineup.split("\n").find((line) => line.startsWith("Gemini 4 Carbon — "))!;
   assert.deepEqual(held(change(lineup, first, "[Gemini 4 Neon](/docs/models/gemini-4-neon) — now generally available.\n\n" + first)), ["gemini-4-carbon", without, [["gemini-4-neon", hold + "a linked entry without a badge"]]]);
   assert.deepEqual(held(change(lineup, neon, "Gemini 4 Neon: ")), ["gemini-4-carbon", [...without, "gemini-4-neon"], [["gemini-4-neon", 'Listed by the provider, but unreadable: Card in "Gemini 4" without a title']]]);
+  // In the page's introduction the same line is the sentence it reads as: a link in prose there is not an entry.
+  assert.deepEqual(held("[Gemini 4 Neon](/docs/models/gemini-4-neon) — now generally available.\n\n" + lineup), ["gemini-4-carbon", TODAY_IDS, []]);
   // A page with neither form is a failed discovery: the stored lineup stays.
   assert.throws(() => discover({ ...docs, [LINEUP]: "<!doctype html><title>Google AI Studio</title>" }), /Lineup document has no section of cards or models/);
 });
@@ -1024,7 +1029,15 @@ test("rendered docs: every quote is a callout, only the known tier names are tie
   assert.ok(taggedForm(`Standard\n\n${table().replace("Price", "*Price*")}\n* a\n`).includes("{% /tab %}\n{% /tabs %}\n\n{% sup %}*{% /sup %} a"));
   // A footnote is tagged wherever it stands. A list item, a label, bold text and a rule of stars are not footnotes.
   assert.equal(taggedForm("text\n\n** a\nb\n\n* c"), "text\n\n{% sup %}**{% /sup %} a\nb\n\n{% sup %}*{% /sup %} c");
-  for (const line of ["*   item", "* *Label* **value**", "**Bold** text", "***** a", "*", "* "]) assert.equal(taggedForm(line), line);
+  for (const line of ["*   item", "  *   item", "* *Label* **value**", "**Bold** text", "*italic* text", "***", "*", "* ", "    * a"]) assert.equal(taggedForm(line), line);
+  // Whatever its text opens with, however many stars it has, and indented by up to three spaces.
+  assert.equal(taggedForm("* **Long prompts:** a"), "{% sup %}*{% /sup %} **Long prompts:** a");
+  assert.equal(taggedForm("  ** *Note:* a"), "{% sup %}**{% /sup %} *Note:* a");
+  assert.equal(taggedForm("***** a"), "{% sup %}*****{% /sup %} a");
+  assert.equal(taggedForm("*  a"), "{% sup %}*{% /sup %} a");
+  assert.equal(taggedForm("**Rates apply."), "{% sup %}**{% /sup %} Rates apply.");
+  // In a quote it is part of the callout, whose own rules read all of its text.
+  assert.equal(taggedForm("> * a"), callout("quote", "* a"));
   // A quote indented by up to three spaces is a quote; four spaces are code.
   assert.equal(taggedForm("   > Note: a"), callout("note", "Note: a"));
   assert.equal(taggedForm("    > a"), "    > a");

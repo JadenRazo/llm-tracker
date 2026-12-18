@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { parseModelIndex, parseModelDetail, runOpenaiModels } from "@/lib/sources/openai/openai_models";
-import { parseModelCards, parseModelDetail as parseGeminiDetail, runGeminiModels } from "@/lib/sources/gemini/gemini_models";
+import { parseModelCards, parseModelDetail as parseGeminiDetail, runGeminiModels, unnamedModelLinks } from "@/lib/sources/gemini/gemini_models";
 import { CATALOG_MODEL_ID, catalogPrice, officialModelPage, readCatalogModel } from "@/lib/model-directory";
 import { staleSources, type SourceState } from "@/lib/source-health";
 import { requestedIds as requestedModelIds } from "@/lib/benchmarks/selection";
@@ -196,6 +196,19 @@ test("gemini_models reads the rendered docs as it read the tagged ones", async (
   // A tag shown in fenced code does not make the page a tagged one, and the sample is not read as a model.
   const sample = parseModelCards('\x60\x60\x60\n{% card href="/docs/models/gemini-9-ghost" title="Gemini 9 Ghost" variant="model" /%}\n\x60\x60\x60\n\n' + lineupPage);
   assert.deepEqual([sample.length, sample.some((m) => m.id === "gemini-9-ghost")], [29, false]);
+  assert.deepEqual(parseGeminiDetail("\x60\x60\x60\n{% table %}\n\x60\x60\x60\n\n" + page("rendered/gemini-4-carbon.md")), parseGeminiDetail(page("rendered/gemini-4-carbon.md")));
+  // A link to a model page followed by one phrase may be a card without a badge or a sentence. It never names
+  // a model: the model keeps the name its card gives it, and one that no card lists is reported, not stored.
+  const firstCard = lineupPage.split("\n").find((line) => line.startsWith("Gemini 4 Carbon — "))!;
+  const sentence = (text: string, slug: string) => lineupPage.replace(firstCard, `[${text}](/docs/models/${slug}) — still supported.\n\n${firstCard}`);
+  const renamed = sentence("Our fast model", "gemini-4-neon");
+  assert.deepEqual([parseModelCards(renamed), unnamedModelLinks(renamed)], [parseModelCards(lineupPage), []]);
+  const unlisted = sentence("Our next model", "gemini-9-ghost");
+  assert.deepEqual([parseModelCards(unlisted), unnamedModelLinks(unlisted)], [parseModelCards(lineupPage), ["gemini-9-ghost"]]);
+  resetDatabase([[], [], []]);
+  serve(GEMINI_INDEX, unlisted);
+  await assert.rejects(runGeminiModels(), /model page linked without a readable card, not stored: gemini-9-ghost/);
+  assert.equal(inserted().some((r) => r.id === "gemini-9-ghost"), false);
 
   resetDatabase([[], [], []]);
   serve(GEMINI_INDEX, page("rendered/models.md"));
