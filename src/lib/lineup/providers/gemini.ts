@@ -297,7 +297,7 @@ function subjectOf(prefix: string): string {
   while (words.length && /^[,:;]*$/.test(words[words.length - 1])) words.pop();
   if (words.length) words[words.length - 1] = words[words.length - 1].replace(/[,:;]{1,10}$/, "");
   while (words.length && LINKING.has(words[words.length - 1].toLowerCase())) words.pop();
-  return words.join(" ").replace(/^(?:note|important|caution|warning):\s/i, "").replace(/^(?:access to|use of)\s/i, "");
+  return words.join(" ").replace(/^(?:note|important|caution|warning|info|tip):\s/i, "").replace(/^(?:access to|use of)\s/i, "");
 }
 /** Every status statement of a text, with its subject; one pass. */
 function statusStatements(text: string): Found[] {
@@ -356,7 +356,7 @@ function listed(card: Card | null, id: string, name: string, row: Annotation | u
   if (badge != null) {
     const key = lowerWord(badge);
     const stated = BADGES.get(key);
-    if (stated === undefined) undecided.push(`unreviewed badge "${badge.slice(0, 40)}"`);
+    if (stated === undefined) undecided.push(badge ? `unreviewed badge "${badge.slice(0, 40)}"` : "a linked entry without a badge");
     else if (stated) lifecycles.push(stated);
   }
   if (row?.note != null) {
@@ -680,6 +680,8 @@ function scheduledRate(raw: string): { initial: number; change?: { date: string;
 }
 
 const SEARCH_BILLING = "* A customer-submitted request to Gemini may result in one or more queries to Google Search. You will be charged for each individual search query performed.";
+/** Footnotes of the tiers this code does not read. Neither qualifies a Standard rate. */
+const TIER_FOOTNOTES = [SEARCH_BILLING, "* Discounts and model availability are subject to change."];
 const BILLS_ALL_TOKENS = "Every token the model processes is counted and billed, including thinking tokens and internal tool system instructions and function declarations when using grounding.";
 const PRICE_ROWS = ["Input price", "Output price", "Output price (including thinking tokens)", "Context caching price", "Grounding with Google Search", "Grounding with Google Search*", "Grounding with Google Maps", "Used to improve our products"];
 
@@ -698,7 +700,7 @@ function priceNotes(scope: string, name: string): PriceNotes {
   return notes;
 }
 /** The Standard tier's table: header and rows, cells as plain text. */
-function standardTable(scope: string): { header: string[]; body: string[][]; footnote: string; tierTexts: string[] } {
+function standardTable(scope: string): { header: string[]; body: string[][]; footnote: string; others: { title: string; text: string }[] } {
   const tabs = onlyBlock(scope, "{% tabs %}", "{% /tabs %}", "Pricing tiers missing or ambiguous");
   const tiers = blocks(tabs, "{% tab ", "{% /tab %}");
   const stray = clean(without(tabs, "{% tab ", "{% /tab %}"));
@@ -707,17 +709,18 @@ function standardTable(scope: string): { header: string[]; body: string[][]; foo
   need(standard.length === 1, "Standard pricing tier missing or ambiguous");
   const [header, ...body] = tableRows(onlyBlock(standard[0].inner, "{% table %}", "{% /table %}", "Standard pricing table missing or ambiguous")).map((cells) => cells.map(plain));
   need(header?.length === 3 && body.length && body.every((cells) => cells.length === 3), "Unrecognized standard pricing table layout");
-  return { header, body, footnote: plain(without(standard[0].inner, "{% table %}", "{% /table %}")), tierTexts: tiers.filter((t) => t !== standard[0]).map((t) => without(t.inner, "{% table %}", "{% /table %}")) };
+  return { header, body, footnote: plain(without(standard[0].inner, "{% table %}", "{% /table %}")), others: tiers.filter((t) => t !== standard[0]).map((t) => ({ title: attributes(t.tag).get("title") ?? "", text: without(t.inner, "{% table %}", "{% /table %}") })) };
 }
 
 const DATE = /\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s(?:\d{1,2},?\s)?\d{4}\b|\b\d{4}-\d{2}-\d{2}\b/;
 const MONEY = /\$\s?\d|\bUSD\b|\d\s?(?:dollars|cents)\b/i;
 /** A sentence outside the reviewed price tables that ties an amount to a date is an announced change this code does not read. */
 function rejectDatedPrices(body: string) {
-  for (const paragraph of without(body, "{% tabs %}", "{% /tabs %}").split(/\n[ \t]*\n/)) {
-    if (!MONEY.test(paragraph)) continue;
-    for (const sentence of plain(paragraph.replace(/\{%[^%]{0,500}%\}/g, " ")).split(/(?<=[.!?])\s/)) need(!(MONEY.test(sentence) && DATE.test(sentence)), `Unrecognized dated price statement: ${quote(sentence)}`);
-  }
+  for (const paragraph of without(body, "{% tabs %}", "{% /tabs %}").split(/\n[ \t]*\n/)) rejectDatedPrice(paragraph);
+}
+function rejectDatedPrice(paragraph: string) {
+  if (!MONEY.test(paragraph)) return;
+  for (const sentence of plain(paragraph.replace(/\{%[^%]{0,500}%\}/g, " ")).split(/(?<=[.!?])\s/)) need(!(MONEY.test(sentence) && DATE.test(sentence)), `Unrecognized dated price statement: ${quote(sentence)}`);
 }
 
 /** Standard paid rates of one price section (model page or pricing page), with every reviewed check. */
@@ -725,15 +728,23 @@ function readPrices(scope: string, name: string): FieldValues["pricing"] {
   // Outside the tiers: a header around the model code, a description, notes.
   for (const layout of blocks(scope, "{% two-column-layout %}", "{% /two-column-layout %}")) rejectUnknownPriceConditions(plain(layout.inner.replace(/\{%[^%]{0,500}%\}/g, " ")));
   const rest = without(without(without(scope, "{% tabs %}", "{% /tabs %}"), "{% two-column-layout %}", "{% /two-column-layout %}"), '{% callout type="note" %}', "{% /callout %}").replaceAll("{% hr /%}", "");
-  const stray = rest.split("\n").find((line) => line.includes("{%") || /^\s*[|<]/.test(line));
+  const stray = rest.split("\n").find((line) => line.includes("{%") || /^\s*[|<>]/.test(line));
   need(stray === undefined, `Unrecognized pricing section content: ${quote(stray ?? "")}`);
   for (const paragraph of rest.split(/\n[ \t]*\n/)) rejectUnknownPriceConditions(plain(paragraph));
   const notes = priceNotes(scope, name);
-  const { header, body, footnote, tierTexts } = standardTable(scope);
-  // A "*" in the Standard table is explained under it, in the tier. One explained only after the last tier, or nowhere, is unread.
-  need(!!footnote || ![header, ...body].some((cells) => cells.some((cell) => cell.endsWith("*"))), "Standard pricing table marks a footnote that is not under it");
-  // Only the Standard tier is read, but a price condition stated in another tier's notes is not passed over.
-  for (const text of tierTexts) for (const paragraph of text.split(/\n[ \t]*\n/)) rejectUnknownPriceConditions(plain(paragraph.replace(/\{%[^%]{0,500}%\}/g, " ")));
+  const { header, body, footnote, others } = standardTable(scope);
+  // A "*" in the Standard table is explained under it, in the tier, by the one reviewed footnote. A mark
+  // explained only after the last tier, or nowhere, or any other mark, is a qualifier this code has not read.
+  for (const cell of [header, ...body].flat()) need(!cell.endsWith("**") && (!cell.endsWith("*") || !!footnote), `Standard pricing table marks a footnote that is not under it: ${quote(cell)}`);
+  // Only the Standard tier is read. The rendered docs do not say where the last tier ends, so a sentence
+  // in another tier may speak for all of them: its notes may state no price condition or dated price,
+  // and under its table only the reviewed footnotes are accepted.
+  for (const tier of others) {
+    for (const note of blocks(tier.text, "{% callout", "{% /callout %}")) for (const paragraph of note.inner.split(/\n[ \t]*\n/)) { rejectUnknownPriceConditions(plain(paragraph)); rejectDatedPrice(paragraph); }
+    let unknown = plain(without(tier.text, "{% callout", "{% /callout %}"));
+    for (const known of TIER_FOOTNOTES) unknown = unknown.replace(known, "");
+    need(!clean(unknown), `Unrecognized footnote in the ${tier.title.slice(0, 40)} pricing tier: ${quote(unknown)}`);
+  }
   const unknownFootnote = clean(footnote.replace(SEARCH_BILLING, ""));
   need(!unknownFootnote, `Unrecognized standard pricing qualifier: ${quote(unknownFootnote)}`);
   for (const cells of body) need(PRICE_ROWS.includes(cells[0]), `Unrecognized standard pricing row: ${quote(cells[0])}`);

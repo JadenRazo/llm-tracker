@@ -900,7 +900,7 @@ test("rendered docs: a page the translation cannot read fails its own field, or 
     [{ [model.url]: change(carbon, "*   Stable: `gemini-4-carbon`", "*   Frozen: `gemini-4-carbon`") }, { availability: /Unrecognized version status "Frozen"/ }],
     // Pricing: text the tier layout does not account for is never inside a tier, so the rules for stray text see it.
     [{ [model.url]: change(carbon, STANDARD, `\nStandard\n\n${surcharge}\n\n<table>`) }, { pricing: /Unrecognized pricing section content/, access: /Standard pricing tier missing or ambiguous/ }],
-    [{ [model.url]: changeAfter(carbon, STANDARD, "</table>\n\n* A customer", `</table>\n\n${surcharge}\n\n* A customer`) }, { pricing: /Unrecognized pricing condition: "Prompts above 200K tokens incur a surcharge of 2x\."/, access: /Pricing tiers missing or ambiguous/ }],
+    [{ [model.url]: changeAfter(carbon, STANDARD, "</table>\n\n* A customer", `</table>\n\n${surcharge}\n\n* A customer`) }, { pricing: /Unrecognized pricing section content: "\{% sup %\}\*\{% \/sup %\} A customer-submitted request/, access: /Pricing tiers missing or ambiguous/ }],
     [{ [model.url]: change(carbon, "query performed.\n\n\nBatch\n", `query performed.\n\n${surcharge}\n\nBatch\n`) }, { pricing: /Unrecognized pricing condition: "Prompts above 200K tokens incur a surcharge of 2x\."/, access: /Pricing tiers missing or ambiguous/ }],
     [{ [model.url]: change(carbon, "query performed.\n\n\nBatch\n", "query performed plus an extra token surcharge.\n\n\nBatch\n") }, { pricing: /Unrecognized standard pricing qualifier: "\* A customer-submitted request/ }],
     [{ [model.url]: change(carbon, "query performed.\n\n\nBatch\n", "query performed.\n\n* Prompts above 200K tokens incur a surcharge of 2x.\n\n\nBatch\n") }, { pricing: /Unrecognized pricing section content: "\{% sup %\}\*\{% \/sup %\} Prompts above 200K tokens incur a surcharge of 2x\."/, access: /Pricing tiers missing or ambiguous/ }],
@@ -926,20 +926,32 @@ test("rendered docs: a page the translation cannot read fails its own field, or 
   // The tiers end where the page stops marking them: a footnote the last table does not mark, a table under an unknown title and a
   // footnote found only after the last tier are outside every tier, and a condition in another tier's notes is not passed over.
   const searchNote = "* A customer-submitted request to Gemini may result in one or\nmore queries to Google Search. You will be charged for each individual search\nquery performed.\n";
+  const longer = "Rates shown are for prompts of up to 200K tokens; longer prompts are billed at a higher rate.";
   const lastNote = "* Discounts and model availability are subject to change.\n", everyTier = "* Prompts above 200K tokens are billed at twice these rates in every tier.\n";
   const unexplained = carbon.replace(searchNote, ""), oneCell = "<table>\n<tr>\n<td>\n\n$8.00\n\n</td>\n</tr>\n</table>\n";
   assert.equal(carbon.split(searchNote).length, 3);
   cases.push(
     [{ [model.url]: change(carbon, lastNote, lastNote + "\n" + everyTier) }, { pricing: /Unrecognized pricing section content: "\{% sup %\}\*\{% \/sup %\} Prompts above 200K tokens are billed at twice/ }],
-    [{ [model.url]: change(carbon, lastNote, everyTier) }, { pricing: /Unrecognized pricing condition: "\* Prompts above 200K tokens are billed at twice these rates in every tier\."/ }],
+    [{ [model.url]: change(carbon, lastNote, everyTier) }, { pricing: /Unrecognized footnote in the Contributor pricing tier: "\* Prompts above 200K tokens are billed at twice/ }],
+    // Outside the Standard tier only the reviewed footnotes are accepted, whatever their wording, and a note may not date a price.
+    [{ [model.url]: change(carbon, lastNote, "* Prompts of 200K tokens or longer are billed at twice these rates in every tier.\n") }, { pricing: /Unrecognized footnote in the Contributor pricing tier: "\* Prompts of 200K tokens or longer/ }],
+    [{ [model.url]: change(carbon, lastNote, "* From January 1, 2027, Standard input costs $5.00 per 1M tokens.\n") }, { pricing: /Unrecognized footnote in the Contributor pricing tier: "\* From January 1, 2027/ }],
+    [{ [model.url]: change(carbon, "> receive an email invite and see a banner in Google AI Studio.", "> receive an email invite. From January 1, 2027, Standard input costs $5.00 per 1M tokens.") }, { pricing: /Unrecognized dated price statement: "From January 1, 2027, Standard input costs \$5\.00 per 1M tokens\."/ }],
+    // A footnote under any number of stars is a footnote wherever it stands, never a sentence of the page.
+    [{ [model.url]: change(carbon, lastNote, lastNote + "\n** " + longer + "\n") }, { pricing: /Unrecognized pricing section content: "\{% sup %\}\*\*\{% \/sup %\} Rates shown/ }],
+    [{ [model.url]: change(carbon, pricingHeading, pricingHeading + "\n** " + longer + "\n") }, { pricing: /Unrecognized pricing section content: "\{% sup %\}\*\*\{% \/sup %\} Rates shown/ }],
+    [{ [model.url]: changeAfter(carbon, STANDARD, "[No](/docs/terms)", "[No](/docs/terms)**") }, { pricing: /Standard pricing table marks a footnote that is not under it: "No\*\*"/ }],
+    // An indented quote is a quote.
+    [{ [model.url]: change(carbon, pricingHeading, pricingHeading + "\n   > " + longer + "\n") }, { pricing: /Unrecognized pricing section content: "\{% callout type="quote" %\}"/ }],
     [{ [model.url]: change(carbon, lastNote, lastNote + "\n* Token counts include every modality.\n") }, { pricing: /Unrecognized pricing section content: "\{% sup %\}\*\{% \/sup %\} Token counts include every modality\."/ }],
     [{ [model.url]: change(carbon, lastNote, lastNote + "\nLong context\n\n" + oneCell) }, { pricing: /Unrecognized pricing section content: "\{% table %\}"/ }],
     [{ [model.url]: unexplained }, { pricing: /Standard pricing table marks a footnote that is not under it/ }],
     [{ [model.url]: change(unexplained, lastNote, lastNote + "\n" + searchNote) }, { pricing: /Unrecognized pricing section content: "\{% sup %\}\*\{% \/sup %\} A customer-submitted request/ }],
-    [{ [model.url]: changeAfter(carbon, "\nPriority\n", "query performed.", "query performed. Prompts above 200K tokens are billed at twice these rates.") }, { pricing: /Unrecognized pricing condition: "Prompts above 200K tokens are billed at twice these rates\."/ }],
+    [{ [model.url]: changeAfter(carbon, "\nPriority\n", "query performed.", "query performed. Prompts above 200K tokens are billed at twice these rates.") }, { pricing: /Unrecognized footnote in the Priority pricing tier: "Prompts above 200K tokens are billed at twice these rates\."/ }],
     [{ [model.url]: change(carbon, "> receive an email invite and see a banner in Google AI Studio.", "> receive an email invite. Standard rates double above 200K tokens.") }, { pricing: /Unrecognized pricing condition: "Standard rates double above 200K tokens\."/ }],
     // A pricing page that could not be translated still names its sections: the model is found there and its section refused, not passed over.
-    [{ [PRICING]: "{% note %}\n\n" + rendered("pricing.md") }, { pricing: /Unrecognized pricing section content: "<table>"/, access: /Pricing tiers missing or ambiguous/ }],
+    [{ [PRICING]: "{% note %}\n\n" + rendered("pricing.md") }, { pricing: /Unrecognized pricing section content: "> \*\*Note:\*\*"/, access: /Pricing tiers missing or ambiguous/ }],
+    [{ [PRICING]: changeAfter(rendered("pricing.md"), "## Gemini 4 Carbon {#gemini-4-carbon}", "</table>", "") }, { pricing: /Unrecognized pricing section content: "<table>"/, access: /Unrecognized pricing note: "The Gemini API Contributor Tier/ }],
     [{ [PRICING]: "\x60\x60\x60\n{% note %}\n\x60\x60\x60\n\n" + changeAfter(rendered("pricing.md"), "## Gemini 4 Carbon {#gemini-4-carbon}", "$4.00", "$4.50") }, { pricing: /\(\$4 \/ \$20\) and pricing page \(\$4\.5 \/ \$20\) disagree/ }],
     // A tag shown in a code sample does not make the page a tagged one.
     [{ [model.url]: "\x60\x60\x60\n{% table %}\n\x60\x60\x60\n\n" + carbon }, {}],
@@ -968,9 +980,10 @@ test("rendered docs: a lineup entry the translation cannot read is held, never d
   assert.deepEqual(held(change(lineup, titleLine + "\n", "")), ["gemini-4-carbon", [...without, "gemini-4-neon"], [["gemini-4-neon", 'Listed by the provider, but unreadable: Card in "Gemini 4" without a title']]]);
   assert.deepEqual(held(change(lineup, "[Try in AI Studio](https://aistudio.google.com/prompts/new_chat?model=gemini-4-neon) [/docs/models/gemini-4-neon](/docs/models/gemini-4-neon)\n", "")),
     ["gemini-4-carbon", [...without, "gemini-4-neon"], [["gemini-4-neon", 'Listed by the provider, but unreadable: Card in "Gemini 4" without a single model page link']]]);
-  // A sentence that links a model's page is not its card: it takes no position. A title without the dash is not read as one.
+  // A link to a model's page followed by one phrase may be a card without a badge or a sentence: the model is held, neither
+  // moved to that position nor passed over. A title without the dash is not read as one.
   const first = lineup.split("\n").find((line) => line.startsWith("Gemini 4 Carbon — "))!;
-  assert.deepEqual(held(change(lineup, first, "[Gemini 4 Neon](/docs/models/gemini-4-neon) — now generally available.\n\n" + first)), ["gemini-4-carbon", TODAY_IDS, []]);
+  assert.deepEqual(held(change(lineup, first, "[Gemini 4 Neon](/docs/models/gemini-4-neon) — now generally available.\n\n" + first)), ["gemini-4-carbon", without, [["gemini-4-neon", hold + "a linked entry without a badge"]]]);
   assert.deepEqual(held(change(lineup, neon, "Gemini 4 Neon: ")), ["gemini-4-carbon", [...without, "gemini-4-neon"], [["gemini-4-neon", 'Listed by the provider, but unreadable: Card in "Gemini 4" without a title']]]);
   // A page with neither form is a failed discovery: the stored lineup stays.
   assert.throws(() => discover({ ...docs, [LINEUP]: "<!doctype html><title>Google AI Studio</title>" }), /Lineup document has no section of cards or models/);
@@ -1002,6 +1015,19 @@ test("rendered docs: every quote is a callout, only the known tier names are tie
   // A footnote without a mark, or one more than the marks, follows the tiers.
   assert.ok(taggedForm(`Standard\n\n${table()}\n* a\n`).includes("{% /tab %}\n{% /tabs %}\n\n{% sup %}*{% /sup %} a"));
   assert.ok(taggedForm(`Standard\n\n${table("*")}\n* a\n\n* b\n`).includes("{% sup %}*{% /sup %} a\n{% /tab %}\n{% /tabs %}\n\n{% sup %}*{% /sup %} b"));
+  // The same for "**": the tier keeps the footnote of each mark its table carries, once, and two cells that share a mark share it.
+  assert.ok(taggedForm(`Standard\n\n${table("**")}\n** a\n\n* b\n`).includes("{% sup %}**{% /sup %} a\n{% /tab %}\n{% /tabs %}\n\n{% sup %}*{% /sup %} b"));
+  assert.ok(taggedForm(`Standard\n\n${table("*")}\n** a\n`).includes("{% /tab %}\n{% /tabs %}\n\n{% sup %}**{% /sup %} a"));
+  const shared = "<table>\n<tr>\n<td>\n\nA*\n\n</td>\n<td>\n\nB*\n\n</td>\n</tr>\n</table>\n";
+  assert.ok(taggedForm(`Standard\n\n${shared}\n* a\n\n* b\n`).includes("{% sup %}*{% /sup %} a\n{% /tab %}\n{% /tabs %}\n\n{% sup %}*{% /sup %} b"));
+  // Emphasis at the end of a cell is not a mark.
+  assert.ok(taggedForm(`Standard\n\n${table().replace("Price", "*Price*")}\n* a\n`).includes("{% /tab %}\n{% /tabs %}\n\n{% sup %}*{% /sup %} a"));
+  // A footnote is tagged wherever it stands. A list item, a label, bold text and a rule of stars are not footnotes.
+  assert.equal(taggedForm("text\n\n** a\nb\n\n* c"), "text\n\n{% sup %}**{% /sup %} a\nb\n\n{% sup %}*{% /sup %} c");
+  for (const line of ["*   item", "* *Label* **value**", "**Bold** text", "***** a", "*", "* "]) assert.equal(taggedForm(line), line);
+  // A quote indented by up to three spaces is a quote; four spaces are code.
+  assert.equal(taggedForm("   > Note: a"), callout("note", "Note: a"));
+  assert.equal(taggedForm("    > a"), "    > a");
 });
 
 test("rendered docs: 2 MiB hostile documents are translated and read in linear time", () => {
@@ -1009,7 +1035,8 @@ test("rendered docs: 2 MiB hostile documents are translated and read in linear t
   const fill = (unit: string) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
   const cases: Record<string, string> = {
     "opening tables": fill("<table>\n"), "open cells": fill("<table>\n<tr>\n<td>\n"), "empty tables": fill("<table>\n</table>\n"), "one-cell tables": fill("<table>\n<tr>\n<td>\na\n</td>\n</tr>\n</table>\n"),
-    "tier titles": fill("Standard\n\n"), "tier titles over open tables": fill("Standard\n\n<table>\n"), "tier titles and notes": fill("Standard\n\n> **Note:**\n> a\n\n"), "notes": fill("> **Note:** a\n"), "one quote": fill("> a\n"), "bare notes": fill("> Note: a\n\n"), "fenced tags": fill("\x60\x60\x60\n{% a %}\n\x60\x60\x60\n"), "footnotes": fill("* a\n\n"),
+    "tier titles": fill("Standard\n\n"), "tier titles over open tables": fill("Standard\n\n<table>\n"), "tier titles and notes": fill("Standard\n\n> **Note:**\n> a\n\n"), "notes": fill("> **Note:** a\n"), "one quote": fill("> a\n"), "bare notes": fill("> Note: a\n\n"), "fenced tags": fill("\x60\x60\x60\n{% a %}\n\x60\x60\x60\n"), "footnotes": fill("* a\n\n"), "starred lines": fill("** a\n"), "indented quotes": fill("   > a\n"),
+    "footnotes under a tier": ("Standard\n\n<table>\n<tr>\n<td>\na*\n</td>\n</tr>\n</table>\n\n" + fill("* a\n\n")).slice(0, size),
     "notes with open fences": fill("> **Note:**\n> ```\n\n"), "heading ids": fill("## a {#a}\n"), "one heading of {#": "## " + fill("{#"), "spec lists": fill("*   *a* **b**\n\n"),
     "linked cards": fill("[a](/docs/models/a) — b — c\n\n"), "titled cards": fill("a — b\n\n*   *a* **b**\n\n[a](/docs/models/a)\n\n"), "one line of links": fill("[a](b) "), "labels": fill("**a**\nb\n"),
   };

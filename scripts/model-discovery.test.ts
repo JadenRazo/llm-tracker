@@ -193,6 +193,9 @@ test("gemini_models reads the rendered docs as it read the tagged ones", async (
   assert.deepEqual([untitled.length, untitled.some((m) => m.id === "gemini-4-neon")], [28, false]);
   const hidden = parseModelCards("<!--\n\n[Gemini 9 Ghost](/docs/models/gemini-9-ghost) — Preview — hidden.\n\n-->\n\n" + lineupPage);
   assert.deepEqual([hidden.length, hidden.some((m) => m.id === "gemini-9-ghost")], [29, false]);
+  // A tag shown in fenced code does not make the page a tagged one, and the sample is not read as a model.
+  const sample = parseModelCards('\x60\x60\x60\n{% card href="/docs/models/gemini-9-ghost" title="Gemini 9 Ghost" variant="model" /%}\n\x60\x60\x60\n\n' + lineupPage);
+  assert.deepEqual([sample.length, sample.some((m) => m.id === "gemini-9-ghost")], [29, false]);
 
   resetDatabase([[], [], []]);
   serve(GEMINI_INDEX, page("rendered/models.md"));

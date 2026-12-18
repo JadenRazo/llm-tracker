@@ -88,7 +88,7 @@ function capabilityKey(label: string): string {
  * Capabilities are `[**Name**](link)` followed by a supported/not-supported badge.
  */
 export function parseModelDetail(body: string): ModelDetail {
-  const md = body.includes("{%") ? body : taggedForm(cut(body, "<!--", "-->"));
+  const md = taggedForm(cut(body, "<!--", "-->"));
   const detail: ModelDetail = { contextWindow: null, maxOutput: null, capabilities: {} };
   const limit = (label: string): number | null => {
     const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -139,7 +139,7 @@ const cardAttributes = (raw: string): Record<string, string | undefined> =>
   Object.fromEntries([...raw.matchAll(/([a-z-]+)="([^"]*)"/g)].map((m) => [m[1]!, m[2]!]));
 
 export function parseModelCards(body: string): ParsedModel[] {
-  const md = body.includes("{%") ? body : taggedForm(cut(body, "<!--", "-->"), true);
+  const md = taggedForm(cut(body, "<!--", "-->"), true);
   const seen = new Set<string>();
   const out: ParsedModel[] = [];
   const add = (attrs: Record<string, string | undefined>, href: string | undefined) => {

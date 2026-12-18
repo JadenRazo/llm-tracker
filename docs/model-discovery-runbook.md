@@ -250,17 +250,24 @@ When a rendered page changes shape:
   any unread page.
 - Every quote becomes a callout. `> **Note:**` and `> Note: text` are both a
   note (likewise caution, warning and info). A quote under any other label,
-  or none, becomes a `quote` callout: its text is still scanned for status
-  statements, and a pricing section refuses it.
+  or none, becomes a `quote` callout: the status rules read it like any
+  callout, and a pricing section refuses it.
 - A table is translated only in the plain layout (one tag per line, no
   attributes, rows of equal length). Any other table stays text, with any
   table inside it.
 - A pricing tier is one of the known tier names (`TIERS`) on a line of its
-  own, a blank line, at most one note, and a table. A tier keeps one `* `
-  footnote for each `*` its table carries. Any further footnote, any other
-  text and any table under another title are outside the tiers, where the
-  price rules refuse what they do not know. Add a tier name only after
-  reading the page that introduces it.
+  own, a blank line, at most one note, and a table. A footnote
+  (`* text`, `** text`) is written as the tagged form writes it wherever it
+  stands. A tier keeps the first footnote for each mark its table carries;
+  any other footnote, any other text and any table under another title are
+  outside the tiers, where the price rules refuse what they do not know.
+  The rendered page does not say where the last tier ends, so the adapter
+  accepts only reviewed footnotes in the tiers it does not read
+  (`TIER_FOOTNOTES`). Add a tier name or a footnote only after reading the
+  page that introduces it.
+- A link to a model page followed by a single phrase may be a card without
+  a badge or a sentence. It becomes a card with an empty badge, which holds
+  the entry until the page is read.
 - New wording inside a cell, a badge, an annotation or an API line is a
   reviewed value in the adapter (step 4), not a translation change.
 
