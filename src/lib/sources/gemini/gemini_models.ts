@@ -43,6 +43,7 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { tryGetDb, type Database } from "@/lib/db";
 import { events, models } from "@/lib/db/schema";
+import { reviewedBadge } from "@/lib/lineup/providers/gemini";
 import { cut, taggedForm } from "@/lib/lineup/providers/rendered-markdown";
 import { fetchConditional, loadPersistedCacheHeaders } from "@/lib/poller/conditional-fetch";
 import type { RunResult } from "@/lib/poller/runner";
@@ -139,7 +140,7 @@ const cardAttributes = (raw: string): Record<string, string | undefined> =>
   Object.fromEntries([...raw.matchAll(/([a-z-]+)="([^"]*)"/g)].map((m) => [m[1]!, m[2]!]));
 
 export const parseModelCards = (body: string): ParsedModel[] => readCards(body).models;
-/** Model pages that only a line of the form "[text](page) — phrase" links: a card without a badge, or a sentence. */
+/** Model pages that only a line of the form "[text](page) — phrase" links: a card without a reviewed badge, or a sentence. */
 export const unnamedModelLinks = (body: string): string[] => readCards(body).unnamed;
 function readCards(body: string): { models: ParsedModel[]; unnamed: string[] } {
   const md = taggedForm(cut(body, "<!--", "-->"), true);
@@ -165,8 +166,9 @@ function readCards(body: string): { models: ParsedModel[]; unnamed: string[] } {
     const attrs = cardAttributes(hit[1]!);
     if (attrs.variant !== "model" && attrs.variant !== "model-card") continue;
     const link = hit[2] === undefined ? attrs.href : hit[2].match(/\{% button href="(\/docs\/models\/[^"]+)"/)?.[1];
-    // An empty badge marks a line that may be a sentence (see rendered-markdown.ts): its text never names a model.
-    if (attrs.badge === "") { const slug = slugFromHref(link); if (slug) unsure.add(slug); continue; }
+    // A linked card names a model only under a reviewed badge. An empty badge marks a line that may be a
+    // sentence (see rendered-markdown.ts), and any other word may be the start of one: its text names nothing.
+    if (hit[2] === undefined && attrs.badge !== undefined && !reviewedBadge(attrs.badge)) { const slug = slugFromHref(link); if (slug) unsure.add(slug); continue; }
     add(attrs, link);
   }
   return { models: out, unnamed: [...unsure].filter((slug) => !seen.has(slug)).slice(0, 20) };
@@ -336,7 +338,7 @@ export async function runGeminiModels(): Promise<RunResult> {
   const enriched = await enrichMissingLimits(db, now);
   if (foreign.length > 0) throw new Error(`model ID already used by another provider, not stored: ${foreign.join(", ").slice(0, 200)}`);
   // The rest of the page is stored; a model the page may list in a line this code cannot tell from a sentence is reported.
-  if (unnamed.length > 0) throw new Error(`model page linked without a readable card, not stored: ${unnamed.join(", ").slice(0, 200)}`);
+  if (unnamed.length > 0) throw new Error(`model page linked by a line that is a card without a reviewed badge, or a sentence; not read: ${unnamed.join(", ").slice(0, 200)}`);
 
   return {
     inserted,

@@ -943,6 +943,10 @@ test("rendered docs: a page the translation cannot read fails its own field, or 
     [{ [model.url]: change(carbon, lastNote, lastNote + "\n* **Long prompts:** " + longer + "\n") }, { pricing: /Unrecognized pricing section content: "\{% sup %\}\*\{% \/sup %\} \*\*Long prompts:\*\* Rates shown/ }],
     [{ [model.url]: change(carbon, pricingHeading, pricingHeading + "\n * " + longer + "\n") }, { pricing: /Unrecognized pricing section content: "\{% sup %\}\*\{% \/sup %\} Rates shown/ }],
     [{ [model.url]: change(carbon, lastNote, lastNote + "\n***** " + longer + "\n") }, { pricing: /Unrecognized pricing section content: "\{% sup %\}\*\*\*\*\*\{% \/sup %\} Rates shown/ }],
+    // Nothing is read after the last tier, so nothing is accepted there, in any spelling.
+    [{ [model.url]: change(carbon, lastNote, lastNote + "\nLonger prompts are billed at a higher rate.\n") }, { pricing: /Unrecognized text after the pricing tiers: "Longer prompts are billed at a higher rate\."/ }],
+    [{ [model.url]: change(carbon, lastNote, lastNote + "\n*Rates shown are for prompts of up to **200K tokens**; longer prompts are billed at a higher rate.\n") }, { pricing: /Unrecognized text after the pricing tiers: "\*Rates shown/ }],
+    [{ [model.url]: change(carbon, lastNote, lastNote + "\n* *Long prompts* **billed at a higher rate**\n") }, { pricing: /Unrecognized pricing section content: "\{% sup %\}\*\{% \/sup %\} \*Long prompts\*/ }],
     [{ [model.url]: changeAfter(carbon, STANDARD, "[No](/docs/terms)", "[No](/docs/terms)**") }, { pricing: /Standard pricing table marks a footnote that is not under it: "No\*\*"/ }],
     // An indented quote is a quote.
     [{ [model.url]: change(carbon, pricingHeading, pricingHeading + "\n   > " + longer + "\n") }, { pricing: /Unrecognized pricing section content: "\{% callout type="quote" %\}"/ }],
@@ -988,8 +992,9 @@ test("rendered docs: a lineup entry the translation cannot read is held, never d
   const first = lineup.split("\n").find((line) => line.startsWith("Gemini 4 Carbon — "))!;
   assert.deepEqual(held(change(lineup, first, "[Gemini 4 Neon](/docs/models/gemini-4-neon) — now generally available.\n\n" + first)), ["gemini-4-carbon", without, [["gemini-4-neon", hold + "a linked entry without a badge"]]]);
   assert.deepEqual(held(change(lineup, neon, "Gemini 4 Neon: ")), ["gemini-4-carbon", [...without, "gemini-4-neon"], [["gemini-4-neon", 'Listed by the provider, but unreadable: Card in "Gemini 4" without a title']]]);
-  // In the page's introduction the same line is the sentence it reads as: a link in prose there is not an entry.
-  assert.deepEqual(held("[Gemini 4 Neon](/docs/models/gemini-4-neon) — now generally available.\n\n" + lineup), ["gemini-4-carbon", TODAY_IDS, []]);
+  assert.deepEqual(held(change(lineup, first, "[Our fast model](/docs/models/gemini-4-neon) — still supported — and now generally available.\n\n" + first)), ["gemini-4-carbon", without, [["gemini-4-neon", hold + "a linked entry without a badge"]]]);
+  // In the page's introduction the same lines are the sentences they read as: a link in prose there is not an entry.
+  for (const text of ["now generally available.", "still supported — and now generally available."]) assert.deepEqual(held("[Gemini 4 Neon](/docs/models/gemini-4-neon) — " + text + "\n\n" + lineup), ["gemini-4-carbon", TODAY_IDS, []], text);
   // A page with neither form is a failed discovery: the stored lineup stays.
   assert.throws(() => discover({ ...docs, [LINEUP]: "<!doctype html><title>Google AI Studio</title>" }), /Lineup document has no section of cards or models/);
 });
@@ -1029,13 +1034,25 @@ test("rendered docs: every quote is a callout, only the known tier names are tie
   assert.ok(taggedForm(`Standard\n\n${table().replace("Price", "*Price*")}\n* a\n`).includes("{% /tab %}\n{% /tabs %}\n\n{% sup %}*{% /sup %} a"));
   // A footnote is tagged wherever it stands. A list item, a label, bold text and a rule of stars are not footnotes.
   assert.equal(taggedForm("text\n\n** a\nb\n\n* c"), "text\n\n{% sup %}**{% /sup %} a\nb\n\n{% sup %}*{% /sup %} c");
-  for (const line of ["*   item", "  *   item", "* *Label* **value**", "**Bold** text", "*italic* text", "***", "*", "* ", "    * a"]) assert.equal(taggedForm(line), line);
+  for (const line of ["*   item", "  *   item", "**Bold** text", "*italic* text", "*[a](b) and\n[c](d)*", "***", "*", "* ", "    * a"]) assert.equal(taggedForm(line), line);
+  // A card's "*Label* **value**" line is one on the lineup page only: anywhere else it is a footnote like any other.
+  assert.equal(taggedForm("* *Long prompts* **billed at a higher rate**"), "{% sup %}*{% /sup %} *Long prompts* **billed at a higher rate**");
+  assert.ok(taggedForm("a — b\n\n* *Model code* **a-1**", true).includes("* *Model code* **a-1**\n\n{% /card %}"));
+  // Without a space after its stars it is a footnote unless a later star of the paragraph closes them, as emphasis is closed.
+  assert.equal(taggedForm("*Rates apply.\nSee above."), "{% sup %}*{% /sup %} Rates apply.\nSee above.");
   // Whatever its text opens with, however many stars it has, and indented by up to three spaces.
   assert.equal(taggedForm("* **Long prompts:** a"), "{% sup %}*{% /sup %} **Long prompts:** a");
   assert.equal(taggedForm("  ** *Note:* a"), "{% sup %}**{% /sup %} *Note:* a");
   assert.equal(taggedForm("***** a"), "{% sup %}*****{% /sup %} a");
   assert.equal(taggedForm("*  a"), "{% sup %}*{% /sup %} a");
   assert.equal(taggedForm("**Rates apply."), "{% sup %}**{% /sup %} Rates apply.");
+  // A badge is one word: a link followed by anything else is a card with an empty badge under a "## " heading, and a sentence above it.
+  const link = "[T](/docs/models/t) — ";
+  assert.ok(taggedForm("## S\n\n" + link + "Stable — text", true).includes('{% card badge="Stable" description="text" href="/docs/models/t" title="T" variant="model" /%}'));
+  for (const text of ["still supported — text", "text"]) {
+    assert.ok(taggedForm("## S\n\n" + link + text, true).includes(`{% card badge="" description="${text}" href="/docs/models/t" title="T" variant="model" /%}`), text);
+    for (const above of ["", "## S\n\n# T\n\n"]) assert.ok(!taggedForm(above + link + text, true).includes("{% card"), text);
+  }
   // In a quote it is part of the callout, whose own rules read all of its text.
   assert.equal(taggedForm("> * a"), callout("quote", "* a"));
   // A quote indented by up to three spaces is a quote; four spaces are code.

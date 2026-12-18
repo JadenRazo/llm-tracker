@@ -257,19 +257,22 @@ When a rendered page changes shape:
   table inside it.
 - A pricing tier is one of the known tier names (`TIERS`) on a line of its
   own, a blank line, at most one note, and a table. A footnote
-  (a line of stars, a space and text: `* text`, `** **Bold:** text`) is
-  written as the tagged form writes it wherever it stands outside a callout. A tier keeps the first footnote for each mark its table carries;
+  (a line that opens with stars which are not a list item or emphasis:
+  `* text`, `** **Bold:** text`, `**text`) is written as the tagged form
+  writes it wherever it stands outside a callout. A tier keeps the first footnote for each mark its table carries;
   any other footnote, any other text and any table under another title are
   outside the tiers, where the price rules refuse what they do not know.
   The rendered page does not say where the last tier ends, so the adapter
-  accepts only reviewed footnotes in the tiers it does not read
-  (`TIER_FOOTNOTES`). Add a tier name or a footnote only after reading the
+  accepts nothing after the tiers, and only reviewed footnotes in the tiers
+  it does not read (`TIER_FOOTNOTES`). Add a tier name or a footnote only after reading the
   page that introduces it.
-- A link to a model page followed by a single phrase may be a card without
-  a badge or a sentence. Under a `## ` heading it becomes a card with an
-  empty badge, which holds the entry until the page is read; it never names
-  a model, and `gemini_models` reports a model that only such a line links.
-  In the page's introduction it stays a sentence.
+- A linked card is `[Title](page) — Badge — description`, and a badge is one
+  word. A link to a model page followed by anything else may be a card
+  without a badge or a sentence. Under a `## ` heading it becomes a card
+  with an empty badge, which holds the entry until the page is read. In the
+  page's introduction it stays a sentence. `gemini_models` names a model
+  from a linked card only under a reviewed badge, and reports a model that
+  only such a line links.
 - New wording inside a cell, a badge, an annotation or an API line is a
   reviewed value in the adapter (step 4), not a translation change.
 

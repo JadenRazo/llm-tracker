@@ -261,6 +261,8 @@ function statedLifecycle(word: string): Lifecycle | null {
  * The reviewed exact values of the structured slots that belong to one entry.
  * A slot holding any other value makes the entry undecided (held), never excluded.
  */
+/** Whether a card's badge is one of the reviewed values. */
+export const reviewedBadge = (badge: string): boolean => BADGES.has(lowerWord(badge));
 const BADGES = new Map<string, Lifecycle | null>([["stable", "ga"], ["new", null], ["preview", "preview"], ["experimental", "preview"], ["deprecated", "deprecated"]]);
 const ANNOTATIONS = new Map<string, { lifecycle?: Lifecycle; other?: true }>([
   ["Deprecated", { lifecycle: "deprecated" }],
@@ -443,7 +445,11 @@ function unfiledLinks(texts: string[], known: Set<string>): string[] {
 function filedSlugs(all: Section[]): Set<string> {
   const filed = new Set<string>();
   for (const section of all) {
-    for (const card of cards(section.body)) { if (card.slug) filed.add(card.slug); for (const slug of linkedSlugs(card.inner)) filed.add(slug); }
+    for (const card of cards(section.body)) {
+      if (card.badge === "") continue; // may be a sentence (see rendered-markdown.ts): it files nothing
+      if (card.slug) filed.add(card.slug);
+      for (const slug of linkedSlugs(card.inner)) filed.add(slug);
+    }
     for (const t of blocks(section.body, "{% table", "{% /table %}")) for (const row of annotations(t.inner).values()) if (row.slug) filed.add(row.slug);
   }
   return filed;
@@ -733,6 +739,10 @@ function readPrices(scope: string, name: string): FieldValues["pricing"] {
   for (const paragraph of rest.split(/\n[ \t]*\n/)) rejectUnknownPriceConditions(plain(paragraph));
   const notes = priceNotes(scope, name);
   const { header, body, footnote, others } = standardTable(scope);
+  // Nothing follows the tiers. The rendered docs do not mark where the last tier ends, so what stands
+  // after its table may speak for every tier, in any spelling: none of it is read, so none is accepted.
+  const tail = scope.slice(scope.lastIndexOf("{% /tabs %}") + "{% /tabs %}".length).replaceAll("{% hr /%}", "");
+  need(!clean(bounded(tail)), `Unrecognized text after the pricing tiers: ${quote(tail)}`);
   // A "*" in the Standard table is explained under it, in the tier, by the one reviewed footnote. A mark
   // explained only after the last tier, or nowhere, or any other mark, is a qualifier this code has not read.
   for (const cell of [header, ...body].flat()) need(!cell.endsWith("**") && (!cell.endsWith("*") || !!footnote), `Standard pricing table marks a footnote that is not under it: ${quote(cell)}`);

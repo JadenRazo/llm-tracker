@@ -92,7 +92,7 @@ export function taggedForm(body: string, cards = false): string {
   lines ??= body.split("\n");
   if (body.includes(">")) lines = tagCallouts(lines);
   if (body.includes("```") || body.includes("~~~")) lines = withoutFences(lines);
-  const tagged = tagBlocks(lines).join("\n");
+  const tagged = tagBlocks(lines, cards).join("\n");
   return cards ? tagCards(tagged) : tagged;
 }
 
@@ -139,10 +139,12 @@ const SPEC = /^\*[ \t]+\*[^*]{1,80}\*[ \t]+\*\*[^*]{1,200}\*\*\s*$/;
 /**
  * A footnote line: up to three spaces, a run of stars, white space, then its text, whatever
  * the text opens with ("* text", "** **Bold:** text"). Returns where the text starts, or 0
- * for any other line. Not a list item (one star and three spaces, as the docs write lists), not
- * a card's "* *Label* **value**" line, and not emphasis ("*text*", "**Bold:** text").
+ * for any other line. Not a list item (one star and three spaces, as the docs write lists),
+ * not emphasis ("*text*", "**Bold:** text", closed on its line or a later one of its
+ * paragraph), and on the lineup page not a card's "* *Label* **value**" line.
  */
-function footnoteText(line: string | undefined): number {
+function footnoteText(lines: string[], i: number, cards: boolean): number {
+  const line = lines[i];
   if (line === undefined) return 0;
   let at = 0;
   while (at < 3 && line.charCodeAt(at) === 32) at++;
@@ -152,9 +154,14 @@ function footnoteText(line: string | undefined): number {
   const stars = at - first, gap = at;
   while (line.charCodeAt(at) === 32 || line.charCodeAt(at) === 9) at++;
   if (at >= line.length || (stars === 1 && at - gap >= 3)) return 0;
-  // Without a space it is a footnote only if the stars are never closed, as emphasis is.
-  if (at === gap) return line.indexOf("*", at) < 0 ? at : 0;
-  if (stars === 1 && line.charCodeAt(at) === 42 && line.length < MAX_LINE && SPEC.test(line.slice(first))) return 0;
+  if (at === gap) {
+    // Without a space it is a footnote only if no later star of the paragraph closes the run, as emphasis is closed.
+    // Each look ahead ends at the next line with a star, so all of them together read every line once.
+    if (line.indexOf("*", at) >= 0) return 0;
+    for (let next = i + 1; next < lines.length && lines[next].trim(); next++) if (lines[next].includes("*")) return 0;
+    return at;
+  }
+  if (cards && stars === 1 && line.charCodeAt(at) === 42 && line.length < MAX_LINE && SPEC.test(line.slice(first))) return 0;
   return at;
 }
 /** The number of stars a footnote line opens with. */
@@ -184,7 +191,7 @@ function markOf(cell: string[]): number {
 
 interface Table { tagged: string[]; end: number; marks: Set<number> }
 /** Headings, tables, and the title lines that stand for pricing tiers. */
-function tagBlocks(lines: string[]): string[] {
+function tagBlocks(lines: string[], cards: boolean): string[] {
   const out: string[] = [];
   // The first </table> at or after line `from`, kept so that a run of opening tags is not searched once each.
   let from = 0, close = -1;
@@ -225,8 +232,8 @@ function tagBlocks(lines: string[]): string[] {
       // the page no longer says where the last tier ends, so a footnote the table does not call for
       // is not the tier's.
       const kept = new Set<number>();
-      let next = skipBlank(i + 1), note = footnoteText(lines[next]);
-      for (; note; next = skipBlank(i + 1), note = footnoteText(lines[next])) {
+      let next = skipBlank(i + 1), note = footnoteText(lines, next, cards);
+      for (; note; next = skipBlank(i + 1), note = footnoteText(lines, next, cards)) {
         const stars = footnoteStars(lines[next]);
         if (!found.marks.has(stars) || kept.has(stars)) break;
         kept.add(stars);
@@ -255,7 +262,7 @@ function tagBlocks(lines: string[]): string[] {
     // A footnote is tagged wherever it stands, except in a callout, whose own rules read all of its text.
     const line = lines[i];
     if (line.charCodeAt(0) === 123) { if (line.startsWith("{% callout ")) inCallout = true; else if (line === "{% /callout %}") inCallout = false; }
-    const note = inCallout ? 0 : footnoteText(line);
+    const note = inCallout ? 0 : footnoteText(lines, i, cards);
     out.push(note ? tagFootnote(line, note) : line.startsWith("#") ? tagHeading(line) : line);
   }
   if (inTiers) out.push("{% /tabs %}");
@@ -334,8 +341,8 @@ const LINKS = /^(?:\[[^\]]{0,200}\]\([^)\s]{0,500}\)\s{0,8}){1,8}$/;
  * at the first column, which nothing inside a translated table or callout does:
  *   [Title](/docs/models/slug) — Badge — description
  * or a "Title — description" paragraph, a list of "*Label* **value**" lines
- * and a line of links. A link followed by one phrase may be a card without a
- * badge or a sentence. Under a "## " heading, where the cards are, it is a card
+ * and a line of links. A badge is one word. A link followed by anything else may be a
+ * card without a badge or a sentence. Under a "## " heading, where the cards are, it is a card
  * with an empty badge, which no rule accepts: the entry is held, and it names
  * nothing. In the page's introduction it stays the sentence it reads as. A spec
  * list without a title paragraph is likewise a card without a title: held, not lost.
@@ -371,7 +378,7 @@ function tagCards(body: string): string {
       continue;
     }
     const linked = part.startsWith("[") && part.length < MAX_LINE ? part.trim().replace(/\s+/g, " ").match(/^\[([^\]]{1,200})\]\(([^)\s]{1,300})\) — (.{1,4000})$/) : null;
-    const about = linked?.[2].includes(MODEL_PATH) ? linked[3].split(" — ") : null, badged = about !== null && about.length > 1 && about[0].length <= 40;
+    const about = linked?.[2].includes(MODEL_PATH) ? linked[3].split(" — ") : null, badged = about !== null && about.length > 1 && /^\S{1,40}$/.test(about[0]);
     if (linked && about && (badged || sectioned)) {
       out.push(`{% card ${attribute("badge", badged ? about[0] : "")}${attribute("description", badged ? about.slice(1).join(" — ") : linked[3])}${attribute("href", linked[2])}${attribute("title", linked[1])}variant="model" /%}`);
       before = null;

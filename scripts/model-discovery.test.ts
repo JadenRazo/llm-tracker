@@ -200,15 +200,19 @@ test("gemini_models reads the rendered docs as it read the tagged ones", async (
   // A link to a model page followed by one phrase may be a card without a badge or a sentence. It never names
   // a model: the model keeps the name its card gives it, and one that no card lists is reported, not stored.
   const firstCard = lineupPage.split("\n").find((line) => line.startsWith("Gemini 4 Carbon — "))!;
-  const sentence = (text: string, slug: string) => lineupPage.replace(firstCard, `[${text}](/docs/models/${slug}) — still supported.\n\n${firstCard}`);
-  const renamed = sentence("Our fast model", "gemini-4-neon");
-  assert.deepEqual([parseModelCards(renamed), unnamedModelLinks(renamed)], [parseModelCards(lineupPage), []]);
-  const unlisted = sentence("Our next model", "gemini-9-ghost");
-  assert.deepEqual([parseModelCards(unlisted), unnamedModelLinks(unlisted)], [parseModelCards(lineupPage), ["gemini-9-ghost"]]);
+  const sentence = (text: string, slug: string, rest = "still supported.") => lineupPage.replace(firstCard, `[${text}](/docs/models/${slug}) — ${rest}\n\n${firstCard}`);
+  // The same when the line has a second dash, or opens with a word that is not a reviewed badge.
+  for (const rest of ["still supported.", "still supported — but we recommend another model.", "Limited — for some accounts."]) {
+    const renamed = sentence("Our fast model", "gemini-4-neon", rest);
+    assert.deepEqual([parseModelCards(renamed), unnamedModelLinks(renamed)], [parseModelCards(lineupPage), []], rest);
+    const unlisted = sentence("Our next model", "gemini-9-ghost", rest);
+    assert.deepEqual([parseModelCards(unlisted), unnamedModelLinks(unlisted)], [parseModelCards(lineupPage), ["gemini-9-ghost"]], rest);
+  }
   resetDatabase([[], [], []]);
-  serve(GEMINI_INDEX, unlisted);
-  await assert.rejects(runGeminiModels(), /model page linked without a readable card, not stored: gemini-9-ghost/);
-  assert.equal(inserted().some((r) => r.id === "gemini-9-ghost"), false);
+  serve(GEMINI_INDEX, sentence("Our next model", "gemini-9-ghost"));
+  await assert.rejects(runGeminiModels(), /model page linked by a line that is a card without a reviewed badge, or a sentence; not read: gemini-9-ghost/);
+  // The rest of the page was stored before the report.
+  assert.deepEqual([inserted().some((r) => r.id === "gemini-9-ghost"), inserted().filter((r) => r.id === "gemini-4-carbon").length], [false, 1]);
 
   resetDatabase([[], [], []]);
   serve(GEMINI_INDEX, page("rendered/models.md"));
