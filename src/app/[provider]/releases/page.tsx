@@ -1,11 +1,8 @@
 // Version-grouped release ladder, scoped to one provider. Merges that
 // provider's npm / CHANGELOG / GitHub-release sources into one entry per
-// version (Claude: claude-code; OpenAI: Codex; Gemini: gemini-cli). MDX
-// bodies are pre-sanitized to neutralize bare JSX-like tokens that would
-// otherwise break the prerender.
+// version (Claude: claude-code; OpenAI: Codex; Gemini: gemini-cli). Each
+// entry shows the first lines of its notes as plain text and links to them.
 
-import { MDXRemote } from "next-mdx-remote/rsc";
-import { mdxDocComponents } from "@/components/mdx-doc-components";
 import { eq, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -13,9 +10,8 @@ import { GitBranch, Package, Terminal } from "lucide-react";
 import { tryGetDb } from "@/lib/db";
 import { events } from "@/lib/db/schema";
 import { eventRecencyDesc } from "@/lib/db/order";
-import type { Event } from "@/lib/db/schema";
-import { sanitizeMdx } from "@/lib/mdx-sanitize";
 import { getSource } from "@/components/sources";
+import { RELEASE_NOTE_CHARS, RELEASE_TITLE_CHARS, ReleaseEntry, type ReleaseRow } from "@/components/release-entry";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Container } from "@/components/ui/container";
@@ -27,7 +23,6 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { PROVIDERS, type Provider } from "@/lib/providers";
 import { parseProviderParam } from "@/lib/provider-route";
 import { getProviderMeta } from "@/lib/provider-meta";
-import { notesRenderedInFull } from "@/lib/release-notes-budget";
 
 interface PageProps {
   params: Promise<{ provider: string }>;
@@ -45,11 +40,6 @@ export async function generateMetadata({
   return { title: p ? `${getProviderMeta(p).toolName} releases` : "Not found" };
 }
 
-// ISR — release sources are polled every 30 minutes, so a 5-minute
-// revalidate window keeps the release ladder current while letting the CDN
-// serve cached HTML (MDX compilation is also expensive per-request). Builds
-// without DATABASE_URL prerender an empty fallback via tryGetDb(); the first
-// runtime revalidation fills it in.
 // Rendered per request (no ISR). This app runs as a Lambda container image with a
 // READ-ONLY filesystem, so Next's incremental cache cannot persist a regeneration:
 // any container with a cold cache served the build-time prerender, which CI produces
@@ -61,12 +51,21 @@ export const dynamic = "force-dynamic";
 
 /** How many version groups the ladder renders. Claude Code ships several
  * releases a week, so 50 versions is roughly the last two months — older
- * releases are one click away on npm/GitHub. This bounds the number of cards,
- * not the size of the page: the notes themselves are bounded by
- * notesRenderedInFull (src/lib/release-notes-budget.ts). */
+ * releases are one click away on npm/GitHub. */
 const MAX_VERSIONS = 50;
 
-async function loadReleases(provider: Provider): Promise<LoadResult<Event>> {
+// The notes are not rendered here in full, and that is deliberate. This page is
+// rendered per request by a Lambda function whose response may not exceed 6 MB.
+// On 2026-12-20 the full notes of 50 versions (1.5 MB of Markdown from two
+// sources that both carry them) rendered to 7.8 MB of HTML in 10 to 15 seconds.
+// Compressed it was 1.9 MB and passed; every reader that did not ask for gzip,
+// the deploy smoke test among them, received HTTP 500 after the full render.
+// No budget on the Markdown bounds what it renders to (reference links alone
+// expand more than thirtyfold). So the query below fetches at most
+// RELEASE_NOTE_CHARS of each note and RELEASE_TITLE_CHARS of each title, for at
+// most MAX_VERSIONS rows per source, and the entry shows them as plain text.
+
+async function loadReleases(provider: Provider): Promise<LoadResult<ReleaseRow>> {
   const db = tryGetDb();
   if (!db) return null;
   const sources = getProviderMeta(provider).releaseSources;
@@ -80,7 +79,16 @@ async function loadReleases(provider: Provider): Promise<LoadResult<Event>> {
     const perSource = await Promise.all(
       sources.map((source) =>
         db
-          .select()
+          .select({
+            id: events.id,
+            source: events.source,
+            title: sql<string>`left(${events.title}, ${RELEASE_TITLE_CHARS})`,
+            url: events.url,
+            externalId: events.externalId,
+            bodyMd: sql<string | null>`left(${events.bodyMd}, ${RELEASE_NOTE_CHARS})`,
+            publishedAt: events.publishedAt,
+            detectedAt: events.detectedAt,
+          })
           .from(events)
           .where(sql`${events.provider} = ${provider} and ${eq(events.source, source)}`)
           .orderBy(eventRecencyDesc)
@@ -95,7 +103,7 @@ async function loadReleases(provider: Provider): Promise<LoadResult<Event>> {
 
 const VERSION_RE = /v?(\d+\.\d+\.\d+(?:-[a-z0-9.]+)?)/i;
 
-function extractVersion(ev: Event): string | null {
+function extractVersion(ev: ReleaseRow): string | null {
   const fromTitle = ev.title.match(VERSION_RE);
   if (fromTitle) return fromTitle[1];
   const fromExternal = ev.externalId?.match(VERSION_RE);
@@ -105,7 +113,7 @@ function extractVersion(ev: Event): string | null {
 
 interface ReleaseGroup {
   version: string;
-  events: Event[];
+  events: ReleaseRow[];
   date: Date | null;
   latest: Date | null;
 }
@@ -117,7 +125,7 @@ function sourceRank(source: string): number {
   return 2;
 }
 
-function groupByVersion(rows: Event[]): ReleaseGroup[] {
+function groupByVersion(rows: ReleaseRow[]): ReleaseGroup[] {
   const groups = new Map<string, ReleaseGroup>();
 
   for (const ev of rows) {
@@ -220,8 +228,6 @@ export default async function ReleasesPage({ params }: PageProps) {
   const meta = getProviderMeta(provider);
   const result = await loadReleases(provider);
   const groups = groupByVersion(result ?? []).slice(0, MAX_VERSIONS);
-  const components = mdxDocComponents(provider);
-  const full = notesRenderedInFull(groups);
 
   return (
     <Container>
@@ -258,7 +264,7 @@ export default async function ReleasesPage({ params }: PageProps) {
           hint="Polled every 30 minutes."
         />
       ) : (
-        <ol className="space-y-6 animate-in">
+        <ol className="space-y-6 animate-in" data-release-ladder={groups.length}>
           {groups.map((group) => {
             const distinctSources = Array.from(
               new Set(group.events.map((e) => e.source)),
@@ -296,12 +302,7 @@ export default async function ReleasesPage({ params }: PageProps) {
 
                       <div className="space-y-4">
                         {group.events.map((ev) => (
-                          <ReleaseBody
-                            key={ev.id}
-                            event={ev}
-                            components={components}
-                            full={full.has(ev.id)}
-                          />
+                          <ReleaseEntry key={ev.id} event={ev} />
                         ))}
                       </div>
                     </div>
@@ -313,49 +314,5 @@ export default async function ReleasesPage({ params }: PageProps) {
         </ol>
       )}
     </Container>
-  );
-}
-
-function ReleaseBody({
-  event,
-  components,
-  full,
-}: {
-  event: Event;
-  components: ReturnType<typeof mdxDocComponents>;
-  /** False once the page's budget for notes is spent: the entry then links to them. */
-  full: boolean;
-}) {
-  const meta = getSource(event.source);
-  return (
-    <div className="rounded-md border border-[var(--color-border)]/40 bg-[color-mix(in_oklab,var(--color-surface-raised)_40%,transparent)] p-4">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <span className="text-meta text-[var(--color-text-muted)]">
-          {meta.longLabel}
-        </span>
-        {event.url ? (
-          <a
-            href={event.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="ml-auto text-meta text-[var(--color-highlight)] hover:underline"
-          >
-            source ↗
-          </a>
-        ) : null}
-      </div>
-      {event.bodyMd && !full ? (
-        <p className="text-ui-sm text-[var(--color-text-muted)]">
-          {event.title}
-          {event.url ? " — the full notes are at the source link." : null}
-        </p>
-      ) : event.bodyMd ? (
-        <div className="prose prose-sm max-w-none">
-          <MDXRemote source={sanitizeMdx(event.bodyMd)} components={components} />
-        </div>
-      ) : (
-        <p className="text-ui-sm text-[var(--color-text-muted)]">{event.title}</p>
-      )}
-    </div>
   );
 }

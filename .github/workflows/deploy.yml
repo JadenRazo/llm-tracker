@@ -312,14 +312,21 @@ jobs:
             # The status is checked because a 35-byte error body holds no empty-state
             # text either: /claude/releases answered 500 here on each of the three
             # deploys checked between 2026-12-12 and 2026-12-18, and this step printed "ok".
-            HTTP=$(curl -sS --max-time 45 -o "${RUNNER_TEMP}/smoke-body" -w '%{http_code}' "${SITE_URL}${PATH_}")
-            CODE=$?
-            [ "${CODE}" = "0" ] || fail "Smoke test failed — curl error ${CODE} on ${PATH_}"
+            HTTP=$(curl -sS --max-time 45 -o "${RUNNER_TEMP}/smoke-body" -w '%{http_code}' "${SITE_URL}${PATH_}") \
+              || fail "Smoke test failed — curl error $? on ${PATH_}"
             [ "${HTTP}" = "200" ] || fail "Smoke test failed — ${PATH_} answered HTTP ${HTTP}"
             BODY=$(cat "${RUNNER_TEMP}/smoke-body")
             case "${BODY}" in
               *"No events yet"*|*"No releases yet"*|*"Status stream warming up"*|*"Nothing has been ingested"*)
                 fail "Smoke test failed — ${PATH_} rendered an EMPTY STATE. The origin is not reading the database." ;;
+            esac
+            # A release page must hold its ladder: a body with none of the texts above
+            # (an empty answer, an error page served with 200, the "temporarily
+            # unavailable" state of a failed read) is not a pass.
+            case "${PATH_}" in
+              */releases)
+                printf '%s' "${BODY}" | grep -q 'data-release-ladder="[1-9]' \
+                  || fail "Smoke test failed — ${PATH_} holds no release ladder." ;;
             esac
             echo "ok: ${PATH_} ($(printf '%s' "${BODY}" | wc -c) bytes)"
           done
