@@ -27,6 +27,7 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { PROVIDERS, type Provider } from "@/lib/providers";
 import { parseProviderParam } from "@/lib/provider-route";
 import { getProviderMeta } from "@/lib/provider-meta";
+import { notesRenderedInFull } from "@/lib/release-notes-budget";
 
 interface PageProps {
   params: Promise<{ provider: string }>;
@@ -60,8 +61,9 @@ export const dynamic = "force-dynamic";
 
 /** How many version groups the ladder renders. Claude Code ships several
  * releases a week, so 50 versions is roughly the last two months — older
- * releases are one click away on npm/GitHub. Bounding this also bounds the
- * MDX compilation work per render (one compile per event per version). */
+ * releases are one click away on npm/GitHub. This bounds the number of cards,
+ * not the size of the page: the notes themselves are bounded by
+ * notesRenderedInFull (src/lib/release-notes-budget.ts). */
 const MAX_VERSIONS = 50;
 
 async function loadReleases(provider: Provider): Promise<LoadResult<Event>> {
@@ -219,6 +221,7 @@ export default async function ReleasesPage({ params }: PageProps) {
   const result = await loadReleases(provider);
   const groups = groupByVersion(result ?? []).slice(0, MAX_VERSIONS);
   const components = mdxDocComponents(provider);
+  const full = notesRenderedInFull(groups);
 
   return (
     <Container>
@@ -297,6 +300,7 @@ export default async function ReleasesPage({ params }: PageProps) {
                             key={ev.id}
                             event={ev}
                             components={components}
+                            full={full.has(ev.id)}
                           />
                         ))}
                       </div>
@@ -315,9 +319,12 @@ export default async function ReleasesPage({ params }: PageProps) {
 function ReleaseBody({
   event,
   components,
+  full,
 }: {
   event: Event;
   components: ReturnType<typeof mdxDocComponents>;
+  /** False once the page's budget for notes is spent: the entry then links to them. */
+  full: boolean;
 }) {
   const meta = getSource(event.source);
   return (
@@ -337,7 +344,12 @@ function ReleaseBody({
           </a>
         ) : null}
       </div>
-      {event.bodyMd ? (
+      {event.bodyMd && !full ? (
+        <p className="text-ui-sm text-[var(--color-text-muted)]">
+          {event.title}
+          {event.url ? " — the full notes are at the source link." : null}
+        </p>
+      ) : event.bodyMd ? (
         <div className="prose prose-sm max-w-none">
           <MDXRemote source={sanitizeMdx(event.bodyMd)} components={components} />
         </div>
