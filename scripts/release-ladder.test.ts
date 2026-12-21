@@ -266,3 +266,46 @@ test("release ladder: stored text is never markup, a link is a plain web address
   const took = performance.now() - started;
   assert.ok(took < 2_000, `${3 * hostile.length} hostile notes took ${Math.round(took)} ms`);      // a page reads at most 150; measured at tens of milliseconds
 });
+
+test("release ladder: an entry with lines of its own points only to notes that were read to their end", () => {
+  // The changelog later dropped a line that the GitHub notes keep, and both run past the 40 lines that are read. The
+  // changelog's 40th line is the GitHub notes' 41st: it is in them, unread. "Apart from" must not name it.
+  const L = Array.from({ length: 45 }, (_, n) => `- change number ${n} of this version`);
+  const rows = () => [
+    row({ source: "claude_code_changelog", bodyMd: L.join("\n") }),
+    row({ source: "github_releases_claude_code", bodyMd: "## What's changed\n\n" + [L[0], "- A change the changelog later dropped", ...L.slice(1)].join("\n") }),
+  ];
+  for (const budget of [undefined, 3_000, 0]) {
+    const [g] = view(rows(), budget);
+    assert.equal(g!.entries.some((e) => e.sameAs !== null && e.apart > 0), false, `budget ${budget}`);
+    assert.doesNotMatch(html([g!]), /apart from/, `budget ${budget}`);
+  }
+  // Read to its end, the other entry can be pointed to with lines apart, as before.
+  const short = L.slice(0, 12);
+  const [whole] = view([
+    row({ source: "claude_code_changelog", bodyMd: [...short, "- Only in the changelog"].join("\n") }),
+    row({ source: "github_releases_claude_code", bodyMd: "## What's changed\n\n" + [...short, "- Only on GitHub", "- Also only on GitHub"].join("\n") }),
+  ]);
+  const folded = whole!.entries.find((e) => e.sameAs !== null);
+  assert.deepEqual([folded?.source, folded?.sameAs, folded?.lines, folded?.sameHidden], ["claude_code_changelog", "github_releases_claude_code", ["Only in the changelog"], false]);
+  assert.match(html([whole!]), /These notes are shown under [^<,]+, apart from:<\/p>/);
+});
+
+test("release ladder: comments in every short form, many unclosed openers, and a fence inside a quote or a list", () => {
+  assert.deepEqual(noteLines("- Fixed a crash <!---> on start\n- Faster <!--> start", false), { lines: ["Fixed a crash on start", "Faster start"], headings: [], more: false });
+  // Fifteen hundred unclosed openers on one line: read once, not once for each.
+  const started = performance.now();
+  const many = noteLines("- Added a flag " + "<!--".repeat(1_499), false);
+  assert.ok(performance.now() - started < 500, "a line of unclosed comment openers is read quickly");
+  assert.deepEqual([many.lines, many.more], [["Added a flag"], true]);
+  // A fence in a quote or a list item is a fence: what it holds is code, and a comment opener inside it opens nothing.
+  for (const prefix of ["> ", "- ", "1. "]) {
+    const notes = noteLines(["- Added comment support", prefix + "```md", prefix + "<!--", prefix + "```", "- Fixed a crash", "- Faster start <!-- perf -->"].join("\n"), false);
+    assert.deepEqual([notes.lines, notes.more], [["Added comment support", "Fixed a crash", "Faster start"], true], JSON.stringify(prefix));
+  }
+});
+
+test("release ladder: every text is charged the byte a leading dollar sign costs in the inline copy", () => {
+  assert.equal(pageCost(""), 1);
+  assert.equal(pageCost("$x"), pageCost("x$"));
+});

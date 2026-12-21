@@ -87,7 +87,7 @@ function ReleaseEntry({ entry, version }: { entry: EntryView; version: string })
       </div>
       {entry.sameAs ? (
         <p className="text-ui-sm text-[var(--color-text-muted)]">
-          {/* "Shown under" is said only when every line of these notes is on the page, here or there. Otherwise only
+          {/* "Shown under" is said only when every line read from these notes is on the page, here or there. Otherwise only
               what the comparison found: these lines are among the other entry's, which may hold more. */}
           {entry.sameHidden ? "These notes are among the notes from " : "These notes are shown under "}
           {getSource(entry.sameAs).longLabel}

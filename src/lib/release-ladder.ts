@@ -27,8 +27,8 @@ export interface EntryView {
   lines: string[];
   /** The notes go on past what is shown. */
   more: boolean;
-  /** The source, in the same version, whose entry shows these same notes. `apart` counts the lines of this entry
-   * that the other lacks; they are this entry's `lines`, unless the budget had no room for them. `sameHidden` says
+  /** The source, in the same version, whose notes hold these notes (and whose entry shows them, unless
+   * `sameHidden`). `apart` counts the lines of this entry that the other lacks; they are this entry's `lines`, unless the budget had no room for them. `sameHidden` says
    * that some line of this entry is on the page neither here nor under the other entry, so the page must not say the
    * other entry shows these notes. */
   sameAs: string | null;
@@ -226,9 +226,10 @@ function plainLine(raw: string): { text: string; cut: boolean; dropped: boolean 
     .replace(/\[([^\][]{1,300})\]\([^)\s[]{0,500}(?:\s+"[^"]{0,200}")?\)/g, "$1")
     .replace(/\[([^\][]{1,300})\]\[[^\][]{0,100}\]/g, "$1")
     .replace(/<(https?:\/\/[^<>\s]{1,300})>/g, "$1")
-    .replace(/<!--(?:-?>|[^]*?-->)/g, " ")
-    .replace(/<!--[^]*$/, () => {
-      dropped = true;
+    // One pattern for every comment: a whole one is removed, and the first unclosed one takes the rest of the line
+    // with it, so a line of many unclosed openers is read once and not once for each.
+    .replace(/<!--(?:-?>|[^]*?-->|([^]*)$)/g, (_all, tail?: string) => {
+      if (tail !== undefined) dropped = true;
       return " ";
     })
     .replace(/<(?:img|picture|video)(?:\s[^<>]{0,300})?\/?>/gi, () => {
@@ -290,7 +291,8 @@ export function noteLines(bodyMd: string | null, cut = false): { lines: string[]
       html = true;
       each = each.slice(end + 3);
     }
-    const mark = each.match(/^\s{0,3}(```|~~~)/)?.[1] ?? null;
+    // A fence may stand inside a quote or a list item, as a comment may.
+    const mark = each.match(/^\s{0,3}(?:> {0,4}|(?:[-*+]|\d{1,9}[.)]) {1,4})*(```|~~~)/)?.[1] ?? null;
     if (fence) {
       if (mark === fence) fence = null;
       continue;
@@ -337,7 +339,9 @@ export function noteLines(bodyMd: string | null, cut = false): { lines: string[]
  * budget ends, an entry is marked as shortened and keeps its link. Within a version, two sources often carry the same
  * notes under a different heading: an entry whose lines, headings aside, are all but one or two in another entry's
  * notes is not shown again. It names that entry and shows every line of its own that the other lacks, a heading
- * included, so that no line of it is left unsaid. If the entry it names was itself cut, it says it is shortened too.
+ * included, so that no line of it is left unsaid. If a line of it is then on the page neither here nor under the entry
+ * it names, it says so and says it is shortened. An entry with lines of its own names only an entry whose notes were
+ * read to their end: "apart from" says the other notes lack those lines, which only a whole reading can say.
  */
 export function ladderView(groups: ReleaseGroup[], budget: number = PAGE_BUDGET): GroupView[] {
   let left = budget;
@@ -385,7 +389,7 @@ export function ladderView(groups: ReleaseGroup[], budget: number = PAGE_BUDGET)
       };
       const twin = kept.find((k) => {
         const differ = apart(k).filter((l) => !titles.has(l)).length;
-        return body > 0 && differ <= 2 && body >= 3 * differ;
+        return body > 0 && differ <= 2 && body >= 3 * differ && (apart(k).length === 0 || !notes[k]!.more);
       });
       if (twin === undefined) {
         kept.push(i);
