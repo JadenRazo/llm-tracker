@@ -50,8 +50,9 @@ export const RELEASE_NOTE_CHARS = 6000;
  * encode the body again on the way out.
  */
 export const PAGE_BUDGET = 1_000_000;
-/** What one line of notes adds beyond its text: its list item, in the HTML and in the inline copy. */
-const LINE_COST = 120;
+/** What one line of notes adds beyond its text: its list item, in the HTML (29 bytes) and in the inline copy (about
+ * 90 with the reference the framework adds when it sends a long list in parts), with room to spare. */
+const LINE_COST = 160;
 const MAX_LINES = 40, MAX_LINE_CHARS = 300, MAX_TITLE_CHARS = 120, MAX_URL_CHARS = 300, MAX_VERSION_CHARS = 80;
 
 /**
@@ -72,7 +73,7 @@ export function pageCost(text: string): number {
 // ---- Versions ----------------------------------------------------------------
 
 // Bounded on purpose: a version is shown in two headings and used as a key, and it comes from stored text.
-const VERSION_RE = /(?<!\d)(\d{1,9}\.\d{1,9}\.\d{1,9}(?:-[a-z0-9.]+)?)/i;
+const VERSION_RE = /(?<!\d)(\d{1,9}\.\d{1,9}\.\d{1,9}(?!\d)(?:-[a-z0-9.]+)?)/i;
 
 /** The version a row is for: from its title, else from its external id. A version too long to be one is none. */
 export function extractVersion(ev: Pick<ReleaseRow, "title" | "externalId">): string | null {
@@ -195,6 +196,8 @@ function clip(text: string, max: number): { text: string; cut: boolean } {
 // Stands in for a code span while the rest of the line is read. Stored text cannot hold it.
 const HOLD = "\x00";
 
+const TAG = /<\/?(?:a|abbr|b|blockquote|br|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|ins|kbd|li|mark|ol|p|picture|pre|q|s|samp|small|source|span|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|u|ul|var|video)(?:\s[^<>]{0,300})?\/?>/gi;
+const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
 /**
  * One line of a note as plain text. `text` is "" when the line holds nothing to read (a rule, a table border, a link
  * definition); `dropped` says an image was left out. Code spans keep their text exactly: release notes name flags,
@@ -202,10 +205,9 @@ const HOLD = "\x00";
  * tags HTML defines are removed: `<Enter>` and `List<String>` are text. Every pattern here is bounded, stops at its
  * own opening character, or consumes the rest of the line on its first match, so no line takes long to read.
  */
-const TAG = /<\/?(?:a|abbr|b|blockquote|br|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|ins|kbd|li|mark|ol|p|picture|pre|q|s|samp|small|source|span|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|u|ul|var|video)(?:\s[^<>]{0,300})?\/?>/gi;
-const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
 function plainLine(raw: string): { text: string; cut: boolean; dropped: boolean } {
-  if (/^\s{0,3}\[[^\][]{1,300}\]:\s/.test(raw)) return { text: "", cut: false, dropped: false };
+  // Nothing to read in a line with no letter or digit: most such lines are blank, and a note may hold thousands.
+  if (!/[\p{L}\p{N}]/u.test(raw) || /^\s{0,3}\[[^\][]{1,300}\]:\s/.test(raw)) return { text: "", cut: false, dropped: false };
   const spans: string[] = [];
   let dropped = false;
   const text = raw
@@ -243,14 +245,15 @@ function plainLine(raw: string): { text: string; cut: boolean; dropped: boolean 
 
 /**
  * The lines of a note as plain text, at most MAX_LINES of them. `more` says the note holds more than is returned:
- * the query cut it (`cut`), lines or a long line were left out, or it holds fenced code or an image.
+ * the query cut it (`cut`), lines or a long line were left out, or it holds fenced code or an image. `headings` are
+ * the lines that were Markdown headings ("What's changed"): they title the notes and are not part of what changed.
  */
-export function noteLines(bodyMd: string | null, cut = false): { lines: string[]; more: boolean } {
-  if (!bodyMd) return { lines: [], more: false };
+export function noteLines(bodyMd: string | null, cut = false): { lines: string[]; more: boolean; headings: string[] } {
+  if (!bodyMd) return { lines: [], more: false, headings: [] };
   const raw = bodyMd.split(/\r?\n/);
   // A note cut by the query ends in the middle of a line: that line is not shown.
   if (cut && raw.length > 1) raw.pop();
-  const lines: string[] = [];
+  const lines: string[] = [], headings: string[] = [];
   let more = cut, fence: string | null = null;
   for (const each of raw) {
     const mark = each.match(/^\s{0,3}(```|~~~)/)?.[1] ?? null;
@@ -271,9 +274,10 @@ export function noteLines(bodyMd: string | null, cut = false): { lines: string[]
       break;
     }
     lines.push(line.text);
+    if (/^\s{0,3}#{1,6}\s/.test(each)) headings.push(line.text);
     if (line.cut) more = true;
   }
-  return { lines, more };
+  return { lines, more, headings };
 }
 
 // ---- What the page shows ------------------------------------------------------
@@ -283,8 +287,8 @@ export function noteLines(bodyMd: string | null, cut = false): { lines: string[]
  * Charged first, for every version and entry, is what identifies it: the version, the link and the title. They are
  * short enough that 50 versions of 150 entries always fit. The notes take what is left, newest version first; where the
  * budget ends, an entry is marked as shortened and keeps its link. Within a version, two sources often carry the same
- * notes under a different heading: an entry whose lines are all but one or two in another entry's notes is not shown
- * again. It names that entry and shows the lines that differ, so that no line of it is left unsaid.
+ * notes under a different heading: an entry whose lines, headings aside, are all but one or two in another entry's
+ * notes is not shown again. It names that entry and shows the lines that differ, so that no line of it is left unsaid.
  */
 export function ladderView(groups: ReleaseGroup[], budget: number = PAGE_BUDGET): GroupView[] {
   let left = budget;
@@ -324,7 +328,7 @@ export function ladderView(groups: ReleaseGroup[], budget: number = PAGE_BUDGET)
     for (const i of order) {
       const lines = notes[i]!.lines;
       const apart = (k: number) => {
-        const has = new Set(notes[k]!.lines);
+        const has = new Set([...notes[k]!.lines, ...notes[i]!.headings]);
         return lines.filter((l) => !has.has(l));
       };
       const twin = lines.length ? kept.find((k) => apart(k).length <= 2 && lines.length >= 3 * apart(k).length) : undefined;

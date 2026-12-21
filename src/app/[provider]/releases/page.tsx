@@ -101,7 +101,7 @@ export default async function ReleasesPage({ params }: PageProps) {
         icon={Terminal}
         eyebrow="RELEASES"
         title={meta.toolName}
-        description={`npm releases, CHANGELOG entries, and GitHub releases for ${meta.toolName} — newest first and merged by version. Notes are shown as plain text; each entry links to its source.`}
+        description={`Releases of ${meta.toolName}, newest first, merged by version from every source that lists them. Notes are shown as plain text, with a link to the source.`}
         actions={
           <>
             {meta.releaseLinks.map((link, i) => (

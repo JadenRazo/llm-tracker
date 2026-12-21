@@ -54,7 +54,7 @@ test("release ladder: a full page of the worst stored values stays far below the
     assert.equal(groups.reduce((n, g) => n + g.entries.length, 0), 150, name);
     // Every string the page shows was charged, and the charges fit the budget.
     const text = groups.flatMap((g) => [...Array.from({ length: 3 + g.entries.length }, () => g.version), ...g.entries.flatMap((e) => [e.url ?? "", e.title, ...e.lines])]);
-    const charged = text.reduce((n, s) => n + pageCost(s), 0) + 120 * groups.reduce((n, g) => n + g.entries.reduce((m, e) => m + e.lines.length, 0), 0);
+    const charged = text.reduce((n, s) => n + pageCost(s), 0) + 160 * groups.reduce((n, g) => n + g.entries.reduce((m, e) => m + e.lines.length, 0), 0);
     assert.ok(charged <= PAGE_BUDGET, `${name}: ${charged} charged`);
     // The markup around the text: the same page with every string emptied.
     const emptied = groups.map((g) => ({ ...g, entries: g.entries.map((e) => ({ ...e, title: "", lines: e.lines.map(() => "") })) }));
@@ -98,12 +98,13 @@ test("release ladder: notes that another source of the same version already show
   assert.deepEqual(g!.entries.map((e) => [e.source, e.lines.length, e.sameAs]), [
     ["npm_claude_code", 0, null], ["claude_code_changelog", 0, "github_releases_claude_code"], ["github_releases_claude_code", 4, null],
   ]);
-  assert.match(html([g!]), /Same notes as [^<,]+\.<\/p>/);
+  assert.match(html([g!]), /These notes are shown under [^<,]+\.<\/p>/);
   // Long notes are cut at different lines when one copy has a heading the other lacks: still one copy, and it says so.
   const long = Array.from({ length: 60 }, (_, n) => `- change ${n}`).join("\n");
   const [l] = view([row({ source: "claude_code_changelog", bodyMd: long }), row({ source: "github_releases_claude_code", bodyMd: "## What's changed\n\n" + long })]);
-  assert.deepEqual(l!.entries.map((e) => [e.lines.length, e.more, e.sameAs, e.apart]), [[40, true, null, 0], [1, true, "claude_code_changelog", 1]]);
-  assert.match(html([l!]), /Same notes as [^<,]+, apart from:<\/p><ul[^>]*><li class="break-words">What&#x27;s changed<\/li><\/ul>/);
+  assert.deepEqual(l!.entries.map((e) => [e.lines.length, e.more, e.sameAs, e.apart]), [[40, true, null, 0], [0, true, "claude_code_changelog", 0]]);
+  // The folded copy is itself shortened: it says so, under what it points to.
+  assert.match(html([l!]), /These notes are shown under [^<,]+\.<\/p><p[^>]*>Shortened here\. The link above has the full notes\.<\/p>/);
   // A line that only the folded entry holds is shown, not counted: nothing a source says is left off the page.
   const shared = Array.from({ length: 5 }, (_, n) => `- change ${n}`).join("\n");
   const [y] = view([
@@ -112,13 +113,14 @@ test("release ladder: notes that another source of the same version already show
   ]);
   assert.deepEqual(y!.entries.map((e) => [e.lines.length, e.sameAs, e.apart]), [[1, "github_releases_claude_code", 1], [7, null, 0]]);
   assert.deepEqual(y!.entries[0]!.lines, ["Yanked: upgrade to 2.1.1"]);
+  assert.match(html([y!]), /These notes are shown under [^<,]+, apart from:<\/p><ul[^>]*><li class="break-words">Yanked: upgrade to 2\.1\.1<\/li><\/ul>/);
   // With no room left for those lines they are counted, and the link is named as holding the full notes.
   const [z] = view([
     row({ source: "claude_code_changelog", bodyMd: shared + "\n- Yanked: upgrade to 2.1.1" }),
     row({ source: "github_releases_claude_code", bodyMd: "## What's changed\n\n" + shared + "\n\n**Full Changelog**: https://example.com/compare/a...b" }),
   ], 300);
   assert.deepEqual([z!.entries[0]!.lines.length, z!.entries[0]!.apart, z!.entries[0]!.more], [0, 1, true]);
-  assert.match(html([z!]), /Same notes as [^<,]+, apart from 1 line\.<\/p>/);
+  assert.match(html([z!]), /These notes are shown under [^<,]+, apart from 1 line\.<\/p>/);
   // Short notes that merely share a line are not the same notes.
   const [s] = view([row({ source: "claude_code_changelog", bodyMd: "- Bug fixes\n- Added a flag" }), row({ source: "github_releases_claude_code", bodyMd: "- Bug fixes\n- Removed a flag" })]);
   assert.deepEqual(s!.entries.map((e) => e.sameAs), [null, null]);
@@ -128,11 +130,12 @@ test("release ladder: notes that another source of the same version already show
 });
 
 test("release ladder: the lines of a note as plain text, and whether the note goes on", () => {
-  assert.deepEqual(noteLines(null), { lines: [], more: false });
+  const text = (notes: string | null, cut = false) => { const { lines, more } = noteLines(notes, cut); return { lines, more }; };
+  assert.deepEqual(noteLines(null), { lines: [], more: false, headings: [] });
   assert.deepEqual(noteLines("## Fixes\n\n- Fixed a **crash** in `parse()`.\n- See [the guide](https://example.com/guide \"Guide\").\r\n"),
-    { lines: ["Fixes", "Fixed a crash in parse().", "See the guide."], more: false });
+    { lines: ["Fixes", "Fixed a crash in parse().", "See the guide."], more: false, headings: ["Fixes"] });
   // Code spans keep their text exactly; emphasis, escapes, quotes, links and rules do not show as Markdown.
-  assert.deepEqual(noteLines([
+  assert.deepEqual(text([
     "- Added `mcp__github__create_pull_request(repo:acme*)`, `list[i][j]` and `<details>` for snake_case_name and \\_literal\\_",
     "> **Note:** see [the *guide*][g], [`--flag`](https://example.com/f), **`--bold`** or <b>here</b> at <https://example.com/x>",
     "---", "| --- | :-: |", "[g]: https://example.com/guide", "2. __Bold__ and _soft_ (*both*).",
@@ -142,24 +145,24 @@ test("release ladder: the lines of a note as plain text, and whether the note go
     "Bold and soft (both).",
   ], more: false });
   // Only the tags HTML defines are removed; a star or underscore that opens nothing is kept; common entities are read.
-  assert.deepEqual(noteLines("- Press <Enter> to accept a List<String>, <kbd>Tab</kbd> to skip\n- Globs like *.ts and *.js, snake_case and _private are kept\n- Tom &amp; Jerry&nbsp;&lt;3").lines,
+  assert.deepEqual(text("- Press <Enter> to accept a List<String>, <kbd>Tab</kbd> to skip\n- Globs like *.ts and *.js, snake_case and _private are kept\n- Tom &amp; Jerry&nbsp;&lt;3").lines,
     ["Press <Enter> to accept a List<String>, Tab to skip", "Globs like *.ts and *.js, snake_case and _private are kept", "Tom & Jerry <3"]);
   // Line endings of either kind; a comment left open on its line.
-  assert.deepEqual(noteLines("- one <!-- hidden -->shown\r\n- two <!-- never closed\r\n- three\r\n"), { lines: ["one shown", "two", "three"], more: false });
-  assert.deepEqual(noteLines("- See <img src=\"x.png\" alt=\"shot\"> here"), { lines: ["See here"], more: true });
+  assert.deepEqual(text("- one <!-- hidden -->shown\r\n- two <!-- never closed\r\n- three\r\n"), { lines: ["one shown", "two", "three"], more: false });
+  assert.deepEqual(text("- See <img src=\"x.png\" alt=\"shot\"> here"), { lines: ["See here"], more: true });
   // What is left out is said: fenced code (closed or not, either marker), an image, lines past the last, a long line.
-  assert.deepEqual(noteLines("Before\n```sh\nrm -rf x\n```\nAfter"), { lines: ["Before", "After"], more: true });
-  assert.deepEqual(noteLines("Before\n~~~\ncode\n```\nstill code"), { lines: ["Before"], more: true });
+  assert.deepEqual(text("Before\n```sh\nrm -rf x\n```\nAfter"), { lines: ["Before", "After"], more: true });
+  assert.deepEqual(text("Before\n~~~\ncode\n```\nstill code"), { lines: ["Before"], more: true });
   assert.deepEqual(noteLines("Use ``` to open a fence\nAfter").lines.length, 2);
-  assert.deepEqual(noteLines("- See ![the shot](https://example.com/s.png) here"), { lines: ["See here"], more: true });
-  assert.deepEqual(noteLines(Array.from({ length: 40 }, (_, i) => `- change ${i}`).join("\n")).more, false);
+  assert.deepEqual(text("- See ![the shot](https://example.com/s.png) here"), { lines: ["See here"], more: true });
+  assert.deepEqual(text(Array.from({ length: 40 }, (_, i) => `- change ${i}`).join("\n")).more, false);
   const many = noteLines(Array.from({ length: 41 }, (_, i) => `- change ${i}`).join("\n"));
   assert.deepEqual([many.lines.length, many.more], [40, true]);
-  assert.deepEqual(noteLines("- " + "a😀".repeat(200)), { lines: ["a😀".repeat(150) + "…"], more: true });
-  assert.deepEqual(noteLines("- " + "a😀".repeat(150)), { lines: ["a😀".repeat(150)], more: false });
+  assert.deepEqual(text("- " + "a😀".repeat(200)), { lines: ["a😀".repeat(150) + "…"], more: true });
+  assert.deepEqual(text("- " + "a😀".repeat(150)), { lines: ["a😀".repeat(150)], more: false });
   // A note the query cut: its last, partial line is not shown. One that was not cut keeps its last line.
-  assert.deepEqual(noteLines("- first change\n- second cha", true), { lines: ["first change"], more: true });
-  assert.deepEqual(noteLines("- first change\n- second change", false), { lines: ["first change", "second change"], more: false });
+  assert.deepEqual(text("- first change\n- second cha", true), { lines: ["first change"], more: true });
+  assert.deepEqual(text("- first change\n- second change", false), { lines: ["first change", "second change"], more: false });
 });
 
 test("release ladder: a version comes from the title, then the external id, and is never long", () => {
@@ -172,6 +175,8 @@ test("release ladder: a version comes from the title, then the external id, and 
   assert.equal(v("Nightly", "repo:v1.2.3-" + "a".repeat(32_000)), null);          // too long to be a version: no group, not a shorter one
   assert.equal(v("9".repeat(100_000)), null);
   assert.equal(v("1234567890.1.2"), null);
+  assert.equal(v("0.1.2504301751"), null);                                         // a number too long is not cut to a shorter one
+  assert.equal(v("0.1.250430175-beta.1"), "0.1.250430175-beta.1");
 });
 
 test("release ladder: stored text is never markup, a link is a plain web address, and hostile notes are read quickly", () => {
@@ -184,7 +189,7 @@ test("release ladder: stored text is never markup, a link is a plain web address
   assert.match(markup, /data-release-ladder="claude" data-release-entries="2"/);
   assert.equal(markup.match(/data-release-entry="/g)!.length, 2);
 
-  const hostile = ["[", "[a](", "![", "<a", "<a ", "<!--", "`", "*", "*a", "_", "_a", "**a", "[a][", "\\", "> ", "9", "&amp"]
+  const hostile = ["\n", "-\n", "[", "[a](", "![", "<a", "<a ", "<!--", "`", "*", "*a", "_", "_a", "**a", "[a][", "\\", "> ", "9", "&amp"]
     .flatMap((unit) => [unit.repeat(Math.ceil(RELEASE_NOTE_CHARS / unit.length)), unit.repeat(Math.ceil(RELEASE_NOTE_CHARS / unit.length)) + "\r", unit.repeat(Math.ceil(RELEASE_NOTE_CHARS / unit.length)) + String.fromCharCode(0x2028) + "x"]);
   const started = performance.now();
   for (let i = 0; i < 3; i++) for (const notes of hostile) noteLines(notes);

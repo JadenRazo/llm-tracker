@@ -87,7 +87,7 @@ function ReleaseEntry({ entry, version }: { entry: EntryView; version: string })
       </div>
       {entry.sameAs ? (
         <p className="text-ui-sm text-[var(--color-text-muted)]">
-          Same notes as {getSource(entry.sameAs).longLabel}
+          These notes are shown under {getSource(entry.sameAs).longLabel}
           {entry.apart === 0
             ? "."
             : entry.lines.length === entry.apart
@@ -106,7 +106,7 @@ function ReleaseEntry({ entry, version }: { entry: EntryView; version: string })
           {entry.title}
         </p>
       )}
-      {entry.more && !entry.sameAs ? (
+      {entry.more ? (
         <p className="mt-2 text-meta text-[var(--color-text-muted)]">
           {entry.url ? "Shortened here. The link above has the full notes." : "Shortened here."}
         </p>
