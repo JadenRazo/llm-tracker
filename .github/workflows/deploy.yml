@@ -33,11 +33,18 @@ jobs:
     # 30, not 20: `aws cloudfront wait invalidation-completed` polls for up to
     # ~10 minutes on top of the arm64 image build.
     timeout-minutes: 30
-    # Run only when CI on main succeeded, or on manual dispatch.
+    # Run only when CI succeeded for a push to main of this repository, or on
+    # manual dispatch. The branch name alone does not say that: CI also runs on
+    # pull requests, and a pull request from a fork whose branch is called
+    # "main" arrives here with head_branch "main" and its own commit as
+    # head_sha. This job checks out head_sha and assumes the deploy role, so
+    # it must never run for a commit that is not on this repository's main.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'main')
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     steps:
       - name: Resolve deploy SHA
         id: sha

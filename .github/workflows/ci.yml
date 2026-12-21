@@ -48,6 +48,9 @@ jobs:
           restore-keys: |
             nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
 
+      - name: Deploy runs only for this repository's pushes to main
+        run: npm run check:deploy-guard
+
       - name: Typecheck
         run: npm run typecheck
 
