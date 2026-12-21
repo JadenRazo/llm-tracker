@@ -87,7 +87,9 @@ function ReleaseEntry({ entry, version }: { entry: EntryView; version: string })
       </div>
       {entry.sameAs ? (
         <p className="text-ui-sm text-[var(--color-text-muted)]">
-          These notes are shown under {getSource(entry.sameAs).longLabel}
+          {/* "Shown under" is only said where the other entry shows them: with no room left it shows none. */}
+          {entry.sameHidden ? "These are the same notes as under " : "These notes are shown under "}
+          {getSource(entry.sameAs).longLabel}
           {entry.apart === 0
             ? "."
             : entry.lines.length === entry.apart

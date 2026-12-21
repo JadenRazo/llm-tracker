@@ -28,9 +28,11 @@ export interface EntryView {
   /** The notes go on past what is shown. */
   more: boolean;
   /** The source, in the same version, whose entry shows these same notes. `apart` counts the lines of this entry
-   * that the other lacks; they are this entry's `lines`, unless the budget had no room for them. */
+   * that the other lacks; they are this entry's `lines`, unless the budget had no room for them. `sameHidden` says
+   * the page had no room for any line of the other entry: the notes are the same, and neither entry shows them. */
   sameAs: string | null;
   apart: number;
+  sameHidden: boolean;
 }
 export interface GroupView {
   version: string;
@@ -53,7 +55,7 @@ export const PAGE_BUDGET = 1_000_000;
 /** What one line of notes adds beyond its text: its list item, in the HTML (29 bytes) and in the inline copy (about
  * 90 with the reference the framework adds when it sends a long list in parts), with room to spare. */
 const LINE_COST = 160;
-const MAX_LINES = 40, MAX_LINE_CHARS = 300, MAX_TITLE_CHARS = 120, MAX_URL_CHARS = 300, MAX_VERSION_CHARS = 80;
+const MAX_LINES = 40, MAX_HEADINGS = 10, MAX_LINE_CHARS = 300, MAX_TITLE_CHARS = 120, MAX_URL_CHARS = 300, MAX_VERSION_CHARS = 80;
 
 /**
  * An upper bound on the bytes a piece of text adds to the page. Text is sent twice: escaped in the HTML, and again in
@@ -243,11 +245,22 @@ function plainLine(raw: string): { text: string; cut: boolean; dropped: boolean 
   return { ...clip(text, MAX_LINE_CHARS), dropped };
 }
 
+// A line that opens a comment the way a block of HTML opens: at the start of the line, or of the text of a quote or
+// list item, behind at most three spaces. Each alternative consumes a character, so the pattern is linear.
+const OPENS_COMMENT = /^ {0,3}(?:> ?|(?:[-*+]|\d{1,9}[.)]) +)*<!--/;
+/** Where the last comment on a line opens, if it does not close on that line; -1 otherwise. */
+function unclosedComment(line: string): number {
+  const at = line.lastIndexOf("<!--");
+  return at >= 0 && line.indexOf("-->", at) < 0 ? at : -1;
+}
+
 /**
- * The lines of a note as plain text, at most MAX_LINES of them. `more` says the note holds more than is returned:
- * the query cut it (`cut`), lines or a long line were left out, or it holds fenced code, an image or a video.
- * `headings` are the lines that were Markdown headings ("What's changed"). A comment that opens a line and closes on a
- * later one is not shown, as on the source's own page.
+ * The lines of a note as plain text: at most MAX_LINES of them, and besides those at most MAX_HEADINGS headings.
+ * `more` says the note holds more than is returned: the query cut it (`cut`), lines or a long line were left out, or
+ * it holds fenced code, an image or a video. `headings` are the lines that were Markdown headings ("What's changed");
+ * they are counted apart so that a copy of the same notes under a heading is the fuller one, not a different one.
+ * A comment that opens a line and closes on a later one is not shown, as on the source's own page; what follows its
+ * end on the closing line is text again.
  */
 export function noteLines(bodyMd: string | null, cut = false): { lines: string[]; more: boolean; headings: string[] } {
   if (!bodyMd) return { lines: [], more: false, headings: [] };
@@ -256,18 +269,19 @@ export function noteLines(bodyMd: string | null, cut = false): { lines: string[]
   if (cut && raw.length > 1) raw.pop();
   const lines: string[] = [], headings: string[] = [];
   let more = cut, fence: string | null = null, comment = false;
-  for (const each of raw) {
+  for (let each of raw) {
+    // Text that stands where the source's page prints HTML as it is: there an opened comment runs on.
+    let html = false;
     if (comment) {
-      if (each.includes("-->")) comment = false;
-      continue;
+      const end = each.indexOf("-->");
+      if (end < 0) continue;
+      comment = false;
+      html = true;
+      each = each.slice(end + 3);
     }
     const mark = each.match(/^\s{0,3}(```|~~~)/)?.[1] ?? null;
     if (fence) {
       if (mark === fence) fence = null;
-      continue;
-    }
-    if (/^\s{0,3}<!--/.test(each) && !each.includes("-->")) {
-      comment = true;
       continue;
     }
     if (mark) {
@@ -275,15 +289,27 @@ export function noteLines(bodyMd: string | null, cut = false): { lines: string[]
       more = true;
       continue;
     }
+    if (html || OPENS_COMMENT.test(each)) {
+      const at = unclosedComment(each);
+      if (at >= 0) {
+        comment = true;
+        each = each.slice(0, at);
+      }
+    }
     const line = plainLine(each);
     if (line.dropped) more = true;
     if (!line.text) continue;
-    if (lines.length === MAX_LINES) {
+    const heading = /^\s{0,3}#{1,6}\s/.test(each);
+    if (heading && headings.length === MAX_HEADINGS) {
+      more = true;
+      continue;
+    }
+    if (!heading && lines.length - headings.length === MAX_LINES) {
       more = true;
       break;
     }
     lines.push(line.text);
-    if (/^\s{0,3}#{1,6}\s/.test(each)) headings.push(line.text);
+    if (heading) headings.push(line.text);
     if (line.cut) more = true;
   }
   // A comment that never closes hides the rest of the note: say that there is more.
@@ -328,6 +354,7 @@ export function ladderView(groups: ReleaseGroup[], budget: number = PAGE_BUDGET)
         more: false,
         sameAs: null,
         apart: 0,
+        sameHidden: false,
       };
     }),
   }));
@@ -374,7 +401,10 @@ export function ladderView(groups: ReleaseGroup[], budget: number = PAGE_BUDGET)
       }
     });
     // "Shown under X" is only true of the lines X shows: where the budget cut X, the entry that names it is cut too.
-    for (const [i, twin] of twins) if (views[at]!.entries[twin]!.lines.length < show[twin]!.length) views[at]!.entries[i]!.more = true;
+    for (const [i, twin] of twins) {
+      const shown = views[at]!.entries[twin]!.lines.length;
+      if (shown < show[twin]!.length) Object.assign(views[at]!.entries[i]!, { more: true, sameHidden: shown === 0 });
+    }
   });
   return views;
 }
