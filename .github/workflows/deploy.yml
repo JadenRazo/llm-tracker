@@ -314,8 +314,10 @@ jobs:
             # deploys checked between 2026-12-12 and 2026-12-18, and this step printed "ok".
             # One retry, so that a single slow first answer does not fail a deploy
             # that has already shipped; a page that is too large fails both times.
+            # It waits 15 s: a CDN keeps an error answer for 10 s unless told otherwise,
+            # and a sooner retry could be handed the first answer again.
             rm -f "${RUNNER_TEMP}/smoke-body"
-            HTTP=$(curl -sS --max-time 45 --retry 1 --retry-delay 5 -o "${RUNNER_TEMP}/smoke-body" -w '%{http_code}' "${SITE_URL}${PATH_}") \
+            HTTP=$(curl -sS --max-time 45 --retry 1 --retry-delay 15 -o "${RUNNER_TEMP}/smoke-body" -w '%{http_code}' "${SITE_URL}${PATH_}") \
               || fail "Smoke test failed — curl error $? on ${PATH_}"
             [ "${HTTP}" = "200" ] || fail "Smoke test failed — ${PATH_} answered HTTP ${HTTP}"
             [ -f "${RUNNER_TEMP}/smoke-body" ] || fail "Smoke test failed — ${PATH_} answered with no body"

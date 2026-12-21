@@ -102,9 +102,34 @@ test("release ladder: notes that another source of the same version already show
   // Long notes are cut at different lines when one copy has a heading the other lacks: still one copy, and it says so.
   const long = Array.from({ length: 60 }, (_, n) => `- change ${n}`).join("\n");
   const [l] = view([row({ source: "claude_code_changelog", bodyMd: long }), row({ source: "github_releases_claude_code", bodyMd: "## What's changed\n\n" + long })]);
-  assert.deepEqual(l!.entries.map((e) => [e.lines.length, e.more, e.sameAs, e.apart]), [[40, true, null, 0], [0, true, "claude_code_changelog", 0]]);
-  // The folded copy is itself shortened: it says so, under what it points to.
-  assert.match(html([l!]), /These notes are shown under [^<,]+\.<\/p><p[^>]*>Shortened here\. The link above has the full notes\.<\/p>/);
+  assert.deepEqual(l!.entries.map((e) => [e.lines, e.more, e.sameAs, e.apart]), [[l!.entries[0]!.lines, true, null, 0], [["What's changed"], true, "claude_code_changelog", 1]]);
+  assert.equal(l!.entries[0]!.lines.length, 40);
+  // The folded copy is itself shortened: it says so, under what it points to and the heading only it has.
+  assert.match(html([l!]), /These notes are shown under [^<,]+, apart from:<\/p><ul[^>]*><li class="break-words">What&#x27;s changed<\/li><\/ul><p[^>]*>Shortened here\. The link above has the full notes\.<\/p>/);
+  // A heading only the folded entry has is a line like any other: it is shown. It does not decide whether notes are the same.
+  const [w] = view([
+    row({ source: "claude_code_changelog", bodyMd: notes }),
+    row({ source: "github_releases_claude_code", bodyMd: "## Do not use this release: it was pulled\n- Added a flag\n- Fixed a crash" }),
+  ]);
+  assert.deepEqual(w!.entries.map((e) => [e.lines, e.sameAs, e.apart]), [
+    [["Added a flag", "Fixed a crash", "Faster start"], null, 0], [["Do not use this release: it was pulled"], "claude_code_changelog", 1],
+  ]);
+  assert.match(html([w!]), /apart from:<\/p><ul[^>]*><li class="break-words">Do not use this release: it was pulled<\/li>/);
+  // Headings over one line of its own are not "the same notes" as longer notes they share nothing with.
+  const [b] = view([
+    row({ source: "claude_code_changelog", bodyMd: notes }),
+    row({ source: "github_releases_claude_code", bodyMd: "## What's changed\n### Breaking\n- Removed --legacy" }),
+  ]);
+  assert.deepEqual(b!.entries.map((e) => [e.lines.length, e.sameAs]), [[3, null], [3, null]]);
+  // Notes that are only headings are shown as they are.
+  const [h] = view([row({ source: "claude_code_changelog", bodyMd: notes }), row({ source: "github_releases_claude_code", bodyMd: "## What's changed" })]);
+  assert.deepEqual(h!.entries.map((e) => [e.lines.length, e.sameAs]), [[3, null], [1, null]]);
+  // Where the budget cut the entry that is pointed to, the entry pointing to it says it is shortened and names the full notes.
+  const big = Array.from({ length: 30 }, (_, n) => `- change number ${n} of this version`).join("\n");
+  const [c] = view([row({ source: "claude_code_changelog", bodyMd: big }), row({ source: "github_releases_claude_code", bodyMd: big + "\n- one more" })], 3_000);
+  assert.ok(c!.entries[1]!.lines.length < 31 && c!.entries[1]!.more);
+  assert.deepEqual([c!.entries[0]!.sameAs, c!.entries[0]!.lines.length, c!.entries[0]!.more], ["github_releases_claude_code", 0, true]);
+  assert.equal(html([c!]).match(/full notes<span class="sr-only">/g)!.length, 2);
   // A line that only the folded entry holds is shown, not counted: nothing a source says is left off the page.
   const shared = Array.from({ length: 5 }, (_, n) => `- change ${n}`).join("\n");
   const [y] = view([
@@ -150,6 +175,13 @@ test("release ladder: the lines of a note as plain text, and whether the note go
   // Line endings of either kind; a comment left open on its line.
   assert.deepEqual(text("- one <!-- hidden -->shown\r\n- two <!-- never closed\r\n- three\r\n"), { lines: ["one shown", "two", "three"], more: false });
   assert.deepEqual(text("- See <img src=\"x.png\" alt=\"shot\"> here"), { lines: ["See here"], more: true });
+  assert.deepEqual(text("- Demo <video src=\"x.mp4\" controls></video> here"), { lines: ["Demo here"], more: true });
+  assert.deepEqual(text("<picture><source srcset=\"x.webp\"></picture>\n- After"), { lines: ["After"], more: true });
+  // A comment that opens a line and closes on a later one is not shown; one that never closes hides the rest, and that is said.
+  assert.deepEqual(text("- one\n<!--\nInternal: do not publish\n-->\n- two"), { lines: ["one", "two"], more: false });
+  assert.deepEqual(text("- one\n  <!-- Internal:\ndo not publish --> tail\n- two"), { lines: ["one", "two"], more: false });
+  assert.deepEqual(text("- one\n<!-- never closed\n- two"), { lines: ["one"], more: true });
+  assert.deepEqual(text("- one\n```\n<!--\n```\n- two"), { lines: ["one", "two"], more: true });
   // What is left out is said: fenced code (closed or not, either marker), an image, lines past the last, a long line.
   assert.deepEqual(text("Before\n```sh\nrm -rf x\n```\nAfter"), { lines: ["Before", "After"], more: true });
   assert.deepEqual(text("Before\n~~~\ncode\n```\nstill code"), { lines: ["Before"], more: true });
