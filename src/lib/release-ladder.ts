@@ -27,7 +27,8 @@ export interface EntryView {
   lines: string[];
   /** The notes go on past what is shown. */
   more: boolean;
-  /** The source, in the same version, whose entry shows these same notes, and how many of this entry's lines it lacks. */
+  /** The source, in the same version, whose entry shows these same notes. `apart` counts the lines of this entry
+   * that the other lacks; they are this entry's `lines`, unless the budget had no room for them. */
   sameAs: string | null;
   apart: number;
 }
@@ -197,9 +198,12 @@ const HOLD = "\x00";
 /**
  * One line of a note as plain text. `text` is "" when the line holds nothing to read (a rule, a table border, a link
  * definition); `dropped` says an image was left out. Code spans keep their text exactly: release notes name flags,
- * tags and identifiers in them, and those hold the characters Markdown uses for emphasis, links and HTML. Every
- * pattern here is bounded or stops at its own opening character, so no line takes long to read.
+ * tags and identifiers in them, and those hold the characters Markdown uses for emphasis, links and HTML. Only the
+ * tags HTML defines are removed: `<Enter>` and `List<String>` are text. Every pattern here is bounded, stops at its
+ * own opening character, or consumes the rest of the line on its first match, so no line takes long to read.
  */
+const TAG = /<\/?(?:a|abbr|b|blockquote|br|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|ins|kbd|li|mark|ol|p|picture|pre|q|s|samp|small|source|span|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|u|ul|var|video)(?:\s[^<>]{0,300})?\/?>/gi;
+const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
 function plainLine(raw: string): { text: string; cut: boolean; dropped: boolean } {
   if (/^\s{0,3}\[[^\][]{1,300}\]:\s/.test(raw)) return { text: "", cut: false, dropped: false };
   const spans: string[] = [];
@@ -216,13 +220,18 @@ function plainLine(raw: string): { text: string; cut: boolean; dropped: boolean 
     .replace(/\[([^\][]{1,300})\]\([^)\s[]{0,500}(?:\s+"[^"]{0,200}")?\)/g, "$1")
     .replace(/\[([^\][]{1,300})\]\[[^\][]{0,100}\]/g, "$1")
     .replace(/<(https?:\/\/[^<>\s]{1,300})>/g, "$1")
-    .replace(/<!--.*?(?:-->|$)/g, " ")
-    .replace(/<\/?[a-zA-Z][^<>]{0,300}>/g, " ")
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/(^|[\s(])__([^_]+)__(?=$|[\s).,;:!?])/g, "$1$2")
-    .replace(/(^|[\s(])\*([^*]+)\*/g, "$1$2")
-    .replace(/(^|[\s(])_([^_]+)_(?=$|[\s).,;:!?])/g, "$1$2")
+    .replace(/<!--[^]*?(?:-->|$)/g, " ")
+    .replace(/<img(?:\s[^<>]{0,300})?\/?>/gi, () => {
+      dropped = true;
+      return " ";
+    })
+    .replace(TAG, " ")
+    .replace(/\*\*(?=\S)([^*]+?)(?<=\S)\*\*/g, "$1")
+    .replace(/(^|[\s(])__(?=\S)([^_]+?)(?<=\S)__(?=$|[\s).,;:!?])/g, "$1$2")
+    .replace(/(^|[\s(])\*(?=\S)([^*]+?)(?<=\S)\*/g, "$1$2")
+    .replace(/(^|[\s(])_(?=\S)([^_]+?)(?<=\S)_(?=$|[\s).,;:!?])/g, "$1$2")
     .replace(/\\([\\`*_{}[\]()#+\-.!<>|~])/g, "$1")
+    .replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (_, name: string) => ENTITY[name]!)
     .split(HOLD)
     .map((part, i) => (i % 2 === 1 ? (spans[Number(part)] ?? "") : part))
     .join("")
@@ -238,7 +247,7 @@ function plainLine(raw: string): { text: string; cut: boolean; dropped: boolean 
  */
 export function noteLines(bodyMd: string | null, cut = false): { lines: string[]; more: boolean } {
   if (!bodyMd) return { lines: [], more: false };
-  const raw = bodyMd.split("\n");
+  const raw = bodyMd.split(/\r?\n/);
   // A note cut by the query ends in the middle of a line: that line is not shown.
   if (cut && raw.length > 1) raw.pop();
   const lines: string[] = [];
@@ -275,7 +284,7 @@ export function noteLines(bodyMd: string | null, cut = false): { lines: string[]
  * short enough that 50 versions of 150 entries always fit. The notes take what is left, newest version first; where the
  * budget ends, an entry is marked as shortened and keeps its link. Within a version, two sources often carry the same
  * notes under a different heading: an entry whose lines are all but one or two in another entry's notes is not shown
- * again. It names that entry and says how many of its lines differ.
+ * again. It names that entry and shows the lines that differ, so that no line of it is left unsaid.
  */
 export function ladderView(groups: ReleaseGroup[], budget: number = PAGE_BUDGET): GroupView[] {
   let left = budget;
@@ -284,8 +293,8 @@ export function ladderView(groups: ReleaseGroup[], budget: number = PAGE_BUDGET)
     left -= cost;
     return true;
   };
-  // A version is sent three times: two headings, one key.
-  for (const g of groups) left -= 3 * pageCost(g.version);
+  // A version is sent in two headings and a key, and once more in the name of each entry's link.
+  for (const g of groups) left -= (3 + g.events.length) * pageCost(g.version);
 
   const views = groups.map((g): GroupView => ({
     version: g.version,
@@ -311,28 +320,37 @@ export function ladderView(groups: ReleaseGroup[], budget: number = PAGE_BUDGET)
     const notes = g.events.map((ev) => noteLines(ev.bodyMd, ev.bodyCut));
     // The fullest notes first, so that a shorter copy of them is the one shown as "the same".
     const order = notes.map((_, i) => i).sort((a, b) => notes[b]!.lines.length - notes[a]!.lines.length || a - b);
-    const kept: number[] = [];
+    const kept: number[] = [], show = notes.map((note) => note.lines);
     for (const i of order) {
       const lines = notes[i]!.lines;
       const apart = (k: number) => {
         const has = new Set(notes[k]!.lines);
-        return lines.filter((l) => !has.has(l)).length;
+        return lines.filter((l) => !has.has(l));
       };
-      const twin = lines.length ? kept.find((k) => apart(k) <= 2 && lines.length >= 3 * apart(k)) : undefined;
-      if (twin === undefined) kept.push(i);
-      else Object.assign(views[at]!.entries[i]!, { sameAs: g.events[twin]!.source, apart: apart(twin), more: notes[i]!.more });
+      const twin = lines.length ? kept.find((k) => apart(k).length <= 2 && lines.length >= 3 * apart(k).length) : undefined;
+      if (twin === undefined) {
+        kept.push(i);
+        continue;
+      }
+      show[i] = apart(twin);
+      Object.assign(views[at]!.entries[i]!, { sameAs: g.events[twin]!.source, apart: show[i]!.length });
     }
-    for (const i of kept.sort((a, b) => a - b)) {
-      const entry = views[at]!.entries[i]!, note = notes[i]!;
-      entry.more = note.more;
-      for (const line of note.lines) {
+    views[at]!.entries.forEach((entry, i) => {
+      entry.more = notes[i]!.more;
+      // The lines that set an entry apart from its twin are shown together or counted, never in part.
+      if (entry.sameAs) {
+        if (spend(show[i]!.reduce((cost, line) => cost + LINE_COST + pageCost(line), 0))) entry.lines = show[i]!;
+        else entry.more = true;
+        return;
+      }
+      for (const line of show[i]!) {
         if (!spend(LINE_COST + pageCost(line))) {
           entry.more = true;
           break;
         }
         entry.lines.push(line);
       }
-    }
+    });
   });
   return views;
 }

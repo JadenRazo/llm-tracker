@@ -88,15 +88,20 @@ function ReleaseEntry({ entry, version }: { entry: EntryView; version: string })
       {entry.sameAs ? (
         <p className="text-ui-sm text-[var(--color-text-muted)]">
           Same notes as {getSource(entry.sameAs).longLabel}
-          {entry.apart > 0 ? `, apart from ${entry.apart} ${entry.apart === 1 ? "line" : "lines"}` : ""}.
+          {entry.apart === 0
+            ? "."
+            : entry.lines.length === entry.apart
+              ? ", apart from:"
+              : `, apart from ${entry.apart} ${entry.apart === 1 ? "line" : "lines"}.`}
         </p>
-      ) : entry.lines.length > 0 ? (
+      ) : null}
+      {entry.lines.length > 0 ? (
         <ul className="list-disc space-y-1 pl-5 text-ui-sm text-[var(--color-text-muted)]">
           {entry.lines.map((line, i) => (
             <li key={i} className="break-words">{line}</li>
           ))}
         </ul>
-      ) : (
+      ) : entry.sameAs ? null : (
         <p className="break-words text-ui-sm text-[var(--color-text-muted)]">
           {entry.title}
         </p>
