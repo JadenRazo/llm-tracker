@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ReleaseLadder } from "@/components/release-ladder";
+import { MAX_VERSIONS, PAGE_BUDGET, RELEASE_NOTE_CHARS, extractVersion, groupByVersion, ladderView, noteLines, pageCost, type GroupView, type ReleaseRow } from "@/lib/release-ladder";
+
+const date = new Date("2026-12-01T12:00:00Z");
+let nextId = 1;
+const row = (values: Partial<ReleaseRow>): ReleaseRow => ({
+  id: nextId++, source: "claude_code_changelog", title: "v2.1.0", url: "https://example.com/notes/2.1.0",
+  externalId: "2.1.0", bodyMd: null, bodyCut: false, publishedAt: date, detectedAt: date, ...values,
+});
+const SOURCES = ["npm_claude_code", "claude_code_changelog", "github_releases_claude_code"];
+const html = (groups: GroupView[]) => renderToStaticMarkup(createElement(ReleaseLadder, { provider: "claude", groups }));
+const view = (rows: ReleaseRow[], budget?: number) => ladderView(groupByVersion(rows).slice(0, MAX_VERSIONS), budget);
+/** What the page's query hands over for a note. */
+const fetched = (notes: string) => ({ bodyMd: Array.from(notes).slice(0, RELEASE_NOTE_CHARS).join(""), bodyCut: Array.from(notes).length > RELEASE_NOTE_CHARS });
+
+// The response of the function that renders the page may not exceed 6 MB (6,291,456 bytes). The page sends its text
+// twice, in the HTML and in an inline copy, and the function's adapter may encode the whole body once more. A full page
+// of the worst stored values must therefore stay under 3 MB by this count: the HTML as rendered, its markup again twice
+// over for the inline copy, and the budget for the text.
+const LIMIT = 3_000_000;
+/** A page of 50 versions from three sources, every stored value as long as its column allows. */
+function fullPage(line: (version: number, source: number, n: number) => string, url: string, title = "t".repeat(5_000)): ReleaseRow[] {
+  return Array.from({ length: 50 }, (_, v) => SOURCES.map((source, s) => row({
+    source, title: `${title} v9.9.${v}-${"z".repeat(70)}`, externalId: "none", url,
+    ...fetched(Array.from({ length: 400 }, (_, n) => line(v, s, n)).join("\n")),
+  }))).flat();
+}
+const WORST: Record<string, (v: number, s: number, n: number) => string> = {
+  "ampersands": (v, s, n) => `- a${v}.${s}.${n} ${"&".repeat(290)}`,
+  "quotes": (v, s, n) => `- a${v}.${s}.${n} ${'"'.repeat(290)}`,
+  "apostrophes and angle brackets": (v, s, n) => `- a${v}.${s}.${n} ${"'>".repeat(145)}`,
+  "backslashes": (v, s, n) => `- a${v}.${s}.${n} ${"\\\\".repeat(290)}`,
+  "multibyte text": (v, s, n) => `- a${v}.${s}.${n} ${"😀漢".repeat(145)}`,
+  "short lines": (v, s, n) => `- a${v}.${s}.${n}`,
+  "the same notes from every source": (v, _s, n) => `- a${v}.${n} ${"&".repeat(290)}`,
+};
+
+test("release ladder: a full page of the worst stored values stays far below the response limit", () => {
+  for (const [name, line] of Object.entries(WORST)) {
+    const groups = view(fullPage(line, "https://example.com/?" + "&".repeat(279)));
+    assert.equal(groups.length, 50, name);
+    assert.equal(groups.reduce((n, g) => n + g.entries.length, 0), 150, name);
+    // Every string the page shows was charged, and the charges fit the budget.
+    const text = groups.flatMap((g) => [g.version, g.version, g.version, ...g.entries.flatMap((e) => [e.url ?? "", e.title, ...e.lines])]);
+    const charged = text.reduce((n, s) => n + pageCost(s), 0) + 120 * groups.reduce((n, g) => n + g.entries.reduce((m, e) => m + e.lines.length, 0), 0);
+    assert.ok(charged <= PAGE_BUDGET, `${name}: ${charged} charged`);
+    // The markup around the text: the same page with every string emptied.
+    const emptied = groups.map((g) => ({ ...g, entries: g.entries.map((e) => ({ ...e, title: "", lines: e.lines.map(() => "") })) }));
+    const markup = Buffer.byteLength(html(emptied)), rendered = Buffer.byteLength(html(groups));
+    assert.ok(rendered - markup <= charged, `${name}: the text took ${rendered - markup} bytes of HTML, ${charged} were charged`);
+    assert.ok(rendered + 2 * markup + PAGE_BUDGET < LIMIT, `${name}: ${rendered} bytes of HTML, ${markup} of them markup`);
+  }
+});
+
+test("release ladder: pageCost stands above what a character costs in the HTML and in the inline copy", () => {
+  // The inline copy is JSON inside a JSON string, with &, < and > each written as a six-byte escape.
+  const inline = (s: string) => Buffer.byteLength(JSON.stringify(JSON.stringify(s)).slice(3, -3).replace(/[&<>]/g, "x".repeat(6)));
+  const inHtml = (s: string) => Buffer.byteLength(renderToStaticMarkup(createElement("p", null, s))) - 7;
+  for (const s of ["plain text", "&&&&", "<<>>", '""""', "''''", "\\\\\\\\", "😀漢é", "a&b<c>d\"e'f\\g"]) {
+    assert.ok(pageCost(s) >= inHtml(s) + inline(s), `${JSON.stringify(s)}: ${pageCost(s)} charged, ${inHtml(s)} + ${inline(s)} sent`);
+  }
+});
+
+test("release ladder: the budget is spent on the newest versions first, and an entry it cuts says so and keeps its link", () => {
+  const rows = [3, 2, 1].flatMap((v) => [row({ title: `v1.0.${v}`, externalId: "none", bodyMd: Array.from({ length: 30 }, (_, n) => `- change ${v}.${n}`).join("\n") })]);
+  const all = view(rows);
+  assert.deepEqual(all.map((g) => [g.version, g.entries[0]!.lines.length, g.entries[0]!.more]), [["1.0.3", 30, false], ["1.0.2", 30, false], ["1.0.1", 30, false]]);
+  const tight = view(rows, 6_000);
+  assert.equal(tight[0]!.entries[0]!.lines.length, 30);
+  assert.ok(tight[1]!.entries[0]!.lines.length < 30 && tight[1]!.entries[0]!.more);
+  assert.deepEqual([tight[2]!.entries[0]!.lines.length, tight[2]!.entries[0]!.more, tight[2]!.entries[0]!.url], [0, true, "https://example.com/notes/2.1.0"]);
+  const markup = html(tight);
+  assert.match(markup, /full notes<span class="sr-only"> for v1\.0\.1, [^<]+, opens in a new tab<\/span><span aria-hidden="true"> ↗<\/span>/);
+  assert.match(markup, /Shortened here\. The link above has the full notes\./);
+  // With no budget at all the page still names every version.
+  assert.deepEqual(view(rows, 0).map((g) => g.version), ["1.0.3", "1.0.2", "1.0.1"]);
+});
+
+test("release ladder: notes that another source of the same version already shows are shown once", () => {
+  const notes = "- Added a flag\n- Fixed a crash\n- Faster start";
+  const [g] = view([
+    row({ source: "npm_claude_code", bodyMd: null }),
+    row({ source: "claude_code_changelog", bodyMd: notes }),
+    row({ source: "github_releases_claude_code", bodyMd: "## What's changed\n\n" + notes }),
+  ]);
+  assert.deepEqual(g!.entries.map((e) => [e.source, e.lines.length, e.sameAs]), [
+    ["npm_claude_code", 0, null], ["claude_code_changelog", 0, "github_releases_claude_code"], ["github_releases_claude_code", 4, null],
+  ]);
+  assert.match(html([g!]), /Same notes as [^<,]+\./);
+  // Long notes are cut at different lines when one copy has a heading the other lacks: still one copy, and it says so.
+  const long = Array.from({ length: 60 }, (_, n) => `- change ${n}`).join("\n");
+  const [l] = view([row({ source: "claude_code_changelog", bodyMd: long }), row({ source: "github_releases_claude_code", bodyMd: "## What's changed\n\n" + long })]);
+  assert.deepEqual(l!.entries.map((e) => [e.lines.length, e.more, e.sameAs, e.apart]), [[40, true, null, 0], [0, true, "claude_code_changelog", 1]]);
+  assert.match(html([l!]), /Same notes as [^<,]+, apart from 1 line\./);
+  // Short notes that merely share a line are not the same notes.
+  const [s] = view([row({ source: "claude_code_changelog", bodyMd: "- Bug fixes\n- Added a flag" }), row({ source: "github_releases_claude_code", bodyMd: "- Bug fixes\n- Removed a flag" })]);
+  assert.deepEqual(s!.entries.map((e) => e.sameAs), [null, null]);
+  // Notes that differ are both shown.
+  const [d] = view([row({ source: "claude_code_changelog", bodyMd: "- Added a flag" }), row({ source: "github_releases_claude_code", bodyMd: "- Fixed a crash" })]);
+  assert.deepEqual(d!.entries.map((e) => [e.lines, e.sameAs]), [[["Added a flag"], null], [["Fixed a crash"], null]]);
+});
+
+test("release ladder: the lines of a note as plain text, and whether the note goes on", () => {
+  assert.deepEqual(noteLines(null), { lines: [], more: false });
+  assert.deepEqual(noteLines("## Fixes\n\n- Fixed a **crash** in `parse()`.\n- See [the guide](https://example.com/guide \"Guide\").\r\n"),
+    { lines: ["Fixes", "Fixed a crash in parse().", "See the guide."], more: false });
+  // Code spans keep their text exactly; emphasis, escapes, quotes, links and rules do not show as Markdown.
+  assert.deepEqual(noteLines([
+    "- Added `mcp__github__create_pull_request(repo:acme*)`, `list[i][j]` and `<details>` for snake_case_name and \\_literal\\_",
+    "> **Note:** see [the *guide*][g], [`--flag`](https://example.com/f), **`--bold`** or <b>here</b> at <https://example.com/x>",
+    "---", "| --- | :-: |", "[g]: https://example.com/guide", "2. __Bold__ and _soft_ (*both*).",
+  ].join("\n")), { lines: [
+    "Added mcp__github__create_pull_request(repo:acme*), list[i][j] and <details> for snake_case_name and _literal_",
+    "Note: see the guide, --flag, --bold or here at https://example.com/x",
+    "Bold and soft (both).",
+  ], more: false });
+  // What is left out is said: fenced code (closed or not, either marker), an image, lines past the last, a long line.
+  assert.deepEqual(noteLines("Before\n```sh\nrm -rf x\n```\nAfter"), { lines: ["Before", "After"], more: true });
+  assert.deepEqual(noteLines("Before\n~~~\ncode\n```\nstill code"), { lines: ["Before"], more: true });
+  assert.deepEqual(noteLines("Use ``` to open a fence\nAfter").lines.length, 2);
+  assert.deepEqual(noteLines("- See ![the shot](https://example.com/s.png) here"), { lines: ["See here"], more: true });
+  assert.deepEqual(noteLines(Array.from({ length: 40 }, (_, i) => `- change ${i}`).join("\n")).more, false);
+  const many = noteLines(Array.from({ length: 41 }, (_, i) => `- change ${i}`).join("\n"));
+  assert.deepEqual([many.lines.length, many.more], [40, true]);
+  assert.deepEqual(noteLines("- " + "a😀".repeat(200)), { lines: ["a😀".repeat(150) + "…"], more: true });
+  assert.deepEqual(noteLines("- " + "a😀".repeat(150)), { lines: ["a😀".repeat(150)], more: false });
+  // A note the query cut: its last, partial line is not shown. One that was not cut keeps its last line.
+  assert.deepEqual(noteLines("- first change\n- second cha", true), { lines: ["first change"], more: true });
+  assert.deepEqual(noteLines("- first change\n- second change", false), { lines: ["first change", "second change"], more: false });
+});
+
+test("release ladder: a version comes from the title, then the external id, and is never long", () => {
+  const v = (title: string, externalId = "none") => extractVersion({ title, externalId });
+  assert.equal(v("v2.1.353"), "2.1.353");
+  assert.equal(v("Release 0.148.0-alpha.11 of the CLI"), "0.148.0-alpha.11");
+  assert.equal(v("Nightly", "google-gemini/gemini-cli:v0.25.0-nightly.20261218.abc123"), "0.25.0-nightly.20261218.abc123");
+  assert.equal(v("x".repeat(5_000) + " v1.2.34"), "1.2.34");                        // wherever it stands in a long title
+  assert.equal(v("no version here"), null);
+  assert.equal(v("Nightly", "repo:v1.2.3-" + "a".repeat(32_000)), null);          // too long to be a version: no group, not a shorter one
+  assert.equal(v("9".repeat(100_000)), null);
+  assert.equal(v("1234567890.1.2"), null);
+});
+
+test("release ladder: stored text is never markup, a link is a plain web address, and hostile notes are read quickly", () => {
+  const [g] = view([
+    row({ bodyMd: 'x <script>alert(1)</script> <img src=x onerror="y"> "quoted" & more\n[click](javascript:alert(1))', url: "javascript:alert(1)" }),
+    row({ source: "github_releases_claude_code", bodyMd: "- fine", url: "https://example.com/a b" }),
+  ]);
+  const markup = html([g!]);
+  assert.ok(!markup.includes("<script") && !markup.includes("<img") && !markup.includes("javascript:") && !markup.includes("<a "));
+  assert.match(markup, /data-release-ladder="claude" data-release-entries="2"/);
+  assert.equal(markup.match(/data-release-entry="/g)!.length, 2);
+
+  const hostile = ["[", "[a](", "![", "<a", "<!--", "`", "*", "_", "**a", "[a][", "\\", "> ", "9"].map((unit) => unit.repeat(Math.ceil(RELEASE_NOTE_CHARS / unit.length)));
+  const started = performance.now();
+  for (let i = 0; i < 12; i++) for (const notes of hostile) noteLines(notes);
+  extractVersion({ title: "1.".repeat(50_000), externalId: "9".repeat(100_000) });
+  const took = performance.now() - started;
+  assert.ok(took < 2_000, `156 hostile notes took ${Math.round(took)} ms`);      // a page reads at most 150; measured at tens of milliseconds
+});

@@ -1,0 +1,338 @@
+import type { Event } from "@/lib/db/schema";
+
+// The release ladder: which stored rows make a version, and what the page shows of each.
+//
+// The page is rendered per request by a Lambda function whose response may not exceed 6 MB. On 2026-12-20 the full
+// notes of 50 versions, rendered from Markdown, came to 7.8 MB of HTML: every reader that did not ask for gzip, the
+// deploy smoke test among them, received HTTP 500. What Markdown renders to has no bound that can be computed before
+// rendering it (a reference link expands to its whole destination each time it is used), so the notes are shown as
+// plain text, and the text is charged against one budget for the page before anything is rendered.
+
+/** What the ladder reads of one stored row. `bodyMd` is the start of the notes; `bodyCut` says they go on. */
+export type ReleaseRow = Pick<Event, "id" | "source" | "title" | "url" | "externalId" | "bodyMd" | "publishedAt" | "detectedAt"> & { bodyCut: boolean };
+
+export interface ReleaseGroup {
+  version: string;
+  events: ReleaseRow[];
+  date: Date | null;
+  latest: Date | null;
+}
+
+/** What one entry shows. Every string in it has been charged to the page's budget. */
+export interface EntryView {
+  id: number;
+  source: string;
+  url: string | null;
+  title: string;
+  lines: string[];
+  /** The notes go on past what is shown. */
+  more: boolean;
+  /** The source, in the same version, whose entry shows these same notes, and how many of this entry's lines it lacks. */
+  sameAs: string | null;
+  apart: number;
+}
+export interface GroupView {
+  version: string;
+  date: Date | null;
+  sources: string[];
+  entries: EntryView[];
+}
+
+/** Version groups shown, and rows read from each source. Claude Code ships several releases a week, so 50 versions is
+ * roughly the last two months; older releases are one click away on npm and GitHub. */
+export const MAX_VERSIONS = 50;
+/** Characters of each note that the page's query reads. */
+export const RELEASE_NOTE_CHARS = 6000;
+/**
+ * Bytes that the page's stored text may add to the response, counted by pageCost. With the fixed markup of at most 150
+ * entries this keeps the whole page near 2 MB at worst: a third of the limit, because the function's adapter may
+ * encode the body again on the way out.
+ */
+export const PAGE_BUDGET = 1_000_000;
+/** What one line of notes adds beyond its text: its list item, in the HTML and in the inline copy. */
+const LINE_COST = 120;
+const MAX_LINES = 40, MAX_LINE_CHARS = 300, MAX_TITLE_CHARS = 120, MAX_URL_CHARS = 300, MAX_VERSION_CHARS = 80;
+
+/**
+ * An upper bound on the bytes a piece of text adds to the page. Text is sent twice: escaped in the HTML, and again in
+ * the inline copy the framework adds for hydration, where it is escaped a second way. The costliest character is "&":
+ * five bytes in the HTML and six in the inline copy. Ten bytes on top of both plain copies covers each such character.
+ */
+export function pageCost(text: string): number {
+  let bytes = 0, special = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    bytes += c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+    if (c === 38 || c === 60 || c === 62 || c === 34 || c === 39 || c === 92) special++;
+  }
+  return 2 * bytes + 10 * special;
+}
+
+// ---- Versions ----------------------------------------------------------------
+
+// Bounded on purpose: a version is shown in two headings and used as a key, and it comes from stored text.
+const VERSION_RE = /(?<!\d)(\d{1,9}\.\d{1,9}\.\d{1,9}(?:-[a-z0-9.]+)?)/i;
+
+/** The version a row is for: from its title, else from its external id. A version too long to be one is none. */
+export function extractVersion(ev: Pick<ReleaseRow, "title" | "externalId">): string | null {
+  const version = ev.title.match(VERSION_RE)?.[1] ?? ev.externalId?.match(VERSION_RE)?.[1];
+  return version && version.length <= MAX_VERSION_CHARS ? version : null;
+}
+
+/** Source display order within a group: npm first, then CHANGELOG, then GitHub. */
+function sourceRank(source: string): number {
+  if (source.includes("npm")) return 0;
+  if (source.includes("changelog")) return 1;
+  return 2;
+}
+
+export function groupByVersion(rows: ReleaseRow[]): ReleaseGroup[] {
+  const groups = new Map<string, ReleaseGroup>();
+
+  for (const ev of rows) {
+    const version = extractVersion(ev);
+    if (!version) continue;
+
+    const existing = groups.get(version);
+    const published = ev.publishedAt ?? ev.detectedAt;
+
+    if (!existing) {
+      groups.set(version, {
+        version,
+        events: [ev],
+        date: published,
+        latest: published,
+      });
+      continue;
+    }
+
+    existing.events.push(ev);
+    if (published) {
+      if (!existing.date || published.getTime() < existing.date.getTime()) {
+        existing.date = published;
+      }
+      if (!existing.latest || published.getTime() > existing.latest.getTime()) {
+        existing.latest = published;
+      }
+    }
+  }
+
+  for (const g of groups.values()) {
+    g.events.sort((a, b) => sourceRank(a.source) - sourceRank(b.source));
+  }
+
+  // Order the ladder by VERSION, not by timestamp. Sorting by "newest event in
+  // the group" made the order depend on when we happened to scrape each row —
+  // claude_code_changelog carries no upstream publish date at all, so its groups
+  // sorted by detection time and a bulk re-ingest reshuffled the whole page into
+  // an arbitrary order. A release ladder that is not in version order is not a
+  // ladder. Timestamp remains the tie-breaker for versions that compare equal.
+  return Array.from(groups.values()).sort((a, b) => {
+    const byVersion = compareVersionsDesc(a.version, b.version);
+    if (byVersion !== 0) return byVersion;
+    return (b.latest?.getTime() ?? 0) - (a.latest?.getTime() ?? 0);
+  });
+}
+
+/**
+ * SemVer-ish descending comparison. Numeric segments compare numerically;
+ * a release outranks any prerelease of the same version ("0.148.0" >
+ * "0.148.0-alpha.11"), and prerelease identifiers compare per SemVer §11
+ * (numeric identifiers below alphanumeric ones, field by field).
+ */
+function compareVersionsDesc(a: string, b: string): number {
+  const parse = (v: string) => {
+    const [core, ...rest] = v.split("-");
+    const nums = core!.split(".").map((n) => Number.parseInt(n, 10) || 0);
+    return { nums, pre: rest.join("-") };
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+
+  for (let i = 0; i < Math.max(pa.nums.length, pb.nums.length); i++) {
+    const d = (pb.nums[i] ?? 0) - (pa.nums[i] ?? 0);
+    if (d !== 0) return d;
+  }
+
+  // Same core version: a release beats a prerelease.
+  if (!pa.pre && pb.pre) return -1;
+  if (pa.pre && !pb.pre) return 1;
+  if (!pa.pre && !pb.pre) return 0;
+
+  const fa = pa.pre.split(".");
+  const fb = pb.pre.split(".");
+  for (let i = 0; i < Math.max(fa.length, fb.length); i++) {
+    const x = fa[i];
+    const y = fb[i];
+    if (x === undefined) return -1; // fewer fields sorts lower → later in desc
+    if (y === undefined) return 1;
+    const nx = /^\d+$/.test(x) ? Number(x) : null;
+    const ny = /^\d+$/.test(y) ? Number(y) : null;
+    if (nx !== null && ny !== null) {
+      if (nx !== ny) return ny - nx;
+    } else if (nx !== null) {
+      return 1; // numeric identifiers have lower precedence
+    } else if (ny !== null) {
+      return -1;
+    } else if (x !== y) {
+      return x < y ? 1 : -1;
+    }
+  }
+  return 0;
+}
+
+// ---- Notes as plain text ------------------------------------------------------
+
+/** At most `max` characters of `text`, cut between characters and marked when cut. */
+function clip(text: string, max: number): { text: string; cut: boolean } {
+  if (text.length <= max) return { text, cut: false };
+  const chars = Array.from(text.slice(0, max * 2 + 2));
+  if (chars.length <= max) return { text, cut: false };
+  return { text: chars.slice(0, max).join("").trimEnd() + "…", cut: true };
+}
+
+// Stands in for a code span while the rest of the line is read. Stored text cannot hold it.
+const HOLD = "\x00";
+
+/**
+ * One line of a note as plain text. `text` is "" when the line holds nothing to read (a rule, a table border, a link
+ * definition); `dropped` says an image was left out. Code spans keep their text exactly: release notes name flags,
+ * tags and identifiers in them, and those hold the characters Markdown uses for emphasis, links and HTML. Every
+ * pattern here is bounded or stops at its own opening character, so no line takes long to read.
+ */
+function plainLine(raw: string): { text: string; cut: boolean; dropped: boolean } {
+  if (/^\s{0,3}\[[^\][]{1,300}\]:\s/.test(raw)) return { text: "", cut: false, dropped: false };
+  const spans: string[] = [];
+  let dropped = false;
+  const text = raw
+    .replaceAll(HOLD, "")
+    .replace(/`([^`]*)`/g, (_, code: string) => HOLD + String(spans.push(code) - 1) + HOLD)
+    .replace(/^\s*(?:>\s?)*/, "")
+    .replace(/^\s*(?:#{1,6}\s+|[-*+]\s+|\d{1,9}[.)]\s+)/, "")
+    .replace(/!\[[^\][]{0,300}\]\([^)\s[]{0,500}(?:\s+"[^"]{0,200}")?\)/g, () => {
+      dropped = true;
+      return " ";
+    })
+    .replace(/\[([^\][]{1,300})\]\([^)\s[]{0,500}(?:\s+"[^"]{0,200}")?\)/g, "$1")
+    .replace(/\[([^\][]{1,300})\]\[[^\][]{0,100}\]/g, "$1")
+    .replace(/<(https?:\/\/[^<>\s]{1,300})>/g, "$1")
+    .replace(/<!--.*?(?:-->|$)/g, " ")
+    .replace(/<\/?[a-zA-Z][^<>]{0,300}>/g, " ")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/(^|[\s(])__([^_]+)__(?=$|[\s).,;:!?])/g, "$1$2")
+    .replace(/(^|[\s(])\*([^*]+)\*/g, "$1$2")
+    .replace(/(^|[\s(])_([^_]+)_(?=$|[\s).,;:!?])/g, "$1$2")
+    .replace(/\\([\\`*_{}[\]()#+\-.!<>|~])/g, "$1")
+    .split(HOLD)
+    .map((part, i) => (i % 2 === 1 ? (spans[Number(part)] ?? "") : part))
+    .join("")
+    .replace(/[\s\p{Cc}]+/gu, " ")
+    .trim();
+  if (!/[\p{L}\p{N}]/u.test(text)) return { text: "", cut: false, dropped };
+  return { ...clip(text, MAX_LINE_CHARS), dropped };
+}
+
+/**
+ * The lines of a note as plain text, at most MAX_LINES of them. `more` says the note holds more than is returned:
+ * the query cut it (`cut`), lines or a long line were left out, or it holds fenced code or an image.
+ */
+export function noteLines(bodyMd: string | null, cut = false): { lines: string[]; more: boolean } {
+  if (!bodyMd) return { lines: [], more: false };
+  const raw = bodyMd.split("\n");
+  // A note cut by the query ends in the middle of a line: that line is not shown.
+  if (cut && raw.length > 1) raw.pop();
+  const lines: string[] = [];
+  let more = cut, fence: string | null = null;
+  for (const each of raw) {
+    const mark = each.match(/^\s{0,3}(```|~~~)/)?.[1] ?? null;
+    if (fence) {
+      if (mark === fence) fence = null;
+      continue;
+    }
+    if (mark) {
+      fence = mark;
+      more = true;
+      continue;
+    }
+    const line = plainLine(each);
+    if (line.dropped) more = true;
+    if (!line.text) continue;
+    if (lines.length === MAX_LINES) {
+      more = true;
+      break;
+    }
+    lines.push(line.text);
+    if (line.cut) more = true;
+  }
+  return { lines, more };
+}
+
+// ---- What the page shows ------------------------------------------------------
+
+/**
+ * The ladder as the page shows it, with all stored text charged to one budget (see PAGE_BUDGET and pageCost).
+ * Charged first, for every version and entry, is what identifies it: the version, the link and the title. They are
+ * short enough that 50 versions of 150 entries always fit. The notes take what is left, newest version first; where the
+ * budget ends, an entry is marked as shortened and keeps its link. Within a version, two sources often carry the same
+ * notes under a different heading: an entry whose lines are all but one or two in another entry's notes is not shown
+ * again. It names that entry and says how many of its lines differ.
+ */
+export function ladderView(groups: ReleaseGroup[], budget: number = PAGE_BUDGET): GroupView[] {
+  let left = budget;
+  const spend = (cost: number) => {
+    if (cost > left) return false;
+    left -= cost;
+    return true;
+  };
+  // A version is sent three times: two headings, one key.
+  for (const g of groups) left -= 3 * pageCost(g.version);
+
+  const views = groups.map((g): GroupView => ({
+    version: g.version,
+    date: g.date,
+    sources: Array.from(new Set(g.events.map((e) => e.source))),
+    entries: g.events.map((ev): EntryView => {
+      const url = ev.url && ev.url.length <= MAX_URL_CHARS && /^https?:\/\/[\x21-\x7e]+$/.test(ev.url) ? ev.url : null;
+      const title = clip(ev.title.replace(/[\s\p{Cc}]+/gu, " ").trim(), MAX_TITLE_CHARS).text;
+      return {
+        id: ev.id,
+        source: ev.source,
+        url: url && spend(pageCost(url)) ? url : null,
+        title: spend(pageCost(title)) ? title : "",
+        lines: [],
+        more: false,
+        sameAs: null,
+        apart: 0,
+      };
+    }),
+  }));
+
+  groups.forEach((g, at) => {
+    const notes = g.events.map((ev) => noteLines(ev.bodyMd, ev.bodyCut));
+    // The fullest notes first, so that a shorter copy of them is the one shown as "the same".
+    const order = notes.map((_, i) => i).sort((a, b) => notes[b]!.lines.length - notes[a]!.lines.length || a - b);
+    const kept: number[] = [];
+    for (const i of order) {
+      const lines = notes[i]!.lines;
+      const apart = (k: number) => {
+        const has = new Set(notes[k]!.lines);
+        return lines.filter((l) => !has.has(l)).length;
+      };
+      const twin = lines.length ? kept.find((k) => apart(k) <= 2 && lines.length >= 3 * apart(k)) : undefined;
+      if (twin === undefined) kept.push(i);
+      else Object.assign(views[at]!.entries[i]!, { sameAs: g.events[twin]!.source, apart: apart(twin), more: notes[i]!.more });
+    }
+    for (const i of kept.sort((a, b) => a - b)) {
+      const entry = views[at]!.entries[i]!, note = notes[i]!;
+      entry.more = note.more;
+      for (const line of note.lines) {
+        if (!spend(LINE_COST + pageCost(line))) {
+          entry.more = true;
+          break;
+        }
+        entry.lines.push(line);
+      }
+    }
+  });
+  return views;
+}
