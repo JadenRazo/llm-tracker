@@ -29,7 +29,8 @@ export interface EntryView {
   more: boolean;
   /** The source, in the same version, whose entry shows these same notes. `apart` counts the lines of this entry
    * that the other lacks; they are this entry's `lines`, unless the budget had no room for them. `sameHidden` says
-   * the page had no room for any line of the other entry: the notes are the same, and neither entry shows them. */
+   * that some line of this entry is on the page neither here nor under the other entry, so the page must not say the
+   * other entry shows these notes. */
   sameAs: string | null;
   apart: number;
   sameHidden: boolean;
@@ -69,7 +70,8 @@ export function pageCost(text: string): number {
     bytes += c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
     if (c === 38 || c === 60 || c === 62 || c === 34 || c === 39 || c === 92) special++;
   }
-  return 2 * bytes + 10 * special;
+  // One more for a text that opens with "$", which the inline copy writes twice.
+  return 2 * bytes + 10 * special + 1;
 }
 
 // ---- Versions ----------------------------------------------------------------
@@ -202,7 +204,7 @@ const TAG = /<\/?(?:a|abbr|b|blockquote|br|code|dd|del|details|div|dl|dt|em|h[1-
 const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
 /**
  * One line of a note as plain text. `text` is "" when the line holds nothing to read (a rule, a table border, a link
- * definition); `dropped` says an image or a video was left out. Code spans keep their text exactly: release notes name flags,
+ * definition); `dropped` says an image, a video or the text behind an unclosed comment was left out. Code spans keep their text exactly: release notes name flags,
  * tags and identifiers in them, and those hold the characters Markdown uses for emphasis, links and HTML. Only the
  * tags HTML defines are removed: `<Enter>` and `List<String>` are text. Every pattern here is bounded, stops at its
  * own opening character, or consumes the rest of the line on its first match, so no line takes long to read.
@@ -224,7 +226,11 @@ function plainLine(raw: string): { text: string; cut: boolean; dropped: boolean 
     .replace(/\[([^\][]{1,300})\]\([^)\s[]{0,500}(?:\s+"[^"]{0,200}")?\)/g, "$1")
     .replace(/\[([^\][]{1,300})\]\[[^\][]{0,100}\]/g, "$1")
     .replace(/<(https?:\/\/[^<>\s]{1,300})>/g, "$1")
-    .replace(/<!--[^]*?(?:-->|$)/g, " ")
+    .replace(/<!--(?:-?>|[^]*?-->)/g, " ")
+    .replace(/<!--[^]*$/, () => {
+      dropped = true;
+      return " ";
+    })
     .replace(/<(?:img|picture|video)(?:\s[^<>]{0,300})?\/?>/gi, () => {
       dropped = true;
       return " ";
@@ -246,12 +252,14 @@ function plainLine(raw: string): { text: string; cut: boolean; dropped: boolean 
 }
 
 // A line that opens a comment the way a block of HTML opens: at the start of the line, or of the text of a quote or
-// list item, behind at most three spaces. Each alternative consumes a character, so the pattern is linear.
-const OPENS_COMMENT = /^ {0,3}(?:> ?|(?:[-*+]|\d{1,9}[.)]) +)*<!--/;
-/** Where the last comment on a line opens, if it does not close on that line; -1 otherwise. */
+// list item, behind at most three spaces (five or more after a list marker make it code). Each alternative opens with
+// a different character and every repeat is bounded, so the pattern is linear.
+const OPENS_COMMENT = /^ {0,3}(?:> {0,4}|(?:[-*+]|\d{1,9}[.)]) {1,4})*<!--/;
+/** Where the last comment on a line opens, if it does not close on that line; -1 otherwise. A code span is text. */
 function unclosedComment(line: string): number {
-  const at = line.lastIndexOf("<!--");
-  return at >= 0 && line.indexOf("-->", at) < 0 ? at : -1;
+  const read = line.replace(/`[^`]*`/g, (span) => " ".repeat(span.length));
+  const at = read.lastIndexOf("<!--");
+  return at >= 0 && read.indexOf("-->", at) < 0 ? at : -1;
 }
 
 /**
@@ -260,7 +268,10 @@ function unclosedComment(line: string): number {
  * it holds fenced code, an image or a video. `headings` are the lines that were Markdown headings ("What's changed");
  * they are counted apart so that a copy of the same notes under a heading is the fuller one, not a different one.
  * A comment that opens a line and closes on a later one is not shown, as on the source's own page; what follows its
- * end on the closing line is text again.
+ * end on the closing line is text again. A comment left open in the middle of a line is read the same way, and the
+ * note then says it holds more: the source's page shows such a line as text unless the comment closes in the same
+ * paragraph, and this reader does not follow paragraphs. Known limit, on the side of showing: where the source's page
+ * would go on hiding text after a "-->" that Markdown escaped, this reader shows it.
  */
 export function noteLines(bodyMd: string | null, cut = false): { lines: string[]; more: boolean; headings: string[] } {
   if (!bodyMd) return { lines: [], more: false, headings: [] };
@@ -289,12 +300,12 @@ export function noteLines(bodyMd: string | null, cut = false): { lines: string[]
       more = true;
       continue;
     }
-    if (html || OPENS_COMMENT.test(each)) {
-      const at = unclosedComment(each);
-      if (at >= 0) {
-        comment = true;
-        each = each.slice(0, at);
-      }
+    const at = unclosedComment(each);
+    if (at >= 0) {
+      // Opened in the middle of a line, it may be text on the source's page: what is hidden from here on is said.
+      if (!html && !OPENS_COMMENT.test(each)) more = true;
+      comment = true;
+      each = each.slice(0, at);
     }
     const line = plainLine(each);
     if (line.dropped) more = true;
@@ -400,10 +411,11 @@ export function ladderView(groups: ReleaseGroup[], budget: number = PAGE_BUDGET)
         entry.lines.push(line);
       }
     });
-    // "Shown under X" is only true of the lines X shows: where the budget cut X, the entry that names it is cut too.
+    // "Shown under X" is only true of the lines X shows. Where a line of this entry is on the page neither among its
+    // own lines nor among X's, the entry is cut too, and does not say that X shows its notes.
     for (const [i, twin] of twins) {
-      const shown = views[at]!.entries[twin]!.lines.length;
-      if (shown < show[twin]!.length) Object.assign(views[at]!.entries[i]!, { more: true, sameHidden: shown === 0 });
+      const entry = views[at]!.entries[i]!, onPage = new Set([...entry.lines, ...views[at]!.entries[twin]!.lines]);
+      if (notes[i]!.lines.some((line) => !onPage.has(line))) Object.assign(entry, { more: true, sameHidden: true });
     }
   });
   return views;
