@@ -306,14 +306,46 @@ jobs:
           for PATH_ in / /claude/changelog /openai/changelog /gemini/changelog \
                        /claude/releases /openai/releases /gemini/releases \
                        /claude/status /openai/status /gemini/status; do
-            BODY=$(curl -sS --max-time 45 "${SITE_URL}${PATH_}")
-            CODE=$?
-            [ "${CODE}" = "0" ] || fail "Smoke test failed — curl error ${CODE} on ${PATH_}"
-            case "${BODY}" in
-              *"No events yet"*|*"No releases yet"*|*"Status stream warming up"*|*"Nothing has been ingested"*)
-                fail "Smoke test failed — ${PATH_} rendered an EMPTY STATE. The origin is not reading the database." ;;
+            # Fetched without asking for compression, on purpose: the origin is a
+            # Lambda function whose response may not exceed 6 MB, so a page that has
+            # grown past that answers 500 to every reader that does not accept gzip.
+            # The status is checked because a 35-byte error body holds no empty-state
+            # text either: /claude/releases answered 500 here on each of the three
+            # deploys checked between 2026-12-12 and 2026-12-18, and this step printed "ok".
+            # One retry, so that a single slow first answer does not fail a deploy
+            # that has already shipped; a page that is too large fails both times.
+            # It waits 15 s: a CDN keeps an error answer for 10 s unless told otherwise,
+            # and a sooner retry could be handed the first answer again.
+            rm -f "${RUNNER_TEMP}/smoke-body"
+            HTTP=$(curl -sS --max-time 45 --retry 1 --retry-delay 15 -o "${RUNNER_TEMP}/smoke-body" -w '%{http_code}' "${SITE_URL}${PATH_}") \
+              || fail "Smoke test failed — curl error $? on ${PATH_}"
+            [ "${HTTP}" = "200" ] || fail "Smoke test failed — ${PATH_} answered HTTP ${HTTP}"
+            [ -f "${RUNNER_TEMP}/smoke-body" ] || fail "Smoke test failed — ${PATH_} answered with no body"
+            BODY=$(cat "${RUNNER_TEMP}/smoke-body")
+            BYTES=$(wc -c < "${RUNNER_TEMP}/smoke-body")
+            case "${PATH_}" in
+              */releases)
+                # A release page is judged by its structure, not by its words: its notes are
+                # stored text and may quote anything. It must hold this provider's ladder,
+                # as many entries as the ladder declares (a page cut short holds fewer), and
+                # stay under half the response limit. The empty state, the "temporarily
+                # unavailable" state of a failed read and an error page hold no ladder.
+                PROVIDER_="${PATH_#/}"; PROVIDER_="${PROVIDER_%%/*}"
+                DECLARED=$(printf '%s' "${BODY}" | grep -o "data-release-ladder=\"${PROVIDER_}\" data-release-entries=\"[0-9]*\"" | head -n 1 | grep -o '[0-9]*' | tail -n 1 || true)
+                [ -n "${DECLARED}" ] && [ "${DECLARED}" -gt 0 ] \
+                  || fail "Smoke test failed — ${PATH_} holds no ${PROVIDER_} release ladder."
+                FOUND=$(printf '%s' "${BODY}" | grep -o 'data-release-entry="' | wc -l || true)
+                [ "${FOUND}" -eq "${DECLARED}" ] \
+                  || fail "Smoke test failed — ${PATH_} declares ${DECLARED} release entries and holds ${FOUND}."
+                [ "${BYTES}" -le 3000000 ] \
+                  || fail "Smoke test failed — ${PATH_} is ${BYTES} bytes uncompressed; the origin's response limit is 6 MB." ;;
+              *)
+                case "${BODY}" in
+                  *"No events yet"*|*"No releases yet"*|*"Status stream warming up"*|*"Nothing has been ingested"*)
+                    fail "Smoke test failed — ${PATH_} rendered an EMPTY STATE. The origin is not reading the database." ;;
+                esac ;;
             esac
-            echo "ok: ${PATH_} ($(printf '%s' "${BODY}" | wc -c) bytes)"
+            echo "ok: ${PATH_} (${BYTES} bytes)"
           done
 
           # 3. The feeds must be well-formed and non-empty.
