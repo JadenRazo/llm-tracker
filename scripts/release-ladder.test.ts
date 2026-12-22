@@ -222,7 +222,7 @@ test("release ladder: the lines of a note as plain text, and whether the note go
   // What is left out is said: fenced code (closed or not, either marker), an image, lines past the last, a long line.
   assert.deepEqual(text("Before\n```sh\nrm -rf x\n```\nAfter"), { lines: ["Before", "After"], more: true });
   assert.deepEqual(text("Before\n~~~\ncode\n```\nstill code"), { lines: ["Before"], more: true });
-  assert.deepEqual(noteLines("Use ``` to open a fence\nAfter").lines.length, 2);
+  assert.deepEqual(noteLines("Use ``` to open a fence\n- After").lines.length, 2);
   assert.deepEqual(text("- See ![the shot](https://example.com/s.png) here"), { lines: ["See here"], more: true });
   assert.deepEqual(text(Array.from({ length: 40 }, (_, i) => `- change ${i}`).join("\n")).more, false);
   const many = noteLines(Array.from({ length: 41 }, (_, i) => `- change ${i}`).join("\n"));
@@ -232,6 +232,81 @@ test("release ladder: the lines of a note as plain text, and whether the note go
   // A note the query cut: its last, partial line is not shown. One that was not cut keeps its last line.
   assert.deepEqual(text("- first change\n- second cha", true), { lines: ["first change"], more: true });
   assert.deepEqual(text("- first change\n- second change", false), { lines: ["first change", "second change"], more: false });
+});
+
+// A section of the Gemini CLI changelog as its file has it: wrapped at 80 columns, so that a bullet runs over several lines.
+const WRAPPED = [
+  "- **System MCP & IDE Security Isolation:** Skipped system MCP servers with",
+  "  insecure command permissions and isolated IDE companion discovery",
+  "  ([#30283](https://github.com/google-gemini/gemini-cli/pull/30283) by",
+  "  @elberthc-byte,",
+  "  [#30340](https://github.com/google-gemini/gemini-cli/pull/30340) by",
+  "  @villahernandez-coder).",
+  "- **Runtime:** Raised the bundled npm to",
+  "  10.9.0 ([#30253](https://github.com/google-gemini/gemini-cli/pull/30253) by",
+  "  @tadipavan, [#30258](https://github.com/google-gemini/gemini-cli/pull/30258)",
+  "  by @tadipavan).",
+  "- **Commands:**",
+  "  - Added a `models` command and the `--list-models`",
+  "    flag",
+  "  - Removed `/corgi`",
+];
+const UNWRAPPED = [
+  "System MCP & IDE Security Isolation: Skipped system MCP servers with insecure command permissions and isolated IDE companion discovery (#30283 by @elberthc-byte, #30340 by @villahernandez-coder).",
+  "Runtime: Raised the bundled npm to 10.9.0 (#30253 by @tadipavan, #30258 by @tadipavan).",
+  "Commands:",
+  "Added a models command and the --list-models flag",
+  "Removed /corgi",
+];
+
+test("release ladder: a bullet or paragraph that the source wrapped over several lines is one line", () => {
+  const text = (notes: string, cut = false) => { const { lines, more } = noteLines(notes, cut); return { lines, more }; };
+  assert.deepEqual(text(WRAPPED.join("\n")), { lines: UNWRAPPED, more: false });
+  assert.deepEqual(text(WRAPPED.join("\r\n")), { lines: UNWRAPPED, more: false });
+  // A code span, a link and bold text may run over the end of a line.
+  assert.deepEqual(text("Set `--approval\n<mode>` as [the\nguide](https://example.com/g) **says\nit**.").lines, ["Set --approval <mode> as the guide says it."]);
+  // What starts a line of its own: a blank line, a heading, a list marker, a quote mark, a fence, a rule, a table row, a comment.
+  assert.deepEqual(noteLines("one\ntwo\n\nthree\n## Fixes\nfour\n1. five\n2) six\n+ seven\n> eight\n---\nnine\n***\nten\n| a | b |\neleven\n<!-- x -->\ntwelve\n```\ncode\n```\nthirteen"),
+    { lines: ["one two", "three", "Fixes", "four", "five", "six", "seven", "eight", "nine", "ten", "| a | b |", "eleven", "twelve", "thirteen"], more: true, headings: ["Fixes"] });
+  assert.deepEqual(text("Highlights\n===\nFaster\nstart").lines, ["Highlights", "Faster start"]);
+  assert.deepEqual(text("<ul>\n<li>one\nmore</li>\n<li>two</li>\n</ul>").lines, ["one more", "two"]);
+  // A link definition is left out alone: it does not take the text around it along.
+  assert.deepEqual(text("[g]: https://example.com/g\nSee the\nguide\n\n[Note]:\nread this").lines, ["See the guide", "[Note]: read this"]);
+  // The joined text is held to the length of a line, and the note then says that it goes on.
+  const long = noteLines("- " + Array.from({ length: 10 }, () => "x".repeat(39)).join("\n  "));
+  assert.deepEqual([long.lines.length, long.lines[0]!.length, long.lines[0]!.at(-1), long.more], [1, 301, "…", true]);
+  // Where the query cut a note, a bullet that goes on in the line that is not shown is not shown in part.
+  assert.deepEqual(text("- first\n  change\n- second change\n  only wh", true), { lines: ["first change"], more: true });
+  assert.deepEqual(text("- first\n  change\n- second\n  change\n- thi", true), { lines: ["first change", "second change"], more: true });
+  // The same notes, wrapped by one source and not by the other, are the same notes: shown once, and all of them.
+  const [g] = view([
+    row({ source: "claude_code_changelog", bodyMd: WRAPPED.join("\n") }),
+    row({ source: "github_releases_claude_code", bodyMd: "## What's changed\n\n" + UNWRAPPED.map((line) => "- " + line).join("\n") }),
+  ]);
+  assert.deepEqual(g!.entries.map((e) => [e.lines.length, e.sameAs, e.apart, e.more, e.sameHidden]), [[0, "github_releases_claude_code", 0, false, false], [6, null, 0, false, false]]);
+});
+
+test("release ladder: a code block ends at its closing fence, and a code span at the start of a line opens none", () => {
+  const text = (notes: string) => { const { lines, more } = noteLines(notes); return { lines, more }; };
+  const F = "```";
+  // The closing fence may stand up to three spaces past the text of its list item or quote.
+  assert.deepEqual(text(`- Run:\n  ${F}sh\n  npm i\n    ${F}\n- After`), { lines: ["Run:", "After"], more: true });
+  assert.deepEqual(text(`1. ${F}\n   npm i\n     ${F}\n2. After`), { lines: ["After"], more: true });
+  assert.deepEqual(text(`> ${F}\n> npm i\n>    ${F}\n\nAfter`), { lines: ["After"], more: true });
+  // Four spaces past it, a fence is a line of the code: at the top level, there after a bullet, in a list item, behind its marker, in a quote.
+  assert.deepEqual(text(`${F}md\n- Run:\n\n    ${F}\n    npm i\n    ${F}\n${F}\n\n- After\n- Last`), { lines: ["After", "Last"], more: true });
+  assert.deepEqual(text(`- Before\n\n${F}md\n- Run:\n\n    ${F}\n    npm i\n    ${F}\n${F}\n\n- After`), { lines: ["Before", "After"], more: true });
+  assert.deepEqual(text(`- Run:\n  ${F}md\n  * a\n      ${F}\n      npm i\n      ${F}\n  ${F}\n- After`), { lines: ["Run:", "After"], more: true });
+  assert.deepEqual(text(`- ${F}md\n  - Run:\n\n      ${F}\n      npm i\n      ${F}\n  ${F}\n- After`), { lines: ["After"], more: true });
+  assert.deepEqual(text(`> ${F}md\n> - Run:\n>\n>     ${F}\n>     npm i\n>     ${F}\n> ${F}\n>\n> - After`), { lines: ["After"], more: true });
+  // So does the opening fence of a nested item, whose text starts that far in.
+  assert.deepEqual(text(`- Setup\n  - Run:\n    ${F}sh\n    npm i\n    ${F}\n  - After`), { lines: ["Setup", "Run:", "After"], more: true });
+  // It has the same mark, is at least as long, and stands alone on its line.
+  assert.deepEqual(text(`${F}${"`"}md\n${F}\ninside\n${F}\n${F}${"`"}\nAfter`), { lines: ["After"], more: true });
+  assert.deepEqual(text(`~~~\n${F}\ninside\n~~~~\nAfter`), { lines: ["After"], more: true });
+  assert.deepEqual(text(`${F}\n${F}js\n> ${F}\ninside\n${F}\nAfter`), { lines: ["After"], more: true });
+  // A line that starts with a code span is text.
+  assert.deepEqual(text(`${F}npm i${F} installs it\n- ${F}npm test${F} runs the tests\n- After`), { lines: ["npm i installs it", "npm test runs the tests", "After"], more: false });
 });
 
 test("release ladder: a version comes from the title, then the external id, and is never long", () => {
@@ -258,7 +333,7 @@ test("release ladder: stored text is never markup, a link is a plain web address
   assert.match(markup, /data-release-ladder="claude" data-release-entries="2"/);
   assert.equal(markup.match(/data-release-entry="/g)!.length, 2);
 
-  const hostile = ["\n", "-\n", "[", "[a](", "![", "<a", "<a ", "<!--", "`", "*", "*a", "_", "_a", "**a", "[a][", "\\", "> ", "9", "&amp"]
+  const hostile = ["\n", "-\n", "[", "[a](", "![", "<a", "<a ", "<!--", "`", "*", "*a", "_", "_a", "**a", "[a][", "\\", "> ", "9", "&amp", "a\n", "[a\n", "= ", "```\n"]
     .flatMap((unit) => [unit.repeat(Math.ceil(RELEASE_NOTE_CHARS / unit.length)), unit.repeat(Math.ceil(RELEASE_NOTE_CHARS / unit.length)) + "\r", unit.repeat(Math.ceil(RELEASE_NOTE_CHARS / unit.length)) + String.fromCharCode(0x2028) + "x"]);
   const started = performance.now();
   for (let i = 0; i < 3; i++) for (const notes of hostile) noteLines(notes);

@@ -203,15 +203,15 @@ const HOLD = "\x00";
 const TAG = /<\/?(?:a|abbr|b|blockquote|br|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|ins|kbd|li|mark|ol|p|picture|pre|q|s|samp|small|source|span|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|u|ul|var|video)(?:\s[^<>]{0,300})?\/?>/gi;
 const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
 /**
- * One line of a note as plain text. `text` is "" when the line holds nothing to read (a rule, a table border, a link
- * definition); `dropped` says an image, a video or the text behind an unclosed comment was left out. Code spans keep their text exactly: release notes name flags,
+ * One line of a note as plain text. `text` is "" when the line holds nothing to read (a rule, a table border);
+ * `dropped` says an image, a video or the text behind an unclosed comment was left out. Code spans keep their text exactly: release notes name flags,
  * tags and identifiers in them, and those hold the characters Markdown uses for emphasis, links and HTML. Only the
  * tags HTML defines are removed: `<Enter>` and `List<String>` are text. Every pattern here is bounded, stops at its
  * own opening character, or consumes the rest of the line on its first match, so no line takes long to read.
  */
 function plainLine(raw: string): { text: string; cut: boolean; dropped: boolean } {
   // Nothing to read in a line with no letter or digit: most such lines are blank, and a note may hold thousands.
-  if (!/[\p{L}\p{N}]/u.test(raw) || /^\s{0,3}\[[^\][]{1,300}\]:\s/.test(raw)) return { text: "", cut: false, dropped: false };
+  if (!/[\p{L}\p{N}]/u.test(raw)) return { text: "", cut: false, dropped: false };
   const spans: string[] = [];
   let dropped = false;
   const text = raw
@@ -263,24 +263,37 @@ function unclosedComment(line: string): number {
   return at >= 0 && read.indexOf("-->", at) < 0 ? at : -1;
 }
 
+// A fence that opens a code block, behind quote marks and list markers as a comment may stand. After backticks the rest
+// of the line holds none: with one, it is a code span ("```like this```") and the line is text.
+const OPENS_FENCE = /^(\s*)((?:> {0,4}|(?:[-*+]|\d{1,9}[.)]) {1,4})*)(`{3,}(?=[^`]*$)|~{3,})/;
+const CLOSES_FENCE = /^(\s*(?:>\s*|(?:[-*+]|\d{1,9}[.)])\s+)*)(`{3,}|~{3,})\s*$/;
+const LINK_DEFINITION = /^\s{0,3}\[[^\][]{1,300}\]:\s/;
+// What stands before the text of a line: quote marks and list markers, "<li>" among them. It matches every line, with ""
+// where nothing does.
+const LEAD = /^\s*(?:>\s*|(?:[-*+]|\d{1,9}[.)])(?:\s+|$)|<li>\s*)*/;
+// Text that no line continues: none, a heading, a table row, a comment, a rule or the line drawn under a heading.
+const ALONE = /^(?:$|#{1,6}(?:\s|$)|\||<!--|([-*_=])(?:\s*\1)*\s*$)/;
+
 /**
  * The lines of a note as plain text: at most MAX_LINES of them, and besides those at most MAX_HEADINGS headings.
+ * A line here is a bullet or a paragraph: where the source wrapped it over several lines, they are joined.
  * `more` says the note holds more than is returned: the query cut it (`cut`), lines or a long line were left out, or
  * it holds fenced code, an image or a video. `headings` are the lines that were Markdown headings ("What's changed");
  * they are counted apart so that a copy of the same notes under a heading is the fuller one, not a different one.
  * A comment that opens a line and closes on a later one is not shown, as on the source's own page; what follows its
  * end on the closing line is text again. A comment left open in the middle of a line is read the same way, and the
  * note then says it holds more: the source's page shows such a line as text unless the comment closes in the same
- * paragraph, and this reader does not follow paragraphs. Known limit, on the side of showing: where the source's page
- * would go on hiding text after a "-->" that Markdown escaped, this reader shows it.
+ * paragraph, and this reader ends the paragraph where the comment opens. Known limit, on the side of showing: where
+ * the source's page would go on hiding text after a "-->" that Markdown escaped, this reader shows it.
  */
 export function noteLines(bodyMd: string | null, cut = false): { lines: string[]; more: boolean; headings: string[] } {
   if (!bodyMd) return { lines: [], more: false, headings: [] };
   const raw = bodyMd.split(/\r?\n/);
   // A note cut by the query ends in the middle of a line: that line is not shown.
-  if (cut && raw.length > 1) raw.pop();
-  const lines: string[] = [], headings: string[] = [];
-  let more = cut, fence: string | null = null, comment = false;
+  const partial = cut && raw.length > 1 ? raw.pop()! : null;
+  // `open` says the next line may continue the last block. `item` is where the text of the last list item starts.
+  const blocks: string[] = [];
+  let more = cut, fence: { run: string; marked: boolean; within: number } | null = null, comment = false, open = false, item = 0;
   for (let each of raw) {
     // Text that stands where the source's page prints HTML as it is: there an opened comment runs on.
     let html = false;
@@ -291,15 +304,20 @@ export function noteLines(bodyMd: string | null, cut = false): { lines: string[]
       html = true;
       each = each.slice(end + 3);
     }
-    // A fence may stand inside a quote or a list item, as a comment may.
-    const mark = each.match(/^\s{0,3}(?:> {0,4}|(?:[-*+]|\d{1,9}[.)]) {1,4})*(```|~~~)/)?.[1] ?? null;
     if (fence) {
-      if (mark === fence) fence = null;
+      // It closes on a run of the same mark that is at least as long, stands alone and is less than four spaces past the
+      // text the block stands in: further in, the run is a line of the code. Quote marks and list markers may stand
+      // before it only where they stood before the one that opened the block.
+      const [, before, run] = each.match(CLOSES_FENCE) ?? [];
+      if (run?.startsWith(fence.run) && before!.length < fence.within && (fence.marked || !before!.trim())) fence = null;
       continue;
     }
-    if (mark) {
-      fence = mark;
+    // Four spaces make code of a fence too, unless they are the indentation of the list item it stands in.
+    const [, indent, lead, run] = each.match(OPENS_FENCE) ?? [];
+    if (run && indent!.length < item + 4) {
+      fence = { run, marked: lead !== "", within: (lead ? indent!.length + lead.length : Math.min(indent!.length, item)) + 4 };
       more = true;
+      open = false;
       continue;
     }
     const at = unclosedComment(each);
@@ -309,10 +327,27 @@ export function noteLines(bodyMd: string | null, cut = false): { lines: string[]
       comment = true;
       each = each.slice(0, at);
     }
-    const line = plainLine(each);
+    // A link definition is not shown. One that continues a paragraph is text of it.
+    if (!open && LINK_DEFINITION.test(each)) continue;
+    const before = each.match(LEAD)![0], marked = before.trim() !== "", alone = html || ALONE.test(each.slice(before.length));
+    if (open && !marked && !alone) {
+      blocks[blocks.length - 1] += " " + each.trim();
+    } else {
+      blocks.push(each);
+      if (marked) item = before.length;
+      else if (/^\S/.test(each)) item = 0;
+    }
+    open = !alone && !comment;
+  }
+  // The last block of a cut note may go on in the line that is not shown: then it is not shown in part.
+  if (partial !== null && open && blocks.length > 1 && !/\S/.test(partial.match(LEAD)![0])) blocks.pop();
+
+  const lines: string[] = [], headings: string[] = [];
+  for (const block of blocks) {
+    const line = plainLine(block);
     if (line.dropped) more = true;
     if (!line.text) continue;
-    const heading = /^\s{0,3}#{1,6}\s/.test(each);
+    const heading = /^\s{0,3}#{1,6}\s/.test(block);
     if (heading && headings.length === MAX_HEADINGS) {
       more = true;
       continue;
