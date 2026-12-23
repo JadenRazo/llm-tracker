@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { openaiAdapter as adapter } from "@/lib/lineup/providers/openai";
+import { openaiAdapter as adapter, releaseDates } from "@/lib/lineup/providers/openai";
 import { buildLineup, assertUsableLineup, confirmModels, type PreviousLineup } from "@/lib/lineup/rules";
 import { enrichFields, fieldDisplay } from "@/lib/lineup/merge";
 import { FIELD_NAMES, type DetailContext, type DiscoveredModel, type FieldName, type ProfileFields } from "@/lib/lineup/types";
@@ -539,6 +539,38 @@ test("availability and confirmation follow the deprecations page; release dates 
   assert.equal(enrich(sol, { ...today(), [CHANGELOG]: later }).fields.availability?.value?.releasedOn, "2026-11-17");
   const unlinked = replaced(changelog, "Released [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra)", "Released GPT-6.1 Terra");
   assert.match(enrich(terra, { ...today(), [CHANGELOG]: unlinked }).fields.availability?.error ?? "", /No release entry/);
+});
+
+// On 2026-12-21 the page became "Updates": a "What's new" section, then the changelog as a section
+// of its own with every date heading one level deeper. Captured 2026-12-23, complete.
+test("release dates are read from the Changelog section of the Updates page, and never from What's new", () => {
+  const updates = fixture("2026-12-23/changelog.md"), entries = lineupOf(today()).entries, [astra] = entries;
+  const read = (changelog: string, model = astra) => enrich(model, { ...today(), [CHANGELOG]: changelog }).fields.availability;
+  const SECTION = "## Changelog\n", MONTH = "### December, 2026\n", RELEASE = "#### Dec 11\n\nFeature · Model: gpt-6.3-astra · API: v1/responses · API: v1/chat/completions\n";
+  // The same dates as in the earlier layout, for every model of the lineup.
+  for (const model of entries) {
+    const before = read(fixture("changelog.md"), model), after = read(updates, model);
+    assert.ok(before?.value?.releasedOn, model.id);
+    assert.deepEqual([after?.value, after?.error], [before.value, before.error], model.id);
+  }
+  // A complete release entry above the section is not a release.
+  const nova = { ...astra, id: "gpt-7-nova", name: "GPT-7 Nova" }, novaEntry = "Feature · Model: gpt-7-nova\n\nReleased [GPT-7 Nova](https://developers.openai.com/api/docs/models/gpt-7-nova).\n\n";
+  const above = replaced(updates, SECTION, `### December, 2026\n\n#### Dec 22\n\n${novaEntry}${SECTION}`), inside = replaced(updates, MONTH, `${MONTH}\n#### Dec 22\n\n${novaEntry}`);
+  assert.deepEqual([...releaseDates(above, [nova.id])], []);
+  assert.deepEqual([...releaseDates(inside, [nova.id])], [[nova.id, "2026-12-22"]]);
+  // Nor is one in a section after the changelog.
+  assert.deepEqual([...releaseDates(`${updates}\n## Archive\n\n### December, 2026\n\n#### Dec 22\n\n${novaEntry}`, [nova.id])], []);
+  // A date heading that cannot be read, a renamed section and a repeated one give no date and say why.
+  for (const [changelog, reason] of [
+    [replaced(updates, RELEASE, RELEASE.replace("Dec 11", "11 December")), /date heading of the release entry is unreadable/],
+    [replaced(updates, MONTH, "### Winter 2026\n"), /date heading of the release entry is unreadable/],
+    [replaced(updates, SECTION, "## Earlier updates\n"), /No release entry/],
+    [`${updates}\n## Changelog\n`, /section "Changelog" is repeated/],
+  ] as const) {
+    const r = read(changelog);
+    assert.equal(r?.value ?? null, null);
+    assert.match(r?.error ?? "", reason);
+  }
 });
 
 test("PDF input only from the guide's positive statement, for a model that takes images on an endpoint that accepts PDF", () => {

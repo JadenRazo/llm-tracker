@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import "./route-guard.test";
 import "./whats-new.test";
+import "./release-ladder.test";
 import { isSectionActive, swapProviderInPath } from "@/lib/provider-route";
 import { PROVIDERS } from "@/lib/providers";
 import { stableCliVersion } from "@/lib/stable-cli";

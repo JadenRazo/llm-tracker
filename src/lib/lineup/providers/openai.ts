@@ -23,6 +23,8 @@ const ALLOWED_PATHS = /^\/api\/docs\/(?:models(?:\/[a-z0-9][a-z0-9._-]*)?|change
 // fails with a named error instead of reading the wrong part of a page.
 /** models.md: the provider's own current lineup, in its order. */
 const FEATURED_HEADING = "Featured models";
+/** changelog.md: the section that holds the dated entries, when the page has other sections too. */
+const CHANGELOG_HEADING = "Changelog";
 /**
  * all.md: category headings that have been reviewed, and what each states
  * about its members. A heading states only a negative (deprecated, or not a
@@ -267,9 +269,17 @@ function filing(groups: Membership[]): Filing {
  * Release dates from the changelog: the date of the earliest "Feature" entry
  * whose tag line names the model ID and whose text links the model's page.
  * When that entry sits under a date heading that cannot be read, no date.
+ *
+ * Two layouts are read. The changelog is a section of a page that opens with
+ * "What's new" (months at level 3, days at level 4), and only that section
+ * counts; or, as it was before 2026-12-21, it is the whole page, one level up.
  */
 export function releaseDates(body: string, ids: readonly string[]): Map<string, string | null> {
   const found = new Map<string, string | null>();
+  const text = content(body), named = sections(text).filter((s) => s.heading === CHANGELOG_HEADING);
+  if (named.length > 1) fail(`Changelog page: section "${CHANGELOG_HEADING}" is repeated`);
+  const log = named[0]?.text ?? text;
+  const [monthMark, dayMark] = named.length ? ["### ", "#### "] : ["## ", "### "];
   let month: { name: string; year: string } | null = null, day: string | null = null, entry: string[] | null = null;
   const close = () => {
     if (!entry) return;
@@ -283,9 +293,9 @@ export function releaseDates(body: string, ids: readonly string[]): Map<string, 
       if (tagged.includes(id) && linked.test(rest.join("\n"))) found.set(id, month && day ? isoDay(month.name, day, month.year) : null);
     }
   };
-  for (const line of content(body).split("\n")) {
-    if (line.startsWith("## ")) { close(); const m = line.match(/^## ([A-Z][a-z]+), (\d{4})\s*$/); month = m && MONTHS.includes(m[1].slice(0, 3)) ? { name: m[1], year: m[2] } : null; day = null; continue; }
-    if (line.startsWith("### ")) { close(); const d = line.match(/^### ([A-Z][a-z]{2}) (\d{1,2})\s*$/); day = d && month && d[1] === month.name.slice(0, 3) ? d[2] : null; entry = []; continue; }
+  for (const line of log.split("\n")) {
+    if (line.startsWith(monthMark)) { close(); const m = line.slice(monthMark.length).match(/^([A-Z][a-z]+), (\d{4})\s*$/); month = m && MONTHS.includes(m[1].slice(0, 3)) ? { name: m[1], year: m[2] } : null; day = null; continue; }
+    if (line.startsWith(dayMark)) { close(); const d = line.slice(dayMark.length).match(/^([A-Z][a-z]{2}) (\d{1,2})\s*$/); day = d && month && d[1] === month.name.slice(0, 3) ? d[2] : null; entry = []; continue; }
     entry?.push(line);
   }
   close();

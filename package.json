@@ -37,7 +37,7 @@
     "drizzle-orm": "^0.45.1",
     "gray-matter": "^4.0.3",
     "lucide-react": "^1.8.0",
-    "next": "^15.5.21",
+    "next": "^15.5.31",
     "next-mdx-remote": "^6.0.0",
     "node-cron": "^4.6.0",
     "pg": "^8.13.0",
@@ -54,13 +54,13 @@
     "@types/react-dom": "^19.0.0",
     "drizzle-kit": "^0.31.10",
     "eslint": "^9.0.0",
-    "eslint-config-next": "^15.3.0",
+    "eslint-config-next": "^15.5.31",
     "typescript": "^5.7.0",
     "esbuild": "^0.28.1"
   },
   "overrides": {
     "postcss": "^8.5.23",
-    "sharp": "^0.35.0",
+    "sharp": "^0.35.5",
     "esbuild": "^0.28.1"
   }
 }
