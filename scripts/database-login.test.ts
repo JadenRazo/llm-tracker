@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, type AddressInfo } from "node:net";
 import { test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { inspect } from "node:util";
 import { Pool } from "pg";
 import { sql } from "drizzle-orm";
@@ -66,7 +67,8 @@ async function fakeServer(right: string, code: string) {
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { port: (server.address() as AddressInfo).port, close: () => server.close() };
+  const open = () => new Promise<number>((resolve, reject) => server.getConnections((error, count) => (error ? reject(error) : resolve(count))));
+  return { port: (server.address() as AddressInfo).port, open, close: () => server.close() };
 }
 
 for (const [who, code] of [["PostgreSQL", "28P01"], ["PgBouncer", "08P01"]]) {
@@ -85,6 +87,18 @@ for (const [who, code] of [["PostgreSQL", "28P01"], ["PgBouncer", "08P01"]]) {
     server.close();
   });
 }
+
+test("a failed read of the secret leaves no connection open", async () => {
+  const server = await fakeServer("right", "28P01");
+  const pool = new Pool({
+    ...databaseConfig({ DATABASE_URL: `postgres://u@127.0.0.1:${server.port}/d`, DATABASE_SECRET_ID: "x" }, () => Promise.reject(new Error("no access"))),
+    max: 2,
+  });
+  for (let i = 0; i < 3; i++) await assert.rejects(pool.connect(), /no access/);
+  await setTimeout(100);
+  assert.equal(await server.open(), 0);
+  server.close();
+});
 
 // Against a real server: CI's own throwaway PostgreSQL, or one named by hand. Never production.
 const testUrl = process.env.FRONTIER_TEST_DATABASE_URL;

@@ -72,12 +72,16 @@ export function databaseConfig(env: Record<string, string | undefined> = process
 
   // A refused sign-in means that the password was changed: the next connection reads the secret again.
   // PostgreSQL says 28P01. PgBouncer, which stands in front of it in production, says 08P01.
+  // pg asks for the password on an open connection, and leaves it open when that fails. The pool no
+  // longer counts it then, so it is closed here.
   class LoginClient extends Client {
     override connect(): Promise<Client>;
     override connect(callback: ((error: Error) => void) | ((error: null, client: Client) => void)): void;
     override connect(callback?: ((error: Error) => void) | ((error: null, client: Client) => void)): Promise<Client> | void {
       const notice = (error: unknown) => {
-        if (["28P01", "08P01"].includes((error as { code?: string } | null)?.code ?? "")) forget();
+        if (!error) return;
+        if (["28P01", "08P01"].includes((error as { code?: string }).code ?? "")) forget();
+        void this.end().catch(() => {});
       };
       if (callback) {
         return super.connect((error: Error) => {
