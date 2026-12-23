@@ -6,6 +6,7 @@
 
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { databaseConfig } from "./login";
 import * as schema from "./schema";
 
 type DrizzleClient = ReturnType<typeof drizzle<typeof schema>>;
@@ -15,11 +16,8 @@ let _db: DrizzleClient | null = null;
 
 function getPool(): Pool {
   if (!_pool) {
-    if (!process.env.DATABASE_URL) {
-      throw new Error("DATABASE_URL environment variable is not set");
-    }
     _pool = new Pool({
-      connectionString: process.env.DATABASE_URL,
+      ...databaseConfig(),
       max: 5,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,

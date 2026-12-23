@@ -60,6 +60,11 @@ jobs:
       - name: Read concurrency regressions
         run: npm run test:reads
 
+      - name: Database login and password change
+        run: npm run test:login
+        env:
+          FRONTIER_TEST_DATABASE_URL: postgresql://frontier_test:frontier_test@127.0.0.1:5432/frontier_test
+
       - name: Release pagination and partial-failure regressions
         run: npm run test:releases
 

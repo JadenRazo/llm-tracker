@@ -38,6 +38,8 @@ and timestamps; ingestion time does not make old content new.
 - Keep provider filters, ordering, deduplication and source keys consistent
   across pages, feeds and pollers. Add sources through the registry/runner;
   retain conditional fetching and recorded failures, not a second ingest path.
+- The app's database login may not change tables. A change to a table goes through
+  `withMigrationDb` (`src/lib/db/migration-login.ts`), as the ones in the poller's handler do.
 - DB-backed routes remain force-dynamic. CI builds without DATABASE_URL;
   prerendering would bake empty data into the Lambda image. Preserve
   check:prerender, bounded expireTime and explicit CDN windows. Per-container
