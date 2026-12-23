@@ -26,6 +26,7 @@
     "build:poller": "node scripts/build-poller.mjs",
     "check:prerender": "node scripts/check-no-prerendered-db-routes.mjs",
     "check:404": "node scripts/check-not-found.mjs",
+    "check:deploy-guard": "node scripts/check-deploy-guard.mjs",
     "test:benchmarks": "node scripts/check-benchmarks.mjs",
     "test:lineup": "node scripts/check-lineup.mjs"
   },

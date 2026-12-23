@@ -95,15 +95,23 @@ and budget disk/memory; record checks not run rather than claiming success.
 
 ## Deployment truth
 
-CI runs on main pushes and PRs targeting main. Deploy is triggered by completed
-CI with head_branch main and success, or directly by workflow_dispatch. It uses
+CI runs on main pushes and PRs targeting main. The Deploy workflow starts for
+any completed CI run on a branch named main and for workflow_dispatch; its one
+job runs only when that CI run was a successful push to this repository's main
+(event push, head_branch main, the same repository, success), or on dispatch.
+It uses
 the triggering head_sha (manual: github.sha), ships the ARM64 web image/assets
 and all three poller bundles, invokes real scheduler-shaped smoke events and
 invalidates CloudFront. Main merges can deploy even for documentation-only
-changes. Ordinary feature-branch PR CI does not qualify, but the deploy guard
-does not explicitly require event=push or same-repository identity; do not claim
-the app repository's stricter guard exists here. Manual dispatch bypasses the
-CI-success condition.
+changes. Pull-request CI does not qualify, from a fork or not and whatever its
+branch is called: a fork's branch named main also reports head_branch main, so
+the guard requires event=push and same-repository identity as well. npm run
+check:deploy-guard fails on the ordinary ways of weakening it; it runs from the
+files of the change under test, so it catches mistakes, not a deliberate edit
+of both. Manual dispatch skips the CI-success condition and runs the chosen
+ref's own deploy.yml; per README.md the deploy role's trust accepts only main.
+Nothing checks that a deployed commit is still on main: re-running an old CI
+run on main deploys that old commit.
 
 Keep assets available before new HTML and retain old hashed bundles. Preserve
 invoke-result assertions and data smoke checks, without treating them as proof
