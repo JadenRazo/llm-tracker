@@ -1,10 +1,12 @@
 import { ATTRIBUTION, BENCHMARKS, EXCLUDED_BENCHMARKS } from "@/lib/benchmarks/registry";
 
+export const METHOD_HEADING = "How these benchmarks were chosen";
+
 /** Why these benchmarks, what was left out, and how to read the numbers. */
 export function BenchmarkMethod() {
   return (
     <section className="benchmark-method" id="method" aria-labelledby="method-heading">
-      <h2 id="method-heading">How these benchmarks were chosen</h2>
+      <h2 id="method-heading">{METHOD_HEADING}</h2>
       <p>The default set is deliberately small. A benchmark is included when it measures something a reader can name, documents its method, covers current models from all three labs, still separates them, and publishes its results as data the tracker can refresh every two hours.</p>
       <ul>{BENCHMARKS.filter((b) => b.default).map((b) => <li key={b.key}><strong>{b.name}</strong> ({b.capability.toLowerCase()}). {b.rationale}</li>)}</ul>
       <h3>Reading a score</h3>

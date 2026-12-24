@@ -23,12 +23,22 @@ const jetbrainsMono = JetBrains_Mono({
   variable: "--font-jetbrains-mono",
   display: "swap",
 });
-// Display headings only ever render at weight 600 (see the text-display-*
-// utilities and the h1–h6 base rule in globals.css); italics are never used.
+// Display headings render at weight 600 (see the text-display-* utilities and
+// the h1–h6 base rule in globals.css).
 const playfair = Playfair_Display({
   subsets: ["latin"],
   weight: "600",
   variable: "--font-playfair",
+  display: "swap",
+});
+// The accent line of a page title is set in the italic at weight 500, the same
+// treatment as raizhost.com. A separate call keeps it to one extra small file
+// and leaves the upright face above unchanged.
+const playfairItalic = Playfair_Display({
+  subsets: ["latin"],
+  weight: "500",
+  style: "italic",
+  variable: "--font-playfair-italic",
   display: "swap",
 });
 
@@ -77,7 +87,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${inter.variable} ${jetbrainsMono.variable} ${playfair.variable}`}
+      className={`${inter.variable} ${jetbrainsMono.variable} ${playfair.variable} ${playfairItalic.variable}`}
     >
       <body className="flex min-h-dvh flex-col">
         <a className="skip" href="#main-content">Skip to content</a>

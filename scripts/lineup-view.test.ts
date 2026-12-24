@@ -8,7 +8,7 @@ import type { LineupEntry, ModelPageData, ProviderLineup } from "@/lib/lineup/re
 import { MODEL_ID, buildLineup, confirmModels } from "@/lib/lineup/rules";
 import { selectTracked, trackedModels } from "@/lib/benchmarks/view";
 import { FIELD_NAMES, type DiscoveredModel, type FieldValues, type ProfileFields } from "@/lib/lineup/types";
-import { KEPT_NOTE, PENDING_TEXT, comparisonRows, describe, differingRows, lineupModels, lineupView, listRow, profileView, taskGuidance, type ProviderView } from "@/lib/lineup/view";
+import { KEPT_NOTE, PENDING_TEXT, comparisonRows, describe, differingRows, hasBothRates, ratePair, lineupModels, lineupView, listRow, profileView, splitPriceRows, taskGuidance, type ProviderView } from "@/lib/lineup/view";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FlagshipCards } from "@/components/lineup/flagship-cards";
@@ -423,11 +423,90 @@ test("home list: a kept price shows the value with the kept caveat; text from th
   const view = lineupView([{ ...base, entries: [first, second] }], asOf)!;
   const m = view[0].others[0];
   const markup = renderToStaticMarkup(createElement(LineupList, { id: "t", lab: "Lab", models: [m] }));
-  assert.match(markup, /<dd data-field-state="kept" title="\$2 input \/ \$10 output per 1M tokens · verified 3 Dec 2026 · The latest check could not confirm it\."><span class="lineup-nowrap">\$2<\/span> \/ <span class="lineup-nowrap">\$10<\/span><span class="field-caveat">Last verified 3 Dec 2026\. The latest check could not confirm it\.<\/span><\/dd>/);
+  // Each rate has its own cell, and each cell carries the kept state, the full stated price with its date as the tooltip, and the caveat.
+  const keptTitle = String.raw`title="\$2 input \/ \$10 output per 1M tokens · verified 3 Dec 2026 · The latest check could not confirm it\."`;
+  const keptCaveat = String.raw`<span class="field-caveat">Last verified 3 Dec 2026\. The latest check could not confirm it\.<\/span>`;
+  for (const [side, rate] of [["Input", String.raw`\$2`], ["Output", String.raw`\$10`]]) {
+    assert.match(markup, new RegExp(String.raw`<div class="spec-rate"><dt>${side} \/ 1M tokens<\/dt><dd data-field-state="kept" ${keptTitle}><span class="lineup-nowrap">${rate}<\/span>${keptCaveat}<\/dd><\/div>`));
+  }
+  assert.equal(markup.match(/class="field-caveat"/g)!.length, 2, "one caveat per rate, none on the verified fields");
+  // Every label once, in reading order: capability first, then the input rate before the output rate.
+  assert.deepEqual([...markup.matchAll(/<dt>([^<]+)<\/dt>/g)].map((x) => x[1]), ["Context", "Inputs", "Native output", "Input / 1M tokens", "Output / 1M tokens"]);
+  // What the model accepts and produces is stated on the row too, each with its own field state.
+  assert.match(markup, /<dt>Context<\/dt><dd data-field-state="verified"[^>]*>.*?<\/dd><\/div><div><dt>Inputs<\/dt><dd data-field-state="verified" title="[^"]+">[^<]+<\/dd><\/div><div><dt>Native output<\/dt><dd data-field-state="verified" title="[^"]+">[^<]+<\/dd><\/div><div class="spec-rate">/);
   assert.ok(markup.includes(`>${long}</a>`));
   assert.ok(markup.includes('class="lineup-row-tagline" title="&lt;b&gt;Not markup&lt;/b&gt; &amp; a very long'));
   assert.ok(!markup.includes("<b>"));
   assert.ok(markup.includes('<ul class="lineup-list" aria-labelledby="t">'));
+});
+
+test("home cards: inputs, outputs and the two rates each have a row; the cards join into one sheet only when every lab has the same rows", () => {
+  const full = lineupView(PROVIDER_LIST.map((p) => stored(p, CASES[p].today(), t1)), asOf)!;
+  const markup = html(full);
+  assert.ok(full.every((p) => p.flagship && hasBothRates(p.flagship.price)));
+  assert.ok(markup.includes('<div class="frontier-cards frontier-sheet">'));
+  for (const p of full) {
+    const m = p.flagship!;
+    const card = markup.slice(markup.indexOf(`<article class="frontier-card" data-model-id="${m.id}"`)).split("</article>")[0];
+    const labels = [...card.matchAll(/<dt>([^<]+)<\/dt>/g)].map((x) => x[1]);
+    assert.deepEqual(labels, ["Context", "Inputs", "Native output", "Input / 1M tokens", "Output / 1M tokens"], m.id);
+    const cells = [...card.matchAll(/<dd data-field-state="([a-z]+)"[^>]*>([^<]*)/g)].map((x) => [x[1], x[2].replace(/&amp;/g, "&")]);
+    assert.deepEqual(cells, [["verified", m.fields.context.text], ["verified", m.fields.inputs.text], ["verified", m.fields.outputs.text], ["verified", m.price.input], ["verified", m.price.output]], m.id);
+    // The rates are the stated ones, never recomputed.
+    assert.ok(m.price.text.startsWith(`${m.price.input} input / ${m.price.output} output`), m.id);
+  }
+  // One lab's price pending: its card keeps a single price row with the pending words, and the cards stay separate.
+  const failed = { value: null, verifiedAt: null, sourceUrl: null, error: "Pricing section missing", failedAt: t1 };
+  const partial = lineupView(PROVIDER_LIST.map((p) => { const l = stored(p, CASES[p].today(), t1); return p === "openai" ? { ...l, entries: l.entries.map((e) => (e.flagship ? { ...e, profile: { ...e.profile!, fields: { ...e.profile!.fields, pricing: failed } } } : e)) } : l; }), asOf)!;
+  const partialMarkup = html(partial);
+  assert.ok(partialMarkup.includes('<div class="frontier-cards">') && !partialMarkup.includes("frontier-sheet"));
+  const pendingCard = partialMarkup.slice(partialMarkup.indexOf(`data-model-id="${partial.find((p) => p.provider === "openai")!.flagship!.id}" data-flagship="true"`)).split("</article>")[0];
+  assert.ok(pendingCard.includes(`<div class="spec-rate-whole"><dt>Base API / 1M tokens</dt><dd data-field-state="pending">${PENDING_TEXT}</dd></div>`), pendingCard);
+  assert.ok(!pendingCard.includes("$") && !pendingCard.includes("Pricing section missing"));
+  // An unavailable lab also keeps the cards separate.
+  assert.ok(!html(lineupView([stored("claude", CASES.claude.today(), t1)], asOf)!).includes("frontier-sheet"));
+});
+
+test("comparison: the standard price becomes two rate rows only when every model states both; states and differences are unchanged", () => {
+  const view = lineupView(PROVIDER_LIST.map((p) => stored(p, CASES[p].today(), t1)), asOf)!;
+  const flagships = view.map((p) => p.flagship!);
+  const rows = comparisonRows(flagships), split = splitPriceRows(rows, flagships);
+  assert.deepEqual(split.map((r) => r.label), ["Inputs", "Native output", "Context budget", "Maximum output", "Reasoning controls", "Input price", "Output price", "Pricing conditions", "API access", "Availability"]);
+  assert.deepEqual(split.map((r) => r.group), ["Capability", "Capability", "Capability", "Capability", "Capability", "Cost", "Cost", "Cost", "Access", "Access"]);
+  const input = split.find((r) => r.rate === "input")!, output = split.find((r) => r.rate === "output")!;
+  assert.deepEqual(input.cells.map((c) => c.text), flagships.map((m) => m.price.input));
+  assert.deepEqual(output.cells.map((c) => c.text), flagships.map((m) => m.price.output));
+  assert.ok([...input.cells, ...output.cells].every((c, i) => c.state === "verified" && c.dated === flagships[i % flagships.length].price.dated));
+  // The split rows differ exactly when the stated price differs, and every other row is the same object.
+  const differing = (list: typeof rows) => differingRows(list).map((r) => r.label);
+  assert.equal(differing(split).some((l) => l === "Input price" || l === "Output price"), differing(rows).includes("Standard price"));
+  assert.deepEqual(differing(split).filter((l) => !/ price$/.test(l)), differing(rows).filter((l) => l !== "Standard price"));
+  assert.ok(split.filter((r) => !r.rate).every((r) => rows.includes(r)));
+  // The phone layout pairs the two rates only while both are shown. When one rate differs and the other does not,
+  // "differences only" keeps exactly the differing one, and the pair is not brought back.
+  assert.deepEqual(ratePair(split), { input, output });
+  assert.equal(ratePair(rows), null);
+  const sameInput = flagships.map((m) => ({ ...m, price: { ...m.price, input: "$2" } }));
+  assert.ok(new Set(sameInput.map((m) => m.price.output)).size > 1, "the fixtures state different output rates");
+  const onlyOutput = differingRows(splitPriceRows(comparisonRows(sameInput), sameInput));
+  assert.deepEqual(onlyOutput.filter((r) => r.rate).map((r) => r.rate), ["output"]);
+  assert.equal(ratePair(onlyOutput), null);
+  const sameOutput = flagships.map((m) => ({ ...m, price: { ...m.price, output: "$10" } }));
+  assert.ok(new Set(sameOutput.map((m) => m.price.input)).size > 1, "the fixtures state different input rates");
+  const onlyInput = differingRows(splitPriceRows(comparisonRows(sameOutput), sameOutput));
+  assert.deepEqual(onlyInput.filter((r) => r.rate).map((r) => r.rate), ["input"]);
+  assert.equal(ratePair(onlyInput), null);
+  // A kept price keeps its state and date on both figures.
+  const kept = flagships.map((m, i) => (i === 0 ? { ...m, price: { ...m.price, state: "kept" as const, note: KEPT_NOTE } } : m));
+  const keptSplit = splitPriceRows(comparisonRows(kept), kept);
+  assert.deepEqual(keptSplit.filter((r) => r.rate).map((r) => [r.cells[0].state, r.cells[0].note, r.cells[1].state]), [["kept", KEPT_NOTE, "verified"], ["kept", KEPT_NOTE, "verified"]]);
+  // One model without a verified or kept price: the single row stays, with the pending words, and nothing is invented.
+  const pendingPrice = { ...flagships[1].price, state: "pending" as const, text: PENDING_TEXT, input: null, output: null, conditions: null, cardNote: null, dated: null, verifiedAt: null };
+  const mixed = flagships.map((m, i) => (i === 1 ? { ...m, price: pendingPrice, fields: { ...m.fields, pricing: pendingPrice } } : m));
+  const unsplit = splitPriceRows(comparisonRows(mixed), mixed);
+  assert.deepEqual(unsplit.map((r) => r.label), rows.map((r) => r.label));
+  assert.equal(unsplit.find((r) => r.label === "Standard price")!.cells[1].text, PENDING_TEXT);
+  assert.deepEqual(splitPriceRows(comparisonRows([]), []).map((r) => r.label), rows.map((r) => r.label));
 });
 
 test("every lineup model, not only flagships, can be chosen on /compare and has a model page", () => {

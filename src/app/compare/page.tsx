@@ -1,17 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getProfile } from "@/lib/lineup/read";
-import { comparisonRows, differingRows, formatDay, profileView, type ModelView } from "@/lib/lineup/view";
+import { comparisonRows, differingRows, formatDay, profileView, splitPriceRows, type ModelView } from "@/lib/lineup/view";
 import { SpecComparison } from "@/components/lineup/model-comparison";
 import { LineupSourceNote } from "@/components/lineup/source-note";
 import { ModelPicker } from "@/components/benchmarks/model-picker";
 import { BenchmarkComparison } from "@/components/benchmarks/benchmark-comparison";
-import { BenchmarkMethod } from "@/components/benchmarks/benchmark-method";
+import { BenchmarkMethod, METHOD_HEADING } from "@/components/benchmarks/benchmark-method";
+import { SectionShortcuts } from "@/components/benchmarks/section-shortcuts";
 import { loadComparison } from "@/lib/benchmarks/view";
 import { compareHref } from "@/lib/benchmarks/selection";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Compare AI models on benchmarks", description: "Pick any tracked Claude, OpenAI or Gemini models and compare independent benchmark results side by side, with versions, settings and sources.", alternates: { canonical: "/compare" }, openGraph: { title: "Compare AI models on benchmarks", description: "Independent benchmark results for any tracked Claude, OpenAI and Gemini models, with versions, settings and sources.", url: "/compare" } };
+
+// The page's own sections, in the words of their headings, for the shortcuts under the picker.
+const BENCHMARKS_HEADING = "Benchmarks", SPECS_HEADING = "Specifications and pricing";
+const SHORTCUTS = [["benchmarks-heading", BENCHMARKS_HEADING], ["specs-heading", SPECS_HEADING], ["method-heading", METHOD_HEADING]] as const;
 
 export default async function ComparePage({ searchParams }: { searchParams: Promise<{ models?: string | string[] }> }) {
   const params = await searchParams;
@@ -29,7 +34,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
     return data && data !== "missing" ? profileView(data, asOf) : null;
   }));
   const profiles = looked.filter((m): m is ModelView => !!m);
-  const rows = comparisonRows(profiles);
+  const rows = splitPriceRows(comparisonRows(profiles), profiles);
   const names = selected.map((m) => m.name).join(", ");
   const refreshed = benchmarks.sources.map((s) => s.verifiedAt).filter((v): v is string => !!v).sort()[0];
   const degraded = benchmarks.sources.filter((s) => s.status !== "current");
@@ -52,9 +57,10 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
       {view.unresolved.length > 0 && <p role="status" className="frontier-source-note needs-review">{view.directoryUnavailable ? "Could not be looked up" : "Not a tracked model"}: {view.unresolved.join(", ")}.</p>}
       <ModelPicker options={view.options} selected={selected.map((m) => m.id)} defaultCount={view.defaultCount} />
       <p className="benchmark-presets"><span>Quick comparisons:</span>{presets.map((preset) => <Link key={preset.href} href={preset.href}>{preset.label}</Link>)}</p>
+      <SectionShortcuts label="On this page" sections={SHORTCUTS} />
 
       <section className="benchmark-section" aria-labelledby="benchmarks-heading">
-        <h2 id="benchmarks-heading">Benchmarks</h2>
+        <h2 id="benchmarks-heading">{BENCHMARKS_HEADING}</h2>
         {benchmarks.unavailable ? (
           <div className="comparison-empty" role="status"><h3>Benchmark data is temporarily unavailable.</h3><p>The tracker could not read its benchmark results just now. This is a problem on our side, not a sign that no results exist. Please try again shortly.</p></div>
         ) : benchmarks.rows.length === 0 ? (
@@ -80,7 +86,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
       <BenchmarkMethod />
 
       <section className="benchmark-section" aria-labelledby="specs-heading">
-        <h2 id="specs-heading">Specifications and pricing</h2>
+        <h2 id="specs-heading">{SPECS_HEADING}</h2>
         {lineup === null && profiles.length < 2 ? <p role="status" className="comparison-explainer">Specifications and prices are temporarily unavailable. This is a problem on our side.</p>
           : profiles.length >= 2 ? <SpecComparison models={profiles} rows={rows} differing={differingRows(rows)} />
           : <p className="comparison-explainer">The tracker reads specifications and prices for every model in each provider’s current lineup. {profiles.length === 1 ? `Of the models selected, only ${profiles[0].name} has a profile.` : selected.length ? "None of the selected models is in a provider’s current lineup." : ""} Open a model’s page for what the catalog records about it.</p>}

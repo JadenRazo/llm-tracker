@@ -237,6 +237,9 @@ export interface ListRow {
   price: { field: FieldView; parts: [input: string, output: string] | null; title: string };
   /** text: the window in short form ("1M tokens"), or exactly PENDING_TEXT. */
   context: { field: FieldView; text: string; title: string };
+  /** What the model accepts and what it produces, as the full field states them. */
+  inputs: { field: FieldView; title: string };
+  outputs: { field: FieldView; title: string };
 }
 /** The full text of a field with its date, for a tooltip; exactly PENDING_TEXT when pending. */
 const fieldTitle = (f: FieldView) => (f.state === "pending" ? PENDING_TEXT : [f.text, f.dated, f.note].filter(Boolean).join(" · "));
@@ -247,6 +250,8 @@ export function listRow(m: ModelView): ListRow {
     id: m.id, name: m.name, tagline: m.tagline,
     price: { field: price, parts: price.state !== "pending" && price.input && price.output ? [price.input, price.output] : null, title: fieldTitle(price) },
     context: { field: context, text: context.state !== "pending" && m.values.context ? `${compactTokens(m.values.context.tokens)} tokens` : PENDING_TEXT, title: fieldTitle(context) },
+    inputs: { field: m.fields.inputs, title: fieldTitle(m.fields.inputs) },
+    outputs: { field: m.fields.outputs, title: fieldTitle(m.fields.outputs) },
   };
 }
 
@@ -264,20 +269,51 @@ export function profileView(data: ModelPageData, asOf: string): ProfileView {
 
 // ---- Comparison and guidance ---------------------------------------------------
 
-export interface ComparisonRow { label: string; cells: FieldView[] }
-const ROWS: [string, (m: ModelView) => FieldView][] = [
-  ["Inputs", (m) => m.fields.inputs],
-  ["Native output", (m) => m.fields.outputs],
-  ["Context budget", (m) => m.fields.context],
-  ["Maximum output", (m) => m.fields.output],
-  ["Reasoning controls", (m) => m.fields.reasoning],
-  ["Standard price", (m) => m.price],
-  ["Pricing conditions", (m) => (m.price.conditions ? { ...m.price, text: m.price.conditions } : m.price)],
-  ["API access", (m) => m.fields.access],
-  ["Availability", (m) => m.fields.availability],
+/** The heading a comparison row sits under. */
+export type ComparisonGroup = "Capability" | "Cost" | "Access";
+export interface ComparisonRow {
+  label: string; cells: FieldView[]; group: ComparisonGroup;
+  /** Set on the two rows that stand for the standard price when it is shown as separate figures. */
+  rate?: "input" | "output";
+}
+const STANDARD_PRICE = "Standard price";
+const ROWS: [string, ComparisonGroup, (m: ModelView) => FieldView][] = [
+  ["Inputs", "Capability", (m) => m.fields.inputs],
+  ["Native output", "Capability", (m) => m.fields.outputs],
+  ["Context budget", "Capability", (m) => m.fields.context],
+  ["Maximum output", "Capability", (m) => m.fields.output],
+  ["Reasoning controls", "Capability", (m) => m.fields.reasoning],
+  [STANDARD_PRICE, "Cost", (m) => m.price],
+  ["Pricing conditions", "Cost", (m) => (m.price.conditions ? { ...m.price, text: m.price.conditions } : m.price)],
+  ["API access", "Access", (m) => m.fields.access],
+  ["Availability", "Access", (m) => m.fields.availability],
 ];
 export function comparisonRows(models: readonly ModelView[]): ComparisonRow[] {
-  return ROWS.map(([label, cell]) => ({ label, cells: models.map(cell) }));
+  return ROWS.map(([label, group, cell]) => ({ label, group, cells: models.map(cell) }));
+}
+/** True when the price states both rates, so they can be shown as two aligned figures. */
+export const hasBothRates = (price: PriceView): price is PriceView & { input: string; output: string } => price.state !== "pending" && !!price.input && !!price.output;
+/**
+ * The same rows with the standard price as two figures, input and output, so
+ * the rates line up across models. Only when every compared model states both;
+ * otherwise the single row stays exactly as it is. Each figure is the rate as
+ * stated ("$2", "From $0.10") and keeps the price field's own state and date.
+ */
+export function splitPriceRows(rows: readonly ComparisonRow[], models: readonly ModelView[]): ComparisonRow[] {
+  if (!models.length || !models.every((m) => hasBothRates(m.price))) return [...rows];
+  return rows.flatMap((row): ComparisonRow[] => row.label !== STANDARD_PRICE ? [row] : [
+    { label: "Input price", group: row.group, rate: "input", cells: models.map((m) => ({ ...m.price, text: m.price.input! })) },
+    { label: "Output price", group: row.group, rate: "output", cells: models.map((m) => ({ ...m.price, text: m.price.output! })) },
+  ]);
+}
+/**
+ * The two rate rows, when both are among `rows`, for a layout that shows them
+ * as one block. null when either is absent (not split, or filtered out), so a
+ * filtered view never brings back a row the filter removed.
+ */
+export function ratePair(rows: readonly ComparisonRow[]): { input: ComparisonRow; output: ComparisonRow } | null {
+  const input = rows.find((row) => row.rate === "input"), output = rows.find((row) => row.rate === "output");
+  return input && output ? { input, output } : null;
 }
 export function differingRows(rows: readonly ComparisonRow[]): ComparisonRow[] {
   return rows.filter((row) => new Set(row.cells.map((c) => `${c.state}:${c.text}`)).size > 1);
