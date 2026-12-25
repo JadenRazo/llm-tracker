@@ -28,7 +28,13 @@ export interface ReportedScore {
 
 const GPT62_CARD = { reportedBy: "OpenAI", sourceUrl: "https://deploymentsafety.openai.com/gpt-6-2-astra-sol", sourceTitle: "GPT-6.2 System Card (published 2026-11-17)", retrieved: "2026-11-17" } as const;
 
+const GPT63_CARD = { reportedBy: "OpenAI", sourceUrl: "https://deploymentsafety.openai.com/gpt-6-3-astra", sourceTitle: "GPT-6.3 Astra System Card (published 2026-12-11)", retrieved: "2026-12-24" } as const;
+
 export const REPORTED_SCORES: readonly ReportedScore[] = [
+  // Tables 2, 4 and 5. The card reports the model's best result across the settings it tested.
+  { benchmark: "gpqa_diamond", modelId: "gpt-6.3-astra", score: 96.6, effort: null, settings: "No tools; best result across the reasoning efforts tested and 24-hour Persistent mode", ...GPT63_CARD },
+  { benchmark: "sec_bench_pro", modelId: "gpt-6.3-astra", score: 89.89, effort: null, settings: "Best result across the reasoning efforts tested and Persistent mode", ...GPT63_CARD },
+  { benchmark: "mle_bench_revised", modelId: "gpt-6.3-astra", score: 97.54, effort: null, settings: "72 competitions, up to three submissions each; best result across Persistent mode and the reasoning budgets tested", ...GPT63_CARD },
   // Table 2, "GPQA Diamond (no tools)", accuracy.
   ...([["gpt-6.2-astra", 97.0], ["gpt-6.2-sol", 96.0], ["gpt-6-astra", 96.0], ["gpt-6.1-terra", 93.56]] as const).map(([modelId, score]) => ({
     benchmark: "gpqa_diamond" as const, modelId, score, effort: null, settings: "No tools; reasoning effort not stated", ...GPT62_CARD,

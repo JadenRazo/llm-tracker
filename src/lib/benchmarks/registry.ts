@@ -94,13 +94,13 @@ export const BENCHMARKS: readonly BenchmarkDefinition[] = [
     effortApplies: true,
   },
   {
-    key: "critpt", name: "CritPt", version: "v1", capability: "Research-level science",
+    key: "critpt", name: "CritPt", version: "v2", capability: "Research-level science",
     measures: "Open-ended physics problems modelled on entry-level original research projects.",
     metric: "Accuracy", unit: "percent", direction: "higher", evaluator: "CritPt leaderboard (Artificial Analysis), mirrored by Epoch AI",
-    methodologyUrl: `${EPOCH}/critpt`, sourceUrl: `${EPOCH}/critpt`, feed: "epoch", default: false,
-    rationale: "Research-level reasoning where the best models still score under 40%. Not a default because of the scoring defects below.",
+    methodologyUrl: `${EPOCH}/critpt-v2`, sourceUrl: `${EPOCH}/critpt-v2`, feed: "epoch", default: false,
+    rationale: "The authors' corrected revision, which replaced v1 on the leaderboard in October 2026. Scores from v1 are not comparable and are no longer shown.",
+    saturated: "The strongest models score within a few points of each other, so small gaps mean little.",
     uncertainty: "No uncertainty interval is published.", effortApplies: true,
-    caution: { text: "Epoch AI's review (October 2026) rates this benchmark Flawed: two audits found scoring defects in at least 20% of its challenges.", url: `${EPOCH}/critpt/review` },
   },
   {
     key: "vending_bench_2", name: "Vending-Bench 2", version: "Mean of 5 runs", capability: "Long-horizon autonomy",
@@ -135,7 +135,7 @@ export const BENCHMARKS: readonly BenchmarkDefinition[] = [
     measures: "Formal Lean proofs or disproofs of problems posed or studied by Paul Erdős that were open in August 2026.",
     metric: "Problems solved", unit: "percent", direction: "higher", evaluator: "Epoch AI",
     methodologyUrl: `${EPOCH}/frontiermath-erdos`, sourceUrl: `${EPOCH}/frontiermath-erdos`, feed: "epoch", default: false,
-    rationale: "The one mathematics evaluation here that is not saturated, but few models have been run and scores sit near zero.",
+    rationale: "The one mathematics evaluation here that is not saturated. Few models have been run, and most solve only a handful of the problems.",
     uncertainty: "95% Wilson interval computed here from the score over 68 problems, used only when Epoch AI's published standard error agrees.",
     effortApplies: true,
   },
@@ -143,14 +143,14 @@ export const BENCHMARKS: readonly BenchmarkDefinition[] = [
     key: "sec_bench_pro", name: "SEC-Bench Pro", version: "As run by the reporting lab", capability: "Reproducing software vulnerabilities",
     measures: "Finding a known vulnerability in a vulnerable build of a real codebase and writing a program that triggers it.",
     metric: "Pass@1", unit: "percent", direction: "higher", evaluator: "Reporting lab",
-    methodologyUrl: "https://deploymentsafety.openai.com/gpt-6-2-astra-sol", sourceUrl: "https://deploymentsafety.openai.com/gpt-6-2-astra-sol", feed: "reported", default: false,
+    methodologyUrl: "https://deploymentsafety.openai.com/gpt-6-3-astra", sourceUrl: "https://deploymentsafety.openai.com/gpt-6-3-astra", feed: "reported", default: false,
     rationale: "Only lab-reported results are available.", effortApplies: true,
   },
   {
     key: "mle_bench_revised", name: "MLE-Bench Revised", version: "72 problems", capability: "Machine-learning engineering",
     measures: "Public machine-learning competitions; each solution is ranked against a reference set of strong solutions, not against human entrants.",
     metric: "Mean reference percentile (0–100)", unit: "index", direction: "higher", evaluator: "Reporting lab",
-    methodologyUrl: "https://deploymentsafety.openai.com/gpt-6-2-astra-sol", sourceUrl: "https://deploymentsafety.openai.com/gpt-6-2-astra-sol", feed: "reported", default: false,
+    methodologyUrl: "https://deploymentsafety.openai.com/gpt-6-3-astra", sourceUrl: "https://deploymentsafety.openai.com/gpt-6-3-astra", feed: "reported", default: false,
     rationale: "Only lab-reported results are available.", effortApplies: true,
   },
 ];
@@ -166,7 +166,8 @@ export const EXCLUDED_BENCHMARKS: readonly { name: string; reason: string }[] = 
   { name: "METR time horizons", reason: "The published results page states it is no longer actively updated." },
   { name: "Artificial Analysis Intelligence Index, Vals Index", reason: "Their data needs an account or API key, or is not published as open data." },
   { name: "Terminal-Bench 4.1, LiveBench 2.0", reason: "Credible, but neither publishes its own data feed, and Epoch AI's mirrors of them stop at models released in April 2026 and November 2025." },
-  { name: "CritPt and Vending-Bench 2 as defaults", reason: "Both are shown under More results with the warning that Epoch AI's review rates them Flawed." },
+  { name: "Vending-Bench 2 as a default", reason: "It is shown under More results with the warning that Epoch AI's review rates it Flawed." },
+  { name: "CritPt v1", reason: "Audits found errors in its challenges. The authors corrected them in v2, which is shown under More results." },
   { name: "LMArena", reason: "Its public data endpoint was returning errors when this set was chosen; it will be reconsidered." },
 ];
 
