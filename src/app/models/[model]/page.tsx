@@ -15,7 +15,7 @@ import { PriceLanes } from "@/components/benchmarks/price-lanes";
 import "@/components/model/model-page.css";
 import { LABS, officialModelPage, readCatalogModel, type CatalogModel } from "@/lib/model-directory";
 import { capabilityLabel, formatContext, formatTrackedDate, trueCapabilities } from "@/lib/model-catalog";
-import { formatRelease, historyFor, lifecycle, lifecycleLabel, pageIdFor, pagePrice, recordedPrice, withRecordedEnd, type ModelHistory } from "@/lib/model-history";
+import { formatRelease, historyFor, lifecycle, lifecycleLabel, pageIdFor, pagePrice, publishedId, recordedPrice, withRecordedEnd, type ModelHistory } from "@/lib/model-history";
 import type { Provider } from "@/lib/providers";
 
 export const dynamic = "force-dynamic";
@@ -46,7 +46,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     if (entry && (await recordedPage(id, entry)) === null) return UNAVAILABLE;
   }
   if (catalog.model) {
-    const description = `${catalog.model.displayName} (${catalog.model.id}) in the tracked ${LABS[catalog.model.provider]} catalog: context window, output limit and documented capabilities.`;
+    const { id: own, provider } = catalog.model;
+    const description = `${catalog.model.displayName} (${publishedId(own, historyFor(own, provider), true)}) in the tracked ${LABS[catalog.model.provider]} catalog: context window, output limit and documented capabilities.`;
     return { title: `${catalog.model.displayName}: tracked model`, description, alternates: { canonical: `/models/${catalog.model.id}` }, openGraph: { title: `${catalog.model.displayName}: tracked model`, description, url: `/models/${catalog.model.id}` } };
   }
   return data === null || catalog.unavailable ? UNAVAILABLE : { title: "Model not found", robots: { index: false } };
@@ -97,10 +98,10 @@ function CatalogProfile({ model, entry, pick, listed, storedUrl }: { model: Cata
   // A page the provider's own lineup links to exists, whatever was recorded.
   const official = model && (storedUrl || !entry?.pageGone) ? [officialModelPage(model.provider, model.id, storedUrl)] : [];
   const sources = [...official, ...(entry?.sources ?? []).filter((source) => source.url !== official[0]?.url)];
-  const otherIds = entry ? [entry.id, ...entry.aliases].filter((id) => id !== own.id) : [];
+  const apiId = publishedId(own.id, entry, !!model), otherIds = entry ? [entry.id, ...entry.aliases].filter((id) => id !== own.id && id !== apiId) : [];
   const row = (label: string, value: string | false | null | undefined): [string, string][] => (value ? [[label, value]] : []);
   const specs: [string, string][] = [
-    ...row("Model ID", model || entry!.idPublished ? own.id : "No published API ID"),
+    ...row("Model ID", apiId ?? "No published API ID"),
     ...row("Also called", otherIds.join(", ")),
     ["Context window", formatContext(context)],
     ["Maximum output", formatContext(longest)],

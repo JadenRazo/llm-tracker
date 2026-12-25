@@ -34,6 +34,8 @@ const entrySchema = z.object({
   name: z.string().min(1).max(100).optional(),
   /** Other IDs the provider gave the same model. */
   aliases: z.array(modelId).optional(),
+  /** The ID the provider's API takes, when the catalog's `id` is only the address of the provider's page. One of the aliases. */
+  apiId: modelId.optional(),
   /** False for a model that was never offered through the provider's API. */
   inApi: z.boolean().default(true),
   /** False when the provider published no API ID; `id` is then only this site's address for the model. */
@@ -42,7 +44,7 @@ const entrySchema = z.object({
   released: dayOrMonth.optional(),
   /** The release date comes from an independent source: no dated official notice survives. */
   independentDate: z.boolean().default(false),
-  /** When the provider announced the retirement. */
+  /** The day the provider names for the deprecation, or else the day it announced the shutdown. */
   deprecated: day.optional(),
   /** When requests stop reaching the model; may be in the future. Only a date the provider committed to. */
   retired: day.optional(),
@@ -69,6 +71,7 @@ const entrySchema = z.object({
 }).strict()
   .refine((m) => !m.name || m.released, "a model that stands alone needs a release date")
   .refine((m) => !m.undated || !(m.retired || m.earliestShutdown || (m.undated === "deprecated" && m.deprecated)), "undated contradicts a recorded date")
+  .refine((m) => !m.apiId || (m.idPublished && m.inApi && m.aliases?.includes(m.apiId)), "apiId has to be one of the aliases of a published model")
   .refine((m) => !m.retired || !m.earliestShutdown, "a shutdown date is either fixed or the earliest possible");
 
 export const historyFileSchema = z.object({
@@ -115,6 +118,9 @@ export function historyFor(id: string, provider?: Provider): ModelHistory | null
   const entry = byId.get(id);
   return entry && (!provider || entry.provider === provider) ? entry : null;
 }
+
+/** The model ID to show and copy; null when the provider published none. A polled model always has one. */
+export const publishedId = (id: string, entry: ModelHistory | null, polled: boolean): string | null => entry?.apiId ?? (polled || !entry || entry.idPublished ? id : null);
 
 /** A recorded model that can be shown without a catalog row. */
 export type StandaloneModel = ModelHistory & { name: string; released: string };
@@ -236,12 +242,12 @@ export function catalogListing(provider: Provider, rows: readonly Model[], state
       id: row.id, provider: row.provider, displayName: row.displayName, capabilities: row.capabilities, firstSeenAt: row.firstSeenAt,
       contextWindow: row.contextWindow ?? entry?.context ?? null,
       releasedOn: stated.get(row.id) ?? entry?.released ?? null,
-      available: state?.available ?? true, hasId: true, status: state && lifecycleLabel(state),
+      available: state?.available ?? true, apiId: publishedId(row.id, entry, true), status: state && lifecycleLabel(state),
     };
   });
   const absent = absentModels(rows.map((row) => ({ id: row.id, name: row.displayName || row.id }))).filter((entry) => entry.provider === provider);
   return [...polled, ...absent.map((entry): ListedModel => {
     const state = lifecycle(entry, today);
-    return { id: entry.id, provider, displayName: entry.name, capabilities: null, firstSeenAt: null, contextWindow: entry.context, releasedOn: entry.released, available: state.available, hasId: entry.idPublished, status: lifecycleLabel(state) };
+    return { id: entry.id, provider, displayName: entry.name, capabilities: null, firstSeenAt: null, contextWindow: entry.context, releasedOn: entry.released, available: state.available, apiId: publishedId(entry.id, entry, false), status: lifecycleLabel(state) };
   })];
 }

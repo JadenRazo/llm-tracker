@@ -32,7 +32,7 @@ function ModelIdentity({ model }: { model: ListedModel }) {
   }, []);
   async function copyId() {
     try {
-      await navigator.clipboard.writeText(model.id);
+      await navigator.clipboard.writeText(model.apiId ?? model.id);
       if (!mounted.current) return;
       setCopyState("copied");
     } catch {
@@ -50,9 +50,9 @@ function ModelIdentity({ model }: { model: ListedModel }) {
         </Link>
       </p>
       <div className="mt-1 flex items-center gap-2">
-        {model.hasId ? (
+        {model.apiId ? (
           <code className="model-id min-w-0 flex-1 whitespace-normal break-all">
-            {model.id}
+            {model.apiId}
           </code>
         ) : (
           <span className="min-w-0 flex-1 text-sm text-[var(--color-text-muted)]">
@@ -62,11 +62,11 @@ function ModelIdentity({ model }: { model: ListedModel }) {
         <Link href={`/compare?models=${encodeURIComponent(model.id)}`} className="compare-model-link" aria-label={`Compare ${model.displayName || model.id} on benchmarks`}>
           Compare
         </Link>
-        {model.hasId && (
+        {model.apiId && (
           <button
             type="button"
             className="copy-model-id"
-            aria-label={`Copy model ID ${model.id}`}
+            aria-label={`Copy model ID ${model.apiId}`}
             onClick={copyId}
           >
             {copyState === "copied" ? (

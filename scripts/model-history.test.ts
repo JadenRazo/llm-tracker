@@ -81,8 +81,13 @@ test("recorded models never take or blur a benchmark result a tracked model had"
   const sonnet = benchmarkCell("gpqa_diamond", "claude-3-7-sonnet-20250219", after.get("claude-3-7-sonnet-20250219"));
   assert.deepEqual([Math.round(sonnet.primary!.score * 10) / 10, settingLabel(sonnet.primary!)], [79.7, "64K thinking budget"]);
   assert.ok(sonnet.others.some((o) => settingLabel(o) === null), "the run without a budget is still listed");
-  const pair = ["claude-3-7-sonnet-20250219", "claude-3-opus-20240229"].map((id) => ({ id, name: id, provider: "claude" as const }));
-  assert.equal(compareBenchmark("gpqa_diamond", pair, after).leader, null);
+  // Equal budgets and intervals far apart: still no leader, and the reason given is the budget.
+  const pair = compareBenchmark("gpqa_diamond", ["claude-opus-4-6", "claude-haiku-4-5-20251001"].map((id) => ({ id, name: id, provider: "claude" as const })), after);
+  assert.deepEqual(pair.cells.map((c) => settingLabel(c.primary!)), ["32K thinking budget", "32K thinking budget"]);
+  assert.ok(pair.cells[0].primary!.low! > pair.cells[1].primary!.high!);
+  assert.equal(pair.leader, null); assert.match(pair.verdict, /thinking budget is not a like-for-like setting/);
+  // Its only result is published under a recorded alias.
+  assert.deepEqual(after.get("gemini-2.0-flash")?.map((r) => r.model), ["gemini-2.0-flash-001"]);
 });
 
 test("another official ID finds a result, but never takes a spelling another model uses", () => {
@@ -217,14 +222,15 @@ test("the listing keeps polled values, fills only gaps, and prefers the lineup's
 });
 
 test("the table sorts by release, falls back to the first tracked day, and filters by availability", () => {
-  const listed = (id: string, releasedOn: string | null, available: boolean, firstSeenAt: Date | null = null) => ({ id, displayName: id, provider: "openai", capabilities: null, contextWindow: null, firstSeenAt, releasedOn, available, hasId: id !== "old", status: available ? null : "Retired 1 Jan 2025" });
+  const listed = (id: string, releasedOn: string | null, available: boolean, firstSeenAt: Date | null = null) => ({ id, displayName: id, provider: "openai", capabilities: null, contextWindow: null, firstSeenAt, releasedOn, available, apiId: id === "old" ? null : id === "month" ? "month-1.2" : id, status: available ? null : "Retired 1 Jan 2025" });
   const models = [listed("old", "2023-03-14", false), listed("tracked-only", null, true, new Date("2026-04-19T00:00:00Z")), listed("new", "2026-12-11", true), listed("month", "2026-06", true), listed("undated", null, true)];
   assert.deepEqual(selectModels(models, "", null, "newest").map((m) => m.id), ["new", "month", "tracked-only", "old", "undated"]);
   assert.deepEqual(selectModels(models, "", null, "newest", "ended").map((m) => m.id), ["old"]);
   assert.equal(selectModels(models, "", null, "newest", "available").length, 4);
   const markup = renderToStaticMarkup(createElement(ModelTable, { models }));
-  for (const text of ["Retired 1 Jan 2025", "First tracked", 'dateTime="2026-06"', "Not available", "No published API ID", 'aria-label="Copy model ID new"']) assert.ok(markup.includes(text), text);
+  for (const text of ["Retired 1 Jan 2025", "First tracked", 'dateTime="2026-06"', "Not available", "No published API ID", 'aria-label="Copy model ID new"', 'aria-label="Copy model ID month-1.2"']) assert.ok(markup.includes(text), text);
   assert.ok(!markup.includes("Copy model ID old"));
+  assert.deepEqual(selectModels(models, "month-1.2", null, "newest").map((m) => m.id), ["month"]);
 });
 
 test("Compare offers recorded models only next to a catalog that was read, and marks the ended ones", () => {

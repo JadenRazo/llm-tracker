@@ -32,6 +32,7 @@ reads those IDs; see [benchmarks](benchmarks.md).
   instead. A preview that had its own ID is described in `note`. `YYYY-MM` when
   the provider states only the month.
 - `deprecated`, `retired`, `replacement`: as the provider announced them.
+  `deprecated` is the day it names, or else the day it announced the shutdown.
   `retired` may be in the future; pages switch on that day without an edit, so it
   holds only a date the provider committed to.
 - `earliestShutdown`: a "not before" date. Google's deprecation table gives these
@@ -51,6 +52,8 @@ reads those IDs; see [benchmarks](benchmarks.md).
   AI's.
 - `aliases`: other IDs of the same model. A version with its own price or
   shutdown is another model and gets its own entry.
+- `apiId`: the ID the API takes, when the catalog's ID is only the address of the
+  provider's page. It is shown and copied in place of the catalog's.
 - `name`: only for a model the catalog does not have. Such an entry needs
   `released`; an entry that completes a catalog row may leave it out.
 - `checkedOn` on an entry: the day it was read, when that is later than the

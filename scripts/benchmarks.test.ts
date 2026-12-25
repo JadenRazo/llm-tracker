@@ -196,8 +196,12 @@ test("Astra and Sol compare like for like, and a leader needs intervals that do 
   // Review finding: no leader across different, or unrecorded, reasoning efforts.
   const efforts = row("gpqa_diamond", "gpt-6.2-astra", "gemini-4-carbon"); // max against high
   assert.equal(efforts.leader, null); assert.match(efforts.verdict, /different reasoning-effort settings \(max effort, high effort\)/);
-  const unrecorded = row("gpqa_diamond", "claude-fable-5-2", "claude-haiku-4-5-20251001"); // 93.9% against 60.5%, and Haiku's label has no effort
-  assert.deepEqual(unrecorded.cells.map((c) => c.primary!.effort), ["max", null]);
+  const budget = row("gpqa_diamond", "claude-fable-5-2", "claude-haiku-4-5-20251001"); // 93.9% against 71.2%, and Haiku's best run had a thinking budget
+  assert.deepEqual(budget.cells.map((c) => settingLabel(c.primary!)), ["Max effort", "32K thinking budget"]);
+  assert.equal(budget.leader, null); assert.match(budget.verdict, /like-for-like setting across models \(max effort, 32K thinking budget\)/);
+  const bare = new Map([...byModel].map(([id, list]) => [id, list.filter((r) => settingLabel(r) === null || id === "claude-fable-5-2")]));
+  const unrecorded = compareBenchmark("gpqa_diamond", [model("claude-fable-5-2"), model("claude-haiku-4-5-20251001")], bare); // the run whose label states nothing
+  assert.deepEqual(unrecorded.cells.map((c) => settingLabel(c.primary!)), ["Max effort", null]);
   assert.equal(unrecorded.leader, null); assert.match(unrecorded.verdict, /not recorded for every model/);
   // Same effort, intervals apart: a leader, at the stated level.
   const sameEffort = row("gpqa_diamond", "gpt-6.2-astra", "claude-fable-5"); // both max: [93.4, 98.5] against [80.3, 90.0]

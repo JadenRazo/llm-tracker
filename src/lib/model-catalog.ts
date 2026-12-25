@@ -15,8 +15,8 @@ export interface ListedModel
   releasedOn: string | null;
   /** Requests still reach the model today. */
   available: boolean;
-  /** False when the provider published no API ID to show or copy. */
-  hasId: boolean;
+  /** The ID to show and copy; null when the provider published none. */
+  apiId: string | null;
   /** "Retired 23 Oct 2026"; null for a model with nothing scheduled. */
   status: string | null;
 }
@@ -27,7 +27,7 @@ type Selectable = Pick<
   "id" | "displayName" | "capabilities" | "contextWindow"
 > &
   Pick<ListedModel, "firstSeenAt"> &
-  Partial<Pick<ListedModel, "releasedOn" | "available">>;
+  Partial<Pick<ListedModel, "releasedOn" | "available" | "apiId">>;
 
 const LABELS = new Map<string, string>([
   ["toolUse", "Tool use"],
@@ -135,6 +135,7 @@ export function selectModels<T extends Selectable>(
         return false;
       const searchable = [
         model.id,
+        model.apiId ?? "",
         model.displayName,
         ...caps,
         ...caps.map(capabilityLabel),
