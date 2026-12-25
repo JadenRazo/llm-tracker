@@ -38,7 +38,7 @@ try {
     assert.equal(response.status, 404, route);
     assert.equal(response.headers.get("cache-control"), "public, max-age=0, s-maxage=60", route);
     assert.equal(response.headers.get("x-robots-tag"), "noindex", route);
-    assert.match(await response.text(), /<h3[^>]*>Page not found<\/h3>/, route);
+    assert.match(await response.text(), /<h1[^>]*>Page not found<\/h1>/, route);
   }
   assert.equal((await request(unknown[0], { method: "HEAD" })).status, 404);
   const required = JSON.parse(await readFile(path.join(root, ".next/required-server-files.json"), "utf8"));
@@ -47,7 +47,7 @@ try {
   for (const route of articles) {
     const response = await request(route);
     assert.equal(response.status, 200, route);
-    assert.doesNotMatch(await response.text(), /<h3[^>]*>Page not found<\/h3>/, route);
+    assert.doesNotMatch(await response.text(), /<h1[^>]*>Page not found<\/h1>/, route);
   }
   for (const route of ["/rss.xml", "/claude/rss.xml", "/icon.svg"]) assert.equal((await request(route)).status, 200, route);
   assert.ok(!logs.includes("NoFallbackError"), "Unknown routes attempted a nonexistent SSG fallback");

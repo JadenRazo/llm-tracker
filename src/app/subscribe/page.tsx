@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Rss } from "lucide-react";
 import { FeedSubscription } from "@/components/feed-subscription";
 import { PageHeader } from "@/components/ui/page-header";
 import { PROVIDERS } from "@/lib/providers";
@@ -40,8 +39,6 @@ export default function SubscribePage() {
   return (
     <div className="subscription-page">
       <PageHeader
-        icon={Rss}
-        eyebrow="RSS subscriptions"
         title="Subscribe to updates"
         description="Releases, models, and status in your feed reader."
       />

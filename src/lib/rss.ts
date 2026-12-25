@@ -46,7 +46,7 @@ export async function loadFeedEvents(provider?: Provider): Promise<Event[]> {
 export function renderRss(rows: Event[], provider?: Provider): string {
   const base = siteUrl();
   const label = provider ? getProviderMeta(provider).label : "Claude, OpenAI & Gemini";
-  const title = provider ? `LLM Tracker — ${label}` : "LLM Tracker";
+  const title = provider ? `LLM Tracker: ${label}` : "LLM Tracker";
   const feedPath = provider ? `/${provider}/rss.xml` : "/rss.xml";
   const description = provider
     ? `Releases, docs, models, and status for ${label}, tracked by LLM Tracker.`

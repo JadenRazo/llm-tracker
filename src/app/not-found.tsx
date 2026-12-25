@@ -3,28 +3,28 @@
 // 404 status instead of falling back to Next's default 200-status shell.
 
 import Link from "next/link";
-import { Compass } from "lucide-react";
-import { Container } from "@/components/ui/container";
-import { EmptyState } from "@/components/ui/empty-state";
+import { ArrowRight } from "lucide-react";
+
+const PLACES = [
+  { href: "/", name: "Latest updates", about: "What Claude, OpenAI and Gemini shipped" },
+  { href: "/compare", name: "Compare models", about: "Price, limits and test results side by side" },
+  { href: "/claude", name: "Claude Code", about: "Commands, releases and guides" },
+  { href: "/openai", name: "Codex", about: "Commands, releases and guides" },
+  { href: "/gemini", name: "Gemini CLI", about: "Commands, releases and guides" },
+];
 
 export default function NotFound() {
   return (
-    <Container>
-      <div className="py-12">
-        <EmptyState
-          icon={Compass}
-          title="Page not found"
-          description="That route doesn't exist. It may have moved, or the provider isn't one we track."
-          action={
-            <Link
-              href="/"
-              className="inline-flex items-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-ui-sm font-medium text-[var(--color-highlight)] transition-colors hover:border-[var(--color-ring)]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
-            >
-              Back to the tracker
-            </Link>
-          }
-        />
-      </div>
-    </Container>
+    <div className="lost">
+      <header className="page-head">
+        <h1>Page not found</h1>
+        <p>This page does not exist, or it has moved. One of these may be what you were after.</p>
+      </header>
+      <ul>
+        {PLACES.map(({ href, name, about }) => (
+          <li key={href}><Link href={href}><strong>{name}</strong><span>{about}</span><ArrowRight size={18} aria-hidden /></Link></li>
+        ))}
+      </ul>
+    </div>
   );
 }

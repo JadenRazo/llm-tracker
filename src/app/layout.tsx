@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono, Playfair_Display } from "next/font/google";
 import "./globals.css";
+import { GoingLine } from "@/components/going-line";
 import { Header } from "@/components/header";
 import { providersWithContent } from "@/lib/content";
 import { Footer } from "@/components/footer";
@@ -34,25 +35,26 @@ const playfair = Playfair_Display({
 
 export const metadata: Metadata = {
   title: {
-    default: "LLM Tracker — what's shipping across Claude, OpenAI & Gemini",
-    template: "%s — LLM Tracker",
+    default: "LLM Tracker: what's shipping across Claude, OpenAI & Gemini",
+    template: "%s | LLM Tracker",
   },
   description:
     "Track releases, models, commands, and status across Claude, OpenAI, and Gemini, with links to the original sources.",
   metadataBase: new URL(SITE_URL),
   alternates: {
-    canonical: "/",
+    // Relative on purpose: every page without its own is canonical at its own address, not at the home page.
+    canonical: "./",
     types: {
       "application/rss+xml": [
-        { url: "/rss.xml", title: "LLM Tracker — all providers" },
-        { url: "/claude/rss.xml", title: "LLM Tracker — Claude" },
-        { url: "/openai/rss.xml", title: "LLM Tracker — OpenAI" },
-        { url: "/gemini/rss.xml", title: "LLM Tracker — Gemini" },
+        { url: "/rss.xml", title: "LLM Tracker: all providers" },
+        { url: "/claude/rss.xml", title: "LLM Tracker: Claude" },
+        { url: "/openai/rss.xml", title: "LLM Tracker: OpenAI" },
+        { url: "/gemini/rss.xml", title: "LLM Tracker: Gemini" },
       ],
     },
   },
   openGraph: {
-    title: "LLM Tracker — what's shipping across Claude, OpenAI & Gemini",
+    title: "LLM Tracker: what's shipping across Claude, OpenAI & Gemini",
     description:
       "Follow releases, model catalogs, developer tools, and provider status across Claude, OpenAI, and Gemini.",
     url: SITE_URL,
@@ -81,6 +83,7 @@ export default function RootLayout({
     >
       <body className="flex min-h-dvh flex-col">
         <a className="skip" href="#main-content">Skip to content</a>
+        <GoingLine />
         <Header
           contentAvailability={{
             tips: providersWithContent("tips"),
