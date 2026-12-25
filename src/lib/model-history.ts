@@ -16,7 +16,7 @@ import openai from "../../content/model-history/openai.json";
 import { canonicalModelKey } from "@/lib/benchmarks/identity";
 import type { Model } from "@/lib/db/schema";
 import { formatDay, usd, type FieldView, type ModelView, type ProfileView } from "@/lib/lineup/view";
-import { formatContext, type ListedModel } from "@/lib/model-catalog";
+import { formatContext, trueCapabilities, type ListedModel } from "@/lib/model-catalog";
 import { catalogPrice, officialModelPage, type CatalogModel } from "@/lib/model-directory";
 import { PROVIDERS, type Provider } from "@/lib/providers";
 
@@ -62,6 +62,8 @@ const entrySchema = z.object({
   priceNote: z.string().max(120).optional(),
   nextPrice: z.object({ from: day, in: z.number().positive(), out: z.number().positive() }).strict().optional(),
   note: z.string().max(300).optional(),
+  /** Who can use the model, when that is not everyone with an API account. */
+  access: z.string().max(80).optional(),
   /** The provider removed the model's own page. */
   pageGone: z.boolean().default(false),
   /** The day this entry was read, when that is not the file's day. */
@@ -214,22 +216,29 @@ const NOT_RECORDED: FieldView = { state: "pending", text: "Not recorded", verifi
 
 /**
  * A model without a lineup profile, in the shape Compare draws: the price,
- * limits and dates its own page shows. A value nobody recorded says so, because
- * "pending" would promise a check that never comes.
+ * limits, access and dates its own page shows. A value nobody recorded says so,
+ * because "pending" would promise a check that never comes. The catalog's
+ * capabilities are no full list of inputs, outputs or reasoning controls, so
+ * those fields point to the page that names them.
  */
 export function recordedView(own: { id: string; name: string; provider: Provider }, model: CatalogModel | null, entry: ModelHistory | null, today: string): ModelView {
   const field = (text: string | null | undefined, dated: string | null = null): FieldView => (text ? { ...NOT_RECORDED, state: "recorded", text, dated } : NOT_RECORDED);
   const price = pagePrice(model, entry, today), context = model?.contextWindow ?? entry?.context, longest = model?.maxOutput ?? entry?.maxOutput;
   const side = (value: number | null, name: string, missing: string) => (value === null ? missing : `${usd(value)} ${name}`);
   const next = entry?.nextPrice && entry.nextPrice.from > today ? entry.nextPrice : null;
-  const conditions = [price?.recorded && entry?.priceNote && `${entry.priceNote}.`, next && `From ${formatDay(next.from)}: ${usd(next.in)} input / ${usd(next.out)} output.`].filter(Boolean).join(" ");
-  const pricing = field(price && `${side(price.input, "input", "Input not reported")} / ${side(price.output, "output", "output not reported")} per 1M tokens`, price && `Price ${price.when}${conditions ? ", with conditions" : ""}`);
-  const stage = entry && lifecycleLabel(lifecycle(entry, today));
+  const known = [price?.recorded && entry?.priceNote && `${entry.priceNote}.`, next && `From ${formatDay(next.from)}: ${usd(next.in)} input / ${usd(next.out)} output.`].filter(Boolean).join(" ");
+  // The catalog holds two rates and no terms, which does not mean that there are none.
+  const conditions = price?.recorded ? known || NOT_RECORDED.text : `${known || "Not recorded."} Long prompts, audio or images can cost more.`;
+  const pricing = field(price && `${side(price.input, "input", "Input not reported")} / ${side(price.output, "output", "output not reported")} per 1M tokens`, price && `Price ${price.when}${known ? ", with conditions" : ""}`);
+  const listed: FieldView = trueCapabilities(model?.capabilities ?? null).some((key) => key !== "documented") ? { ...NOT_RECORDED, text: "See the model’s page" } : NOT_RECORDED;
+  const access = entry && (!entry.inApi ? "Never in the API" : entry.access ?? (entry.idPublished ? null : "No published API ID"));
+  const state = entry && lifecycle(entry, today), stage = state && lifecycleLabel(state);
   const released = entry?.released && `${stage ? "released" : "Released"} ${formatRelease(entry.released)}${entry.independentDate ? ", as dated by Epoch AI" : ""}`;
+  const earliest = state?.stage === "current" && entry?.earliestShutdown && `may shut down from ${formatDay(entry.earliestShutdown)}`;
   return {
     ...own, tagline: null, url: null, flagship: false,
-    fields: { inputs: NOT_RECORDED, outputs: NOT_RECORDED, context: field(context ? formatContext(context) : null), output: field(longest ? formatContext(longest) : null), reasoning: NOT_RECORDED, pricing, access: NOT_RECORDED, availability: field([stage, released].filter(Boolean).join(" · ")) },
-    price: { ...pricing, input: price && price.input !== null ? usd(price.input) : null, output: price && price.output !== null ? usd(price.output) : null, conditions: price ? conditions || "None recorded" : null },
+    fields: { inputs: listed, outputs: listed, context: field(context ? formatContext(context) : null), output: field(longest ? formatContext(longest) : null), reasoning: listed, pricing, access: field(access), availability: field([stage, released, earliest].filter(Boolean).join(" · ")) },
+    price: { ...pricing, input: price && price.input !== null ? usd(price.input) : null, output: price && price.output !== null ? usd(price.output) : null, conditions: price && conditions },
     values: {
       ...(context && { context: { tokens: context, kind: "context" as const } }), ...(longest && { output: { tokens: longest } }),
       ...(price && price.input !== null && price.output !== null && { pricing: { input: price.input, output: price.output, changes: [], note: conditions } }),

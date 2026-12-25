@@ -52,6 +52,8 @@ benchmark matcher also reads those IDs; see [benchmarks](benchmarks.md).
   AI's.
 - `aliases`: other IDs of the same model. A version with its own price or
   shutdown is another model and gets its own entry.
+- `access`: who can use the model, when that is not everyone with an API account. A
+  few words for the table on Compare; `note` may say more on the model's page.
 - `apiId`: the ID the API takes, when the catalog's ID is only the address of the
   provider's page. It is shown and copied in place of the catalog's.
 - `name`: only for a model the catalog does not have. Such an entry needs

@@ -3,7 +3,7 @@ import type { ModelView } from "@/lib/lineup/view";
 import { priceScale } from "@/lib/price-scale";
 import { Lane, LaneAxis, LaneKey, share } from "./lanes";
 
-const contextNote = ({ context, condition }: BoardRow) => (context.state === "pending" ? `Context ${context.text.toLowerCase()}` : `${context.text} context${condition ? `, ${condition.charAt(0).toLowerCase()}${condition.slice(1)}` : ""}`);
+const contextNote = ({ context, condition }: BoardRow) => `${context.state === "pending" ? `Context ${context.text.toLowerCase()}` : `${context.text} context`}${condition ? `, ${condition.charAt(0).toLowerCase()}${condition.slice(1)}` : ""}`;
 /** What stands under a price: a doubt about it, or else when it applied, if that is not today, and the context window. */
 const laneNote = (row: BoardRow) => (row.price.state === "kept" ? row.price.caveat : [row.price.caveat, contextNote(row)].filter(Boolean).join(" · "));
 

@@ -276,7 +276,8 @@ export function comparisonRows(models: readonly ModelView[]): ComparisonRow[] {
   return ROWS.map(([label, cell]) => ({ label, cells: models.map(cell) }));
 }
 export function differingRows(rows: readonly ComparisonRow[]): ComparisonRow[] {
-  return rows.filter((row) => new Set(row.cells.map((c) => `${c.state}:${c.text}`)).size > 1);
+  // A recorded value differs from a verified one only by what the reader sees: its text, and the words beside a price.
+  return rows.filter((row) => new Set(row.cells.map((c) => (c.state === "recorded" ? `verified:${c.text}${c.dated ?? ""}` : `${c.state}:${c.text}`))).size > 1);
 }
 
 export interface TaskGuidance { label: string; title: string; body: string; ids: string[] }

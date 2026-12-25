@@ -31,18 +31,22 @@ export function matchingOptions(options: readonly PickerOption[], query: string,
     .sort((a, b) => Number(b.pick) - Number(a.pick) || Number(a.ended) - Number(b.ended) || b.coverage - a.coverage || b.other - a.other);
 }
 
-/** What the picker says about a model: whether it can still be used, and how much there is to compare. */
-export function optionNote({ coverage, other, ended }: Pick<PickerOption, "coverage" | "other" | "ended">, defaultCount: number): string {
-  const scores = coverage ? `${coverage} of ${defaultCount} main benchmarks` : other ? `${other} other ${other === 1 ? "benchmark" : "benchmarks"}` : ended ? "No scores found" : "No scores found yet";
-  return ended ? `Not available · ${scores}` : scores;
+/** What the picker says about a model: whether it can still be used, and how much there is to compare. `defaultCount` is null while no results could be read: that says nothing about the model. */
+export function optionNote({ coverage, other, ended }: Pick<PickerOption, "coverage" | "other" | "ended">, defaultCount: number | null): string {
+  const scores = defaultCount === null ? "" : coverage ? `${coverage} of ${defaultCount} main benchmarks` : other ? `${other} other ${other === 1 ? "benchmark" : "benchmarks"}` : ended ? "No scores found" : "No scores found yet";
+  return [ended && "Not available", scores].filter(Boolean).join(" · ");
 }
 
 export interface SelectableModel { id: string; name: string; provider: Provider; firstSeenAt?: string }
 
 /** IDs asked for in `?models=`, in order, without duplicates or malformed entries. */
-export function requestedIds(raw: string | null | undefined): string[] {
-  return [...new Set((raw ?? "").split(",").filter((id) => MODEL_ID.test(id)))].slice(0, MAX_COMPARED);
+export function requestedIds(raw: string | null | undefined, most = MAX_COMPARED): string[] {
+  return [...new Set((raw ?? "").split(",").filter((id) => MODEL_ID.test(id)))].slice(0, most);
 }
+
+/** Models that share a name with another one here get their ID behind it. */
+export const distinctNames = <T extends { id: string; name: string }>(models: readonly T[]): T[] =>
+  models.map((m) => (models.some((o) => o.id !== m.id && o.name === m.name) ? { ...m, name: `${m.name} (${m.id})` } : m));
 
 /** Canonical link for a selection. An empty selection is the bare page. */
 export function compareHref(ids: readonly string[]): string {

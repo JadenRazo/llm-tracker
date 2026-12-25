@@ -9,7 +9,7 @@ import { comparison, coverage, resultsByModel, type ComparedModel } from "./comp
 import type { BenchmarkRow } from "./feeds";
 import { getBenchmarkData } from "./read";
 import { DEFAULT_BENCHMARKS } from "./registry";
-import { requestedIds, type PickerOption } from "./selection";
+import { MAX_COMPARED, distinctNames, requestedIds, type PickerOption } from "./selection";
 
 const getDirectory = cache(() => readModelDirectory());
 
@@ -57,10 +57,10 @@ function trackedFor(models: readonly DirectoryEntry[], id: string): DirectoryEnt
 /** The models a ?models= parameter selects from the tracked set; the rest are unresolved. */
 export function selectTracked<T extends Pick<ReturnType<typeof trackedModels>, "models" | "flagships" | "byModel">>(tracked: T, raw: string | undefined) {
   // No parameter: the flagship of each lab. An empty parameter: nothing selected.
-  const asked = raw === undefined ? tracked.flagships.map((m) => m.id) : requestedIds(raw);
+  // Two IDs of one model select it once, so the limit counts models, not IDs.
+  const asked = raw === undefined ? tracked.flagships.map((m) => m.id) : requestedIds(raw, 4 * MAX_COMPARED);
   const found = asked.map((id) => trackedFor(tracked.models, id));
-  // Two IDs of one model select it once.
-  const selected: ComparedModel[] = found.flatMap((model, i) => (model && found.indexOf(model) === i ? [{ id: model.id, name: model.name, provider: model.provider }] : []));
-  const unresolved = asked.filter((_, i) => !found[i]);
+  const selected: ComparedModel[] = distinctNames(found.flatMap((model, i) => (model && found.indexOf(model) === i ? [{ id: model.id, name: model.name, provider: model.provider }] : [])).slice(0, MAX_COMPARED));
+  const unresolved = asked.filter((_, i) => !found[i]).slice(0, MAX_COMPARED);
   return { ...tracked, selected, unresolved, table: comparison(selected, tracked.byModel), defaultCount: DEFAULT_BENCHMARKS.length };
 }

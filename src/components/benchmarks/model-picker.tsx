@@ -12,7 +12,7 @@ import { MAX_COMPARED, compareHref, matchingOptions, optionNote, type PickerOpti
  * URL for that selection, so the comparison is rendered on the server and the
  * address can be shared as it is.
  */
-export function ModelPicker({ options, selected, defaultCount }: { options: readonly PickerOption[]; selected: readonly string[]; defaultCount: number }) {
+export function ModelPicker({ options, selected, defaultCount }: { options: readonly PickerOption[]; selected: readonly string[]; defaultCount: number | null }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [query, setQuery] = useState("");

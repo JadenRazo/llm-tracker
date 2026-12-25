@@ -59,13 +59,13 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
 
       {view.directoryUnavailable && <p role="status" className="frontier-source-note needs-review">The model catalog is temporarily unavailable, so only models in the current lineups can be chosen right now. This is a problem on our side.</p>}
       {view.unresolved.length > 0 && <p role="status" className="frontier-source-note needs-review">{view.directoryUnavailable ? "Could not be looked up" : "Not a tracked model"}: {view.unresolved.join(", ")}.</p>}
-      <ModelPicker options={view.options} selected={selected.map((m) => m.id)} defaultCount={view.defaultCount} />
+      <ModelPicker options={view.options} selected={selected.map((m) => m.id)} defaultCount={benchmarks.unavailable || !benchmarks.rows.length ? null : view.defaultCount} />
       <p className="benchmark-presets"><span>Quick comparisons:</span>{presets.map((preset) => <Link key={preset.href} href={preset.href}>{preset.label}</Link>)}</p>
 
       {selected.length > 0 && <section className="benchmark-section" aria-labelledby="prices-heading">
         <div className="compare-section-head"><h2 id="prices-heading">What they cost</h2><p>Per 1M tokens, at the standard price each lab states.</p></div>
         {unread.length > 0 && <p role="status" className="bench-untested">Prices and limits of <b>{unread.map((m) => m.name).join(" and ")}</b> could not be read just now. This is a problem on our side.</p>}
-        {recorded.length > 0 && <p className="bench-untested">Not checked regularly: <b>{recorded.map((m) => m.name).join(", ")}</b>. Prices and limits here are the ones recorded on the model’s own page.</p>}
+        {recorded.length > 0 && <p className="bench-untested">Not checked regularly: <b>{recorded.map((m) => m.name).join(", ")}</b>. The prices and limits shown for {recorded.length === 1 ? "it" : "them"} are the ones this tracker recorded. A model’s page on this site says when, and from which sources.</p>}
         {shown.length > 0 && <PriceLanes models={shown} asOf={asOf} />}
       </section>}
 
@@ -80,7 +80,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
         ) : (
           <>
             {degraded.length > 0 && <p role="status" className="frontier-source-note needs-review">Some results may be out of date: the latest refresh of {degraded.map((s) => (s.source === "benchmarks_epoch" ? "Epoch AI’s data" : "ARC Prize’s data")).join(" and ")} did not complete. {degraded.some((s) => s.rowCount > 0) ? "Showing the last accepted results." : "No results from it have been accepted yet."}</p>}
-            {untested.length > 0 && <p className="bench-untested">No independent result found for <b>{either.format(untested.map((m) => m.name))}</b> on these benchmarks{tested ? ", so no leader is named" : ""}. Testers often list dated versions of a model separately, and those are not merged in here.</p>}
+            {untested.length > 0 && <p className="bench-untested">No independent result found for <b>{either.format(untested.map((m) => m.name))}</b> on these benchmarks{tested ? ", so no leader is named" : ""}. Testers often use another name for a model or list its dated versions, and those are not merged in here.</p>}
             {tested && <>
               <LaneKey items={[["dot", "Best published result"], ["line", "Published margin"], ...(cells.some((c) => c.others.some((o) => !otherSetup(c, o))) ? [["small", "Same model, other settings"] as const] : []), ...(cells.some((c) => c.others.some((o) => otherSetup(c, o))) ? [["ring", "Another test setup, not comparable"] as const] : [])]} />
               <BenchmarkLanes models={selected} rows={table.defaults} untested={new Set(untested.map((m) => m.id))} />
@@ -98,9 +98,9 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
 
       <section className="benchmark-section" aria-labelledby="specs-heading">
         <div className="compare-section-head"><h2 id="specs-heading">Every specification</h2></div>
-        {shown.length >= 2 ? <SpecComparison models={shown} rows={rows} differing={differingRows(rows)} />
-          : lineup === null || unread.length ? <p role="status" className="comparison-explainer">Specifications and prices are temporarily unavailable. This is a problem on our side.</p>
-          : <p className="comparison-explainer">Choose {shown.length ? "another model" : "two models"} to see every specification side by side. A model’s own page shows all of its own.</p>}
+        {shown.length >= 2 ? <SpecComparison models={shown} rows={rows} differing={differingRows(rows)} partial={recorded.length > 0} />
+          : unread.length || (lineup === null && !shown.length) ? <p role="status" className="comparison-explainer">Specifications are temporarily unavailable. This is a problem on our side.</p>
+          : <p className="comparison-explainer">Choose {shown.length ? "another model" : "two models"} to see every specification side by side. A model’s page on this site shows its own.</p>}
       </section>
 
       <BenchmarkMethod />

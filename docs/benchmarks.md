@@ -88,10 +88,10 @@ chosen).
     define (APEX-Agents), is shown as published and never used.
 - **Lab-reported scores are labelled and never ranked.**
 - **Missing is not zero.** A model with no result shows "No result found", never
-  that nobody published one: testers often list only dated versions of an older
-  model, and those stay unmatched (see below). A failed read shows "temporarily
-  unavailable", never "no results". The picker counts results outside the default
-  set as "other benchmarks".
+  that nobody published one: testers often use another name for a model or list only
+  its dated versions, and those stay unmatched (see below). A failed read shows "temporarily
+  unavailable", never "no results", and the picker then says nothing about scores.
+  The picker counts results outside the default set as "other benchmarks".
 
 ## Matching a publisher's label to a tracked model
 
@@ -112,10 +112,12 @@ read, so a model that enters the catalog later picks up results already held.
 ## Models without a lineup profile
 
 `/compare` accepts every ID a model page answers to, so a recorded alias selects
-its model. A model without a lineup profile shows the price, limits and dates of
-its own page (`recordedView` in `src/lib/model-history.ts`). The page names these
+its model. A model without a lineup profile shows the price, limits, access and dates
+of its page here (`recordedView` in `src/lib/model-history.ts`). Compare names these
 models as not checked regularly, the price says when it applied, and a value nobody
-recorded reads "Not recorded", not "Pending verification".
+recorded reads "Not recorded", not "Pending verification". The catalog's capabilities
+are no full list of inputs, outputs or reasoning controls, so those rows point to the
+model's page. Two selected models with one name get their IDs behind it.
 
 ## Checks
 
