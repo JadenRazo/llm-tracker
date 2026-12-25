@@ -26,6 +26,8 @@ export const getTrackedModels = cache(async () => {
   return { ...trackedModels(directory, lineupView(lineups, asOf), benchmarks.rows, asOf), benchmarks };
 });
 
+const otherIds = ({ id, provider }: DirectoryEntry) => { const entry = historyFor(id, provider); return entry ? [entry.id, ...entry.aliases].filter((other) => other !== id) : []; };
+
 /** The pure part of getTrackedModels: every lineup model, not only flagships, can be chosen. */
 export function trackedModels(directory: readonly DirectoryEntry[] | null, lineup: ProviderView[] | null, rows: readonly BenchmarkRow[], asOf = new Date().toISOString().slice(0, 10)) {
   const listed = lineupModels(lineup);
@@ -35,11 +37,11 @@ export function trackedModels(directory: readonly DirectoryEntry[] | null, lineu
   // Only next to a catalog that was read: without it, nothing says which recorded models it already covers.
   if (directory) for (const entry of absentModels([...tracked.values()])) tracked.set(entry.id, { id: entry.id, name: entry.name, provider: entry.provider, firstSeenAt: "" });
   const models = [...tracked.values()];
-  const ended = (id: string) => { const entry = historyFor(id); return !!entry && !lifecycle(entry, asOf).available; };
-  const byModel = resultsByModel(rows, models);
+  const ended = (model: DirectoryEntry) => { const entry = historyFor(model.id, model.provider); return !!entry && !lifecycle(entry, asOf).available; };
+  const byModel = resultsByModel(rows, models.map((m) => ({ id: m.id, name: m.name, aliases: otherIds(m) })));
   const flagships = listed.filter((m) => m.flagship);
   const picks = new Set(flagships.map((m) => m.id));
-  const options: PickerOption[] = models.map((m) => ({ id: m.id, name: m.name, provider: m.provider, lab: LABS[m.provider], coverage: coverage(m.id, byModel), pick: picks.has(m.id), ended: !picks.has(m.id) && ended(m.id) }));
+  const options: PickerOption[] = models.map((m) => ({ id: m.id, name: m.name, provider: m.provider, lab: LABS[m.provider], coverage: coverage(m.id, byModel), pick: picks.has(m.id), ended: !picks.has(m.id) && ended(m) }));
   return { models, byModel, options, lineup, listed, flagships, directoryUnavailable: directory === null };
 }
 

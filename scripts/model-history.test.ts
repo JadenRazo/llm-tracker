@@ -6,13 +6,13 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ModelTable } from "@/components/model-table";
-import { resultsByModel, type ComparedModel } from "@/lib/benchmarks/compare";
+import { benchmarkCell, compareBenchmark, resultsByModel, settingLabel, type ComparedModel } from "@/lib/benchmarks/compare";
 import { parseArcPrize, parseEpochArchive } from "@/lib/benchmarks/feeds";
 import { trackedModels } from "@/lib/benchmarks/view";
 import type { Model } from "@/lib/db/schema";
 import { selectModels } from "@/lib/model-catalog";
 import { CATALOG_MODEL_ID } from "@/lib/model-directory";
-import { HISTORY_FILES, MODEL_HISTORY, absentModels, catalogListing, formatRelease, historyFileSchema, historyFor, lifecycle, lifecycleLabel, recordedPrice } from "@/lib/model-history";
+import { HISTORY_FILES, MODEL_HISTORY, absentModels, catalogListing, formatRelease, historyFileSchema, historyFor, lifecycle, lifecycleLabel, loadHistory, pageIdFor, pagePrice, recordedPrice, withRecordedEnd, type ModelHistory } from "@/lib/model-history";
 import { PROVIDERS } from "@/lib/providers";
 
 // Every model the live catalog listed on the day the history was recorded.
@@ -20,8 +20,11 @@ const catalog = JSON.parse(readFileSync("scripts/fixtures/model-history/catalog-
 const directory = catalog.map((m) => ({ ...m, firstSeenAt: "2026-12-25T00:00:00.000Z" }));
 const today = "2026-12-25";
 
+/** An entry with nothing but what a test sets. */
+const recorded = (values: Partial<ModelHistory>): ModelHistory => ({ id: "example", provider: "openai", name: "Example", aliases: [], inApi: true, idPublished: true, released: "2024-01-02", independentDate: false, context: null, maxOutput: null, priceIn: null, priceOut: null, pageGone: false, checkedOn: today, sources: [], ...values });
+
 /** Catalog models whose provider publishes no dated release notice. Nothing is guessed for them. */
-const UNDATED = ["daybreak-blue-latest", "daybreak-red-latest", "gpt-4o-transcribe-diarize"];
+const UNDATED = ["gpt-4o-transcribe-diarize"];
 
 test("every history file is valid and each source it lists is used", () => {
   for (const file of HISTORY_FILES) {
@@ -40,16 +43,17 @@ test("an ID or alias belongs to one entry, and dates and prices are consistent",
   for (const m of MODEL_HISTORY) {
     assert.match(m.id, CATALOG_MODEL_ID);
     // A month sorts before every day in it, so plain string order is date order.
-    assert.ok(m.released <= m.checkedOn, `${m.id} released after it was recorded`);
-    if (m.deprecated) assert.ok(m.released <= m.deprecated && m.deprecated <= m.checkedOn, `${m.id} deprecated`);
-    if (m.retired) assert.ok((m.deprecated ?? m.released) <= m.retired, `${m.id} retired`);
+    const released = m.released ?? "";
+    assert.ok(released <= m.checkedOn, `${m.id} released after it was recorded`);
+    if (m.deprecated) assert.ok(released <= m.deprecated && m.deprecated <= m.checkedOn, `${m.id} deprecated`);
+    if (m.retired) assert.ok((m.deprecated ?? released) <= m.retired, `${m.id} retired`);
     assert.equal(m.priceIn === null, m.priceOut === null, `${m.id} has half a price`);
-    if (m.nextPrice) assert.ok(m.nextPrice.from > m.released, m.id);
+    if (m.nextPrice) assert.ok(m.nextPrice.from > released, m.id);
   }
 });
 
 test("every catalog model has a recorded release, except the ones without a dated notice", () => {
-  assert.deepEqual(catalog.filter((m) => !historyFor(m.id)).map((m) => m.id).sort(), UNDATED);
+  assert.deepEqual(catalog.filter((m) => !historyFor(m.id)?.released).map((m) => m.id).sort(), UNDATED);
   for (const m of catalog) if (historyFor(m.id)) assert.equal(historyFor(m.id)!.provider, m.provider, m.id);
 });
 
@@ -73,6 +77,19 @@ test("recorded models never take or blur a benchmark result a tracked model had"
   // Results published for retired models now have a model to belong to.
   const gained = [...after.keys()].filter((id) => !before.has(id));
   assert.ok(gained.length >= 10, gained.join(", "));
+  // The best published run counts, also when its setting is a thinking budget; such a run never makes a leader.
+  const sonnet = benchmarkCell("gpqa_diamond", "claude-3-7-sonnet-20250219", after.get("claude-3-7-sonnet-20250219"));
+  assert.deepEqual([Math.round(sonnet.primary!.score * 10) / 10, settingLabel(sonnet.primary!)], [79.7, "64K thinking budget"]);
+  assert.ok(sonnet.others.some((o) => settingLabel(o) === null), "the run without a budget is still listed");
+  const pair = ["claude-3-7-sonnet-20250219", "claude-3-opus-20240229"].map((id) => ({ id, name: id, provider: "claude" as const }));
+  assert.equal(compareBenchmark("gpqa_diamond", pair, after).leader, null);
+});
+
+test("another official ID finds a result, but never takes a spelling another model uses", () => {
+  const row = (model: string) => ({ model }) as Parameters<typeof resultsByModel>[0][number];
+  const tracked = [{ id: "lab-one-2", name: "One 2", aliases: ["lab-one-2-001", "lab-two-2", "shared"] }, { id: "lab-two-2", name: "Two 2", aliases: ["shared"] }];
+  const found = resultsByModel([row("lab-one-2-001"), row("lab-two-2"), row("shared")], tracked);
+  assert.deepEqual([...found].map(([id, rows]) => [id, rows.map((r) => r.model)]), [["lab-one-2", ["lab-one-2-001"]], ["lab-two-2", ["lab-two-2"]]]);
 });
 
 test("a polled model hides a recorded one that reads the same, under any of its IDs", () => {
@@ -95,16 +112,99 @@ test("a shutdown takes effect on its day, without an edit", () => {
   assert.deepEqual(lifecycle({ inApi: false }, today), { available: false, stage: "never-in-api", on: null });
   assert.equal(formatRelease("2026-06"), "Jun 2026");
   const priced = { ...MODEL_HISTORY[0], priceIn: 1, priceOut: 2, nextPrice: { from: "2027-01-01", in: 3, out: 4 } };
-  assert.deepEqual([recordedPrice(priced, today), recordedPrice(priced, "2027-01-01")], [{ input: 1, output: 2 }, { input: 3, output: 4 }]);
+  assert.deepEqual([recordedPrice(priced, today), recordedPrice(priced, "2027-01-01")], [{ input: 1, output: 2, since: null }, { input: 3, output: 4, since: "2027-01-01" }]);
+});
+
+test("a model without a published end date is still marked, and an earliest date never ends one", () => {
+  assert.deepEqual(lifecycle({ inApi: true, undated: "ended" }, today), { available: false, stage: "ended", on: null });
+  assert.equal(lifecycleLabel(lifecycle({ inApi: true, undated: "ended" }, today)), "No longer offered");
+  assert.deepEqual(lifecycle({ inApi: true, undated: "deprecated" }, today), { available: true, stage: "deprecated", on: null });
+  assert.equal(lifecycleLabel(lifecycle({ inApi: true, undated: "deprecated" }, today)), "Deprecated");
+  assert.deepEqual(lifecycle(recorded({ earliestShutdown: "2027-05-07" }), "2030-01-01"), { available: true, stage: "current", on: null });
+});
+
+test("an entry that contradicts itself is refused, and one bad file never breaks the others", (t) => {
+  const file = (model: object) => ({ provider: "openai", checkedOn: today, sources: { a: { label: "A", url: "https://example.com/" } }, models: [{ id: "example", released: "2024-01-02", sources: ["a"], ...model }] });
+  assert.equal(loadHistory(file({})).length, 1);
+  assert.equal(loadHistory(file({ checkedOn: "2027-01-01" }))[0].checkedOn, "2027-01-01");
+  assert.equal(loadHistory(file({ name: "GPT-1", inApi: false }))[0].idPublished, false);
+  const error = t.mock.method(console, "error", () => {});
+  const bad = [{ released: "2024-02-30" }, { released: undefined, name: "No date" }, { retired: "2027-01-01", undated: "ended" }, { deprecated: "2026-01-01", undated: "deprecated" }, { retired: "2027-01-01", earliestShutdown: "2027-01-01" }, { surprise: 1 }];
+  for (const model of bad) assert.deepEqual(loadHistory(file(model)), [], JSON.stringify(model));
+  assert.equal(error.mock.callCount(), bad.length);
+});
+
+test("the page price names its day, keeps a polled price whole, and never completes half of one", () => {
+  const polled = (pricingIn: string | null, pricingOut: string | null) => ({ pricingIn, pricingOut });
+  const entry = recorded({ priceIn: 1, priceOut: 2, nextPrice: { from: "2027-01-01", in: 3, out: 4 } });
+  assert.deepEqual(pagePrice(polled("8.0000", "0.4000"), entry, today), { text: "$8 / $0.4", caption: "sent / written, as first recorded", recorded: false });
+  assert.equal(pagePrice(polled("8.0000", null), entry, today)!.text, "$8 / not reported");
+  assert.equal(pagePrice(polled(null, "8.0000"), entry, today)!.text, "Not reported / $8");
+  assert.deepEqual(pagePrice(polled(null, null), entry, today), { text: "$1 / $2", caption: "sent / written, on 25 Dec 2026", recorded: true });
+  assert.deepEqual(pagePrice(null, entry, "2027-02-01"), { text: "$3 / $4", caption: "sent / written, since 1 Jan 2027", recorded: true });
+  for (const over of [{ retired: "2026-01-01" }, { undated: "ended" as const }]) assert.equal(pagePrice(null, { ...entry, nextPrice: undefined, ...over }, today)!.caption, "sent / written, the last price listed");
+  assert.equal(pagePrice(polled(null, null), recorded({}), today), null);
+});
+
+test("every ID of a model leads to the one page that shows it", async () => {
+  const listed = (...ids: string[]) => async (id: string) => ids.includes(id);
+  const entry = recorded({ id: "main", aliases: ["old", "older"] });
+  assert.equal(await pageIdFor("old", entry, listed()), "main");
+  assert.equal(await pageIdFor("main", entry, listed()), "main");
+  // The tracker lists the model under an alias: the recorded ID goes there, and that page is final.
+  assert.equal(await pageIdFor("main", entry, listed("older")), "older");
+  assert.equal(await pageIdFor("old", entry, listed("older")), "older");
+  // Without a name there is no page to send anyone to.
+  const unnamed = recorded({ id: "main", aliases: ["old"], name: null });
+  assert.equal(await pageIdFor("old", unnamed, listed()), "old");
+  // A failed read is not a missing model, unless the entry can be shown without one.
+  assert.equal(await pageIdFor("old", unnamed, async () => null), null);
+  assert.equal(await pageIdFor("old", entry, async () => null), "main");
+});
+
+test("a recorded end replaces the last status of an archived profile, and of no other", () => {
+  const view = (archived: boolean) => ({ id: "example", provider: "openai", archived, fields: { availability: { text: "Available" }, context: { text: "1M" } } }) as unknown as Parameters<typeof withRecordedEnd>[0];
+  const status = (archived: boolean, entry: ModelHistory | null) => withRecordedEnd(view(archived), today, entry).fields.availability.text;
+  const over = recorded({ retired: "2026-12-01" });
+  assert.equal(status(true, over), "Retired 1 Dec 2026");
+  assert.equal(status(false, over), "Available");
+  assert.equal(status(true, recorded({ retired: "2027-12-01" })), "Available");
+  assert.equal(status(true, null), "Available");
+  assert.equal(withRecordedEnd(view(true), today, over).fields.context.text, "1M");
+});
+
+test("a recorded fact stays with its own provider", () => {
+  const entry = MODEL_HISTORY.find((m) => m.provider === "openai" && m.retired && m.retired <= today)!;
+  assert.equal(historyFor(entry.id, "openai"), entry);
+  assert.equal(historyFor(entry.id, "gemini"), null);
+  const [other] = catalogListing("gemini", [row({ id: entry.id, provider: "gemini" })], new Map(), today);
+  assert.deepEqual([other.releasedOn, other.available, other.status], [null, true, null]);
+});
+
+test("two versions with one name are both listed when only one of them is polled", () => {
+  const history = [recorded({ id: "sonnet-june", name: "Sonnet" }), recorded({ id: "sonnet-october", name: "Sonnet (October)" })];
+  assert.deepEqual(absentModels([{ id: "sonnet-october", name: "Sonnet" }], history).map((m) => m.id), ["sonnet-june"]);
+  // An ID nobody recorded is matched on its name, as before.
+  assert.deepEqual(absentModels([{ id: "sonnet-new-id", name: "Sonnet" }], history).map((m) => m.id), ["sonnet-october"]);
 });
 
 const row = (values: Partial<Model>): Model => ({ id: "example", displayName: "Example", provider: "openai", firstSeenAt: new Date("2026-04-19T00:00:00Z"), lastSeenAt: new Date("2026-12-25T00:00:00Z"), contextWindow: null, maxOutput: null, pricingIn: null, pricingOut: null, capabilities: {}, ...values });
 
 test("the listing keeps polled values, fills only gaps, and prefers the lineup's release date", () => {
-  const recorded = MODEL_HISTORY.find((m) => m.provider === "openai" && !m.name)!;
-  const [kept] = catalogListing("openai", [row({ id: recorded.id, contextWindow: 123 })], new Map(), today);
-  assert.deepEqual([kept.contextWindow, kept.releasedOn, kept.displayName], [123, recorded.released, "Example"]);
-  assert.equal(catalogListing("openai", [row({ id: recorded.id })], new Map([[recorded.id, "2020-01-02"]]), today)[0].releasedOn, "2020-01-02");
+  const entry = MODEL_HISTORY.find((m) => m.provider === "openai" && !m.name && m.released)!;
+  const [kept] = catalogListing("openai", [row({ id: entry.id, contextWindow: 123 })], new Map(), today);
+  assert.deepEqual([kept.contextWindow, kept.releasedOn, kept.displayName], [123, entry.released, "Example"]);
+  assert.equal(catalogListing("openai", [row({ id: entry.id })], new Map([[entry.id, "2020-01-02"]]), today)[0].releasedOn, "2020-01-02");
+  const gap = MODEL_HISTORY.find((m) => m.context)!;
+  assert.equal(catalogListing(gap.provider, [row({ id: gap.id, provider: gap.provider })], new Map(), today)[0].contextWindow, gap.context);
+  assert.equal(catalogListing(gap.provider, [row({ id: gap.id, provider: gap.provider, contextWindow: 123 })], new Map(), today)[0].contextWindow, 123);
+  const over = MODEL_HISTORY.find((m) => !m.name && m.retired && m.retired <= today)!;
+  const [ended] = catalogListing(over.provider, [row({ id: over.id, provider: over.provider })], new Map(), today);
+  assert.deepEqual([ended.available, ended.status], [false, lifecycleLabel(lifecycle(over, today))]);
+  // Nothing polled at all: the older models are still there, each with its own state.
+  const alone = catalogListing("openai", [], new Map(), today);
+  assert.deepEqual(alone.map((m) => m.id), MODEL_HISTORY.filter((m) => m.provider === "openai" && m.name).map((m) => m.id));
+  for (const m of alone) assert.equal(m.available, lifecycle(historyFor(m.id)!, today).available, m.id);
   const [unknown] = catalogListing("openai", [row({ id: "not-recorded" })], new Map(), today);
   assert.deepEqual([unknown.releasedOn, unknown.available, unknown.status], [null, true, null]);
   for (const provider of PROVIDERS) {
@@ -117,20 +217,22 @@ test("the listing keeps polled values, fills only gaps, and prefers the lineup's
 });
 
 test("the table sorts by release, falls back to the first tracked day, and filters by availability", () => {
-  const listed = (id: string, releasedOn: string | null, available: boolean, firstSeenAt: Date | null = null) => ({ id, displayName: id, provider: "openai", capabilities: null, contextWindow: null, firstSeenAt, releasedOn, available, inApi: true, status: available ? null : "Retired 1 Jan 2025" });
+  const listed = (id: string, releasedOn: string | null, available: boolean, firstSeenAt: Date | null = null) => ({ id, displayName: id, provider: "openai", capabilities: null, contextWindow: null, firstSeenAt, releasedOn, available, hasId: id !== "old", status: available ? null : "Retired 1 Jan 2025" });
   const models = [listed("old", "2023-03-14", false), listed("tracked-only", null, true, new Date("2026-04-19T00:00:00Z")), listed("new", "2026-12-11", true), listed("month", "2026-06", true), listed("undated", null, true)];
   assert.deepEqual(selectModels(models, "", null, "newest").map((m) => m.id), ["new", "month", "tracked-only", "old", "undated"]);
   assert.deepEqual(selectModels(models, "", null, "newest", "ended").map((m) => m.id), ["old"]);
   assert.equal(selectModels(models, "", null, "newest", "available").length, 4);
   const markup = renderToStaticMarkup(createElement(ModelTable, { models }));
-  for (const text of ["Retired 1 Jan 2025", "First tracked", 'dateTime="2026-06"', "Not available"]) assert.ok(markup.includes(text), text);
+  for (const text of ["Retired 1 Jan 2025", "First tracked", 'dateTime="2026-06"', "Not available", "No published API ID", 'aria-label="Copy model ID new"']) assert.ok(markup.includes(text), text);
+  assert.ok(!markup.includes("Copy model ID old"));
 });
 
 test("Compare offers recorded models only next to a catalog that was read, and marks the ended ones", () => {
   const { options } = trackedModels(directory, null, [], today);
   assert.equal(options.length, catalog.length + MODEL_HISTORY.filter((m) => m.name).length);
   const ended = options.filter((o) => o.ended).map((o) => o.id);
-  assert.ok(ended.length > 30);
-  for (const id of ended) assert.equal(lifecycle(historyFor(id)!, today).available, false, id);
+  const over = options.filter((o) => { const entry = historyFor(o.id, o.provider); return entry && !lifecycle(entry, today).available; }).map((o) => o.id);
+  assert.deepEqual(ended.sort(), over.sort());
+  assert.ok(catalog.some((m) => ended.includes(m.id)) && MODEL_HISTORY.some((m) => m.name && ended.includes(m.id)));
   assert.deepEqual(trackedModels(null, null, [], today).options, []);
 });

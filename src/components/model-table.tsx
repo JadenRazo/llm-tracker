@@ -50,24 +50,32 @@ function ModelIdentity({ model }: { model: ListedModel }) {
         </Link>
       </p>
       <div className="mt-1 flex items-center gap-2">
-        <code className="model-id min-w-0 flex-1 whitespace-normal break-all">
-          {model.id}
-        </code>
+        {model.hasId ? (
+          <code className="model-id min-w-0 flex-1 whitespace-normal break-all">
+            {model.id}
+          </code>
+        ) : (
+          <span className="min-w-0 flex-1 text-sm text-[var(--color-text-muted)]">
+            No published API ID
+          </span>
+        )}
         <Link href={`/compare?models=${encodeURIComponent(model.id)}`} className="compare-model-link" aria-label={`Compare ${model.displayName || model.id} on benchmarks`}>
           Compare
         </Link>
-        <button
-          type="button"
-          className="copy-model-id"
-          aria-label={`Copy model ID ${model.id}`}
-          onClick={copyId}
-        >
-          {copyState === "copied" ? (
-            <Check size={15} aria-hidden />
-          ) : (
-            <Copy size={15} aria-hidden />
-          )}
-        </button>
+        {model.hasId && (
+          <button
+            type="button"
+            className="copy-model-id"
+            aria-label={`Copy model ID ${model.id}`}
+            onClick={copyId}
+          >
+            {copyState === "copied" ? (
+              <Check size={15} aria-hidden />
+            ) : (
+              <Copy size={15} aria-hidden />
+            )}
+          </button>
+        )}
       </div>
       <span
         role="status"

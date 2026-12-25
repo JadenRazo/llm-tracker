@@ -15,7 +15,8 @@ export interface ListedModel
   releasedOn: string | null;
   /** Requests still reach the model today. */
   available: boolean;
-  inApi: boolean;
+  /** False when the provider published no API ID to show or copy. */
+  hasId: boolean;
   /** "Retired 23 Oct 2026"; null for a model with nothing scheduled. */
   status: string | null;
 }

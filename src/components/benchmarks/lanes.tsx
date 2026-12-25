@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { getProviderStyle } from "@/lib/provider-meta";
-import { effortLabel, formatInterval, formatScore, harnessLabel, type BenchmarkCell, type BenchmarkComparisonRow, type ComparedModel, type ModelResult } from "@/lib/benchmarks/compare";
+import { effortLabel, formatInterval, formatScore, harnessLabel, settingLabel, type BenchmarkCell, type BenchmarkComparisonRow, type ComparedModel, type ModelResult } from "@/lib/benchmarks/compare";
 import type { BenchmarkDefinition } from "@/lib/benchmarks/registry";
 import { laneScale, type LaneScale } from "@/lib/benchmarks/scale";
 import "./lanes.css";
@@ -57,7 +57,7 @@ export function About({ spec, models, cells }: { spec: BenchmarkDefinition; mode
         {more.map(({ model, cell }) => (
           <div key={model.id}><dt>{model.name}</dt><dd>
             {cell.primary && <p><b>{formatScore(cell.primary.score, spec.unit)}</b> {[conditions(cell.primary), formatInterval(cell.primary, spec.unit), cell.primary.note].filter(Boolean).join(" · ") || "Settings not stated"} {cell.primary.url && <Out href={cell.primary.url}>Source</Out>}</p>}
-            {cell.others.map((result, i) => <p key={i}><b>{formatScore(result.score, spec.unit)}</b> {conditions(result) || "Settings not stated"}{result.note ? ` · ${result.note}` : ""}</p>)}
+            {cell.others.map((result, i) => <p key={i}><b>{formatScore(result.score, spec.unit)}</b> {[conditions(result), result.note].filter(Boolean).join(" · ") || "Settings not stated"}</p>)}
           </dd></div>
         ))}
       </dl>
@@ -88,8 +88,8 @@ export function BenchmarkLanes({ models, rows, untested }: { models: readonly Co
               <ol className="lanes">
                 {models.map((model, i) => {
                   if (untested?.has(model.id)) return null;
-                  const { primary, reported } = cells[i], effort = primary && effortLabel(primary.effort);
-                  return <Lane key={model.id} model={model} lead={leader === i} value={primary ? formatScore(primary.score, spec.unit) : <span className="lane-none">{reported.length ? "No independent result" : "No published result"}</span>} note={effort}>{primary && <Marks cell={cells[i]} scale={scale} />}</Lane>;
+                  const { primary, reported } = cells[i], setting = primary && settingLabel(primary);
+                  return <Lane key={model.id} model={model} lead={leader === i} value={primary ? formatScore(primary.score, spec.unit) : <span className="lane-none">{reported.length ? "No independent result" : "No published result"}</span>} note={setting}>{primary && <Marks cell={cells[i]} scale={scale} />}</Lane>;
                 })}
               </ol>
               {any && <LaneAxis ticks={scale.ticks} />}

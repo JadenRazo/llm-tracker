@@ -6,7 +6,7 @@
 // do not overlap. Anything less gets the scores and the reason no leader is named.
 
 import { benchmark as definition, BENCHMARKS, type BenchmarkDefinition, type BenchmarkKey } from "./registry";
-import { EFFORTS, EFFORT_NOT_STATED, type BenchmarkRow } from "./feeds";
+import { EFFORTS, EFFORT_NOT_STATED, isThinkingBudget, type BenchmarkRow } from "./feeds";
 import { canonicalModelKey, modelMatcher, type TrackedModel } from "./identity";
 import { REPORTED_SCORES, type ReportedScore } from "./provider-reported";
 
@@ -149,6 +149,8 @@ export function coverage(modelId: string, byModel: ReadonlyMap<string, Benchmark
 
 const EFFORT_LABEL: Record<string, string> = { none: "No reasoning", minimal: "Minimal effort", low: "Low effort", medium: "Medium effort", high: "High effort", xhigh: "Extra-high effort", max: "Max effort" };
 export const effortLabel = (effort: string | null): string | null => (effort ? EFFORT_LABEL[effort] ?? effort : null);
+/** The reasoning setting to show beside a score: the effort, or the thinking budget that came before efforts. */
+export const settingLabel = (result: Pick<ModelResult, "effort" | "note">): string | null => effortLabel(result.effort) ?? (isThinkingBudget(result.note) ? result.note : null);
 export const harnessLabel = (harness: string | null): string | null => (harness === "provider-adapter" ? "Provider-adapter harness" : harness === "standard" ? "Standard harness" : harness ? `${harness} harness` : null);
 
 export function formatScore(value: number, unit: BenchmarkDefinition["unit"]): string {

@@ -87,9 +87,12 @@ export default async function ModelsPage({ params }: PageProps) {
   const stated = new Map(
     lineupModels(lineupView(lineup, today)).flatMap((model) => {
       const released = model.values.availability?.releasedOn;
-      return released ? [[model.id, released] as const] : [];
+      return released && model.provider === provider
+        ? [[model.id, released] as const]
+        : [];
     }),
   );
+  const listing = result ? catalogListing(provider, rows, stated, today) : [];
 
   return (
     <Container>
@@ -101,17 +104,22 @@ export default async function ModelsPage({ params }: PageProps) {
       <div className="space-y-6">
         {result === null ? (
           <DataUnavailable what="The model catalog" />
-        ) : rows.length > 0 ? (
+        ) : listing.length > 0 ? (
           <>
+            {rows.length === 0 && (
+              <p role="status" className="frontier-source-note needs-review">
+                The current {meta.label} catalog is empty, so the models{" "}
+                {meta.label} serves today are missing here. Only older models
+                recorded separately are listed.
+              </p>
+            )}
             <section className="animate-in">
-              <ModelTable
-                key={provider}
-                models={catalogListing(provider, rows, stated, today)}
-              />
+              <ModelTable key={provider} models={listing} />
               <p className="mt-5 max-w-3xl text-ui-md leading-relaxed text-[var(--color-text-muted)]">
                 Released is the day a model opened in the provider’s API; it may
-                have reached the provider’s own apps earlier. Each model’s page
-                links the sources. A model without a dated notice shows when this
+                have reached the provider’s own apps earlier. A model that never
+                opened there shows the day it was launched or announced. Each
+                model’s page links the sources. A model without a dated notice shows when this
                 tracker first recorded it. Missing details mean unknown, not
                 unsupported.
               </p>

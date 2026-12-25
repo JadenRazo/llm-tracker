@@ -15,8 +15,9 @@ import gemini from "../../content/model-history/gemini.json";
 import openai from "../../content/model-history/openai.json";
 import { canonicalModelKey } from "@/lib/benchmarks/identity";
 import type { Model } from "@/lib/db/schema";
-import { formatDay } from "@/lib/lineup/view";
+import { formatDay, usd, type ProfileView } from "@/lib/lineup/view";
 import type { ListedModel } from "@/lib/model-catalog";
+import { catalogPrice } from "@/lib/model-directory";
 import { PROVIDERS, type Provider } from "@/lib/providers";
 
 const realDay = (value: string) => !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
@@ -35,14 +36,20 @@ const entrySchema = z.object({
   aliases: z.array(modelId).optional(),
   /** False for a model that was never offered through the provider's API. */
   inApi: z.boolean().default(true),
-  /** First offered to customers under this ID. */
-  released: dayOrMonth,
+  /** False when the provider published no API ID; `id` is then only this site's address for the model. */
+  idPublished: z.boolean().default(true),
+  /** First offered to customers under this ID. Left out only when a catalog row can show its first tracked day instead. */
+  released: dayOrMonth.optional(),
   /** The release date comes from an independent source: no dated official notice survives. */
   independentDate: z.boolean().default(false),
   /** When the provider announced the retirement. */
   deprecated: day.optional(),
-  /** When requests stop reaching the model; may be in the future. */
+  /** When requests stop reaching the model; may be in the future. Only a date the provider committed to. */
   retired: day.optional(),
+  /** The provider's "not before" date. It never ends a model by itself. */
+  earliestShutdown: day.optional(),
+  /** The provider calls the model deprecated, or no longer offers it, and gives no date. */
+  undated: z.enum(["deprecated", "ended"]).optional(),
   /** The replacement the provider named. */
   replacement: modelId.optional(),
   context: tokens.default(null),
@@ -53,9 +60,16 @@ const entrySchema = z.object({
   priceNote: z.string().max(120).optional(),
   nextPrice: z.object({ from: day, in: z.number().positive(), out: z.number().positive() }).strict().optional(),
   note: z.string().max(300).optional(),
+  /** The provider removed the model's own page. */
+  pageGone: z.boolean().default(false),
+  /** The day this entry was read, when that is not the file's day. */
+  checkedOn: day.optional(),
   /** Keys into the file's sources. */
   sources: z.array(z.string()).min(1),
-}).strict();
+}).strict()
+  .refine((m) => !m.name || m.released, "a model that stands alone needs a release date")
+  .refine((m) => !m.undated || !(m.retired || m.earliestShutdown || (m.undated === "deprecated" && m.deprecated)), "undated contradicts a recorded date")
+  .refine((m) => !m.retired || !m.earliestShutdown, "a shutdown date is either fixed or the earliest possible");
 
 export const historyFileSchema = z.object({
   provider: z.enum(PROVIDERS),
@@ -65,10 +79,11 @@ export const historyFileSchema = z.object({
   models: z.array(entrySchema).min(1),
 }).strict();
 
-export interface ModelHistory extends Omit<z.infer<typeof entrySchema>, "name" | "aliases" | "sources"> {
+export interface ModelHistory extends Omit<z.infer<typeof entrySchema>, "name" | "aliases" | "released" | "checkedOn" | "sources"> {
   provider: Provider;
   name: string | null;
   aliases: string[];
+  released: string | null;
   sources: { label: string; url: string }[];
   checkedOn: string;
 }
@@ -76,7 +91,7 @@ export interface ModelHistory extends Omit<z.infer<typeof entrySchema>, "name" |
 /** The files as imported; the test validates these. */
 export const HISTORY_FILES: readonly unknown[] = [claude, openai, gemini];
 
-function load(file: unknown): ModelHistory[] {
+export function loadHistory(file: unknown): ModelHistory[] {
   const parsed = historyFileSchema.safeParse(file);
   // CI rejects an invalid file. If one ever ships, its facts are missing; the pages are not.
   if (!parsed.success) {
@@ -84,27 +99,40 @@ function load(file: unknown): ModelHistory[] {
     return [];
   }
   const { provider, checkedOn, sources, models } = parsed.data;
-  return models.map((m) => ({ ...m, provider, checkedOn, name: m.name ?? null, aliases: m.aliases ?? [], sources: m.sources.flatMap((key) => (sources[key] ? [sources[key]] : [])) }));
+  return models.map((m) => ({ ...m, provider, checkedOn: m.checkedOn ?? checkedOn, name: m.name ?? null, aliases: m.aliases ?? [], released: m.released ?? null, idPublished: m.inApi && m.idPublished, sources: m.sources.flatMap((key) => (sources[key] ? [sources[key]] : [])) }));
 }
 
-export const MODEL_HISTORY: readonly ModelHistory[] = HISTORY_FILES.flatMap(load);
+export const MODEL_HISTORY: readonly ModelHistory[] = HISTORY_FILES.flatMap(loadHistory);
 
 const byId = new Map<string, ModelHistory>();
 for (const entry of MODEL_HISTORY) for (const id of [entry.id, ...entry.aliases]) if (!byId.has(id)) byId.set(id, entry);
 
-/** What is recorded for a model ID, under any ID its provider gave it. */
-export const historyFor = (id: string): ModelHistory | null => byId.get(id) ?? null;
+/**
+ * What is recorded for a model ID, under any ID its provider gave it. Pass the
+ * provider whenever it is known: another lab's model may reuse an ID.
+ */
+export function historyFor(id: string, provider?: Provider): ModelHistory | null {
+  const entry = byId.get(id);
+  return entry && (!provider || entry.provider === provider) ? entry : null;
+}
+
+/** A recorded model that can be shown without a catalog row. */
+export type StandaloneModel = ModelHistory & { name: string; released: string };
+const standsAlone = (entry: ModelHistory): entry is StandaloneModel => entry.name !== null && entry.released !== null;
 
 /**
  * Recorded models that none of `known` already covers. A model is covered when
  * any of its IDs is known, or when its ID or name reads the same as a known
- * one: the polled model is then the one to show, never both.
+ * one: the polled model is then the one to show, never both. A known model that
+ * is recorded itself is covered by its ID, so its name says nothing about other
+ * entries: two versions may share one name.
  */
-export function absentModels(known: readonly { id: string; name: string }[], history: readonly ModelHistory[] = MODEL_HISTORY): (ModelHistory & { name: string })[] {
+export function absentModels(known: readonly { id: string; name: string }[], history: readonly ModelHistory[] = MODEL_HISTORY): StandaloneModel[] {
   const ids = new Set(known.map((m) => m.id));
-  const keys = new Set(known.flatMap((m) => [canonicalModelKey(m.id), canonicalModelKey(m.name)]));
-  return history.filter((entry): entry is ModelHistory & { name: string } =>
-    entry.name !== null && ![entry.id, ...entry.aliases].some((id) => ids.has(id)) && !keys.has(canonicalModelKey(entry.id)) && !keys.has(canonicalModelKey(entry.name)));
+  const recorded = new Set(history.flatMap((entry) => [entry.id, ...entry.aliases]));
+  const keys = new Set(known.flatMap((m) => [canonicalModelKey(m.id), ...(recorded.has(m.id) ? [] : [canonicalModelKey(m.name)])]));
+  return history.filter(standsAlone).filter((entry) =>
+    ![entry.id, ...entry.aliases].some((id) => ids.has(id)) && !keys.has(canonicalModelKey(entry.id)) && !keys.has(canonicalModelKey(entry.name)));
 }
 
 const monthFormat = new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
@@ -114,15 +142,17 @@ export const formatRelease = (value: string): string => (value.length === 7 ? mo
 export interface Lifecycle {
   /** Requests still reach the model on the day asked about. */
   available: boolean;
-  stage: "current" | "deprecated" | "retiring" | "retired" | "never-in-api";
+  stage: "current" | "deprecated" | "retiring" | "retired" | "ended" | "never-in-api";
   /** The date behind the stage, when it has one. */
   on: string | null;
 }
 
 /** Where a model stands on `today` (YYYY-MM-DD). A future shutdown takes effect by itself. */
-export function lifecycle(entry: Pick<ModelHistory, "inApi" | "deprecated" | "retired">, today: string): Lifecycle {
+export function lifecycle(entry: Pick<ModelHistory, "inApi" | "deprecated" | "retired" | "undated">, today: string): Lifecycle {
   if (!entry.inApi) return { available: false, stage: "never-in-api", on: null };
   if (entry.retired) return entry.retired <= today ? { available: false, stage: "retired", on: entry.retired } : { available: true, stage: "retiring", on: entry.retired };
+  if (entry.undated === "ended") return { available: false, stage: "ended", on: null };
+  if (entry.undated === "deprecated") return { available: true, stage: "deprecated", on: null };
   if (entry.deprecated && entry.deprecated <= today) return { available: true, stage: "deprecated", on: entry.deprecated };
   return { available: true, stage: "current", on: null };
 }
@@ -130,14 +160,67 @@ export function lifecycle(entry: Pick<ModelHistory, "inApi" | "deprecated" | "re
 /** The lifecycle in a few words for a list; null when there is nothing to say. */
 export function lifecycleLabel({ stage, on }: Lifecycle): string | null {
   if (stage === "never-in-api") return "Never in the API";
-  if (!on) return null;
+  if (stage === "ended") return "No longer offered";
+  if (!on) return stage === "deprecated" ? "Deprecated" : null;
   return `${stage === "retired" ? "Retired" : stage === "retiring" ? "Shuts down" : "Deprecated"} ${formatDay(on)}`;
 }
 
-/** The recorded standard price on `today`, or null when none is recorded. */
-export function recordedPrice(entry: ModelHistory, today: string): { input: number; output: number } | null {
-  if (entry.nextPrice && entry.nextPrice.from <= today) return { input: entry.nextPrice.in, output: entry.nextPrice.out };
-  return entry.priceIn !== null && entry.priceOut !== null ? { input: entry.priceIn, output: entry.priceOut } : null;
+/** The recorded standard price on `today`, or null when none is recorded. `since` is the day an announced change took effect. */
+export function recordedPrice(entry: ModelHistory, today: string): { input: number; output: number; since: string | null } | null {
+  if (entry.nextPrice && entry.nextPrice.from <= today) return { input: entry.nextPrice.in, output: entry.nextPrice.out, since: entry.nextPrice.from };
+  return entry.priceIn !== null && entry.priceOut !== null ? { input: entry.priceIn, output: entry.priceOut, since: null } : null;
+}
+
+/** The price a model page shows, with the words that say where and when it applies. */
+export interface PagePrice {
+  text: string;
+  caption: string;
+  /** From the recorded entry, so its price conditions apply. */
+  recorded: boolean;
+}
+
+/**
+ * The polled price as it was first recorded, else the recorded one. A polled
+ * row that holds only one side stays one-sided: the two may date from different
+ * days, so a recorded value never completes it.
+ */
+export function pagePrice(polled: { pricingIn: string | null; pricingOut: string | null } | null, entry: ModelHistory | null, today: string): PagePrice | null {
+  const input = catalogPrice(polled?.pricingIn), output = catalogPrice(polled?.pricingOut);
+  if (input || output) return { text: `${input ? `$${input}` : "Not reported"} / ${output ? `$${output}` : "not reported"}`, caption: "sent / written, as first recorded", recorded: false };
+  const price = entry && recordedPrice(entry, today);
+  if (!price) return null;
+  const when = !lifecycle(entry, today).available ? "the last price listed" : price.since ? `since ${formatDay(price.since)}` : `on ${formatDay(entry.checkedOn)}`;
+  return { text: `${usd(price.input)} / ${usd(price.output)}`, caption: `sent / written, ${when}`, recorded: true };
+}
+
+/**
+ * The ID whose page shows a recorded model that has no row under `id`: another
+ * of its IDs when the tracker lists that one, else the recorded ID. `id` itself
+ * when there is no better page, so following the answer never goes in a circle.
+ * `isListed` answers null when it could not look; the result is null when that
+ * leaves the page unknown, which is not the same as there being none.
+ */
+export async function pageIdFor(id: string, entry: ModelHistory, isListed: (id: string) => Promise<boolean | null>): Promise<string | null> {
+  let unread = false;
+  for (const other of [entry.id, ...entry.aliases]) {
+    if (other === id) continue;
+    const listed = await isListed(other);
+    if (listed) return other;
+    if (listed === null) unread = true;
+  }
+  if (standsAlone(entry)) return entry.id;
+  return unread ? null : id;
+}
+
+/**
+ * An archived profile is no longer checked, so a recorded end is newer than the
+ * last status read and takes its place. A model still in its provider's lineup
+ * keeps the polled status.
+ */
+export function withRecordedEnd<T extends ProfileView>(view: T, today: string, entry = historyFor(view.id, view.provider)): T {
+  const state = view.archived && entry ? lifecycle(entry, today) : null;
+  if (!state || state.available) return view;
+  return { ...view, fields: { ...view.fields, availability: { state: "verified", text: lifecycleLabel(state)!, verifiedAt: null, dated: null, sourceUrl: null, note: null } } };
 }
 
 /**
@@ -148,17 +231,17 @@ export function recordedPrice(entry: ModelHistory, today: string): { input: numb
  */
 export function catalogListing(provider: Provider, rows: readonly Model[], stated: ReadonlyMap<string, string>, today: string): ListedModel[] {
   const polled = rows.map((row): ListedModel => {
-    const entry = historyFor(row.id), state = entry && lifecycle(entry, today);
+    const entry = historyFor(row.id, provider), state = entry && lifecycle(entry, today);
     return {
       id: row.id, provider: row.provider, displayName: row.displayName, capabilities: row.capabilities, firstSeenAt: row.firstSeenAt,
       contextWindow: row.contextWindow ?? entry?.context ?? null,
       releasedOn: stated.get(row.id) ?? entry?.released ?? null,
-      available: state?.available ?? true, inApi: entry?.inApi ?? true, status: state && lifecycleLabel(state),
+      available: state?.available ?? true, hasId: true, status: state && lifecycleLabel(state),
     };
   });
   const absent = absentModels(rows.map((row) => ({ id: row.id, name: row.displayName || row.id }))).filter((entry) => entry.provider === provider);
   return [...polled, ...absent.map((entry): ListedModel => {
     const state = lifecycle(entry, today);
-    return { id: entry.id, provider, displayName: entry.name, capabilities: null, firstSeenAt: null, contextWindow: entry.context, releasedOn: entry.released, available: state.available, inApi: entry.inApi, status: lifecycleLabel(state) };
+    return { id: entry.id, provider, displayName: entry.name, capabilities: null, firstSeenAt: null, contextWindow: entry.context, releasedOn: entry.released, available: state.available, hasId: entry.idPublished, status: lifecycleLabel(state) };
   })];
 }

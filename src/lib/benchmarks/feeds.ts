@@ -42,6 +42,8 @@ const TRACKED_LABS = /\b(?:OpenAI|Anthropic|Google)\b/;
 /** Set on a row whose data feed marks the reasoning effort as unknown. The
  *  original leaderboard may state it; the mirrored data does not carry it. */
 export const EFFORT_NOT_STATED = "Reasoning effort not recorded in the data feed";
+/** A fixed number of thinking tokens: the setting labs offered before named efforts. It is stated, but it is not an effort. */
+export const isThinkingBudget = (note: string | null): note is string => !!note && /^\d+K thinking budget$/.test(note);
 const round = (value: number, places = 4) => Math.round(value * 10 ** places) / 10 ** places;
 function number(raw: string | undefined, what: string): number {
   const value = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
@@ -51,13 +53,16 @@ function number(raw: string | undefined, what: string): number {
 const optional = (raw: string | undefined): number | null => (raw === undefined || raw.trim() === "" || !Number.isFinite(Number(raw)) ? null : Number(raw));
 const date = (raw: string | undefined): string | null => (raw && /^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : null);
 
-/** Epoch writes `<model>_<effort>`; anything else after the underscore is not an effort. */
-export function splitEpochLabel(label: string): { model: string; effort: Effort | null; stated: boolean } {
-  const at = label.lastIndexOf("_");
-  if (at <= 0) return { model: label, effort: null, stated: false };
-  const suffix = label.slice(at + 1);
-  if (suffix === "unknown") return { model: label.slice(0, at), effort: null, stated: true };
-  return (EFFORTS as readonly string[]).includes(suffix) ? { model: label.slice(0, at), effort: suffix as Effort, stated: true } : { model: label, effort: null, stated: false };
+/**
+ * Epoch writes `<model>_<effort>`, `<model>_unknown`, or `<model>_64K` for a
+ * thinking budget. Anything else after the underscore is part of the name.
+ */
+export function splitEpochLabel(label: string): { model: string; effort: Effort | null; note: string | null } {
+  const at = label.lastIndexOf("_"), model = label.slice(0, at), suffix = label.slice(at + 1);
+  if (at <= 0) return { model: label, effort: null, note: null };
+  if (suffix === "unknown") return { model, effort: null, note: EFFORT_NOT_STATED };
+  if (/^\d{1,3}K$/.test(suffix)) return { model, effort: null, note: `${suffix} thinking budget` };
+  return (EFFORTS as readonly string[]).includes(suffix) ? { model, effort: suffix as Effort, note: null } : { model: label, effort: null, note: null };
 }
 
 interface EpochFile {
@@ -142,7 +147,7 @@ export function parseEpochArchive(archive: Uint8Array): BenchmarkRow[] {
       if (raw.trim() === "") continue; // listed, not yet scored
       const score = number(raw, `${name} ${spec.score} for ${label}`) * spec.scale;
       if (score < spec.min || score > spec.max) throw new Error(`${name} score out of range for ${label}`);
-      const { model, effort, stated } = splitEpochLabel(label);
+      const { model, effort, note } = splitEpochLabel(label);
       let low: number | null = null, high: number | null = null, interval: BenchmarkRow["interval"] = null;
       if (spec.proportion) {
         const fraction = score / 100, stderr = optional(need(row, spec.proportion.stderr, name));
@@ -167,7 +172,7 @@ export function parseEpochArchive(archive: Uint8Array): BenchmarkRow[] {
       rows.push({
         benchmark: spec.benchmark, label, model, effort, harness: spec.harness ? need(row, spec.harness, name).trim() || null : null,
         score: round(score), low: low === null ? null : round(low), high: high === null ? null : round(high), interval,
-        organization, released: date(row["Release date"]), note: stated && effort === null ? EFFORT_NOT_STATED : null, url: spec.url,
+        organization, released: date(row["Release date"]), note, url: spec.url,
       });
     }
   }

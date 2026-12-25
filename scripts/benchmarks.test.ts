@@ -11,7 +11,7 @@ import type { Database } from "@/lib/db";
 import { parseCsv, unzipFiles } from "@/lib/benchmarks/archive";
 import { EFFORT_NOT_STATED, EPOCH_ARCHIVE_FILES, parseArcPrize, parseEpochArchive, splitEpochLabel, wilsonInterval, type BenchmarkRow } from "@/lib/benchmarks/feeds";
 import { canonicalModelKey, modelMatcher } from "@/lib/benchmarks/identity";
-import { benchmarkCell, compareBenchmark, comparison, coverage, formatInterval, formatScore, resultsByModel, type ComparedModel } from "@/lib/benchmarks/compare";
+import { benchmarkCell, compareBenchmark, comparison, coverage, formatInterval, formatScore, resultsByModel, settingLabel, type ComparedModel } from "@/lib/benchmarks/compare";
 import { BENCHMARKS, DEFAULT_BENCHMARKS, benchmark } from "@/lib/benchmarks/registry";
 import { REPORTED_SCORES } from "@/lib/benchmarks/provider-reported";
 import { MAX_COMPARED, compareHref, requestedIds } from "@/lib/benchmarks/selection";
@@ -98,10 +98,12 @@ test("Epoch rows carry the published score, interval and settings", () => {
   assert.ok(!EPOCH_ARCHIVE_FILES.includes("critpt_external.csv"));
   assert.ok(epochRows.every((r) => /OpenAI|Anthropic|Google/.test(r.organization))); // other labs are not tracked
   assert.ok(!epochRows.some((r) => r.benchmark === "arc_agi_2")); // ARC comes from its own publisher
-  assert.deepEqual(splitEpochLabel("gpt-5.1-codex-max_xhigh"), { model: "gpt-5.1-codex-max", effort: "xhigh", stated: true });
-  assert.deepEqual(splitEpochLabel("gpt-5.1-codex-max"), { model: "gpt-5.1-codex-max", effort: null, stated: false }); // "max" is part of the name
-  assert.deepEqual(splitEpochLabel("claude-3-7-sonnet-20250219_16K"), { model: "claude-3-7-sonnet-20250219_16K", effort: null, stated: false }); // a thinking budget is not an effort
-  assert.deepEqual(splitEpochLabel("gpt-6-astra_promax"), { model: "gpt-6-astra_promax", effort: null, stated: false });
+  assert.deepEqual(splitEpochLabel("gpt-5.1-codex-max_xhigh"), { model: "gpt-5.1-codex-max", effort: "xhigh", note: null });
+  assert.deepEqual(splitEpochLabel("gpt-5.1-codex-max"), { model: "gpt-5.1-codex-max", effort: null, note: null }); // "max" is part of the name
+  assert.deepEqual(splitEpochLabel("claude-3-7-sonnet-20250219_16K"), { model: "claude-3-7-sonnet-20250219", effort: null, note: "16K thinking budget" }); // stated, but not an effort
+  assert.deepEqual(splitEpochLabel("some-model_unknown"), { model: "some-model", effort: null, note: EFFORT_NOT_STATED });
+  assert.deepEqual([settingLabel({ effort: "high", note: null }), settingLabel({ effort: null, note: "16K thinking budget" }), settingLabel({ effort: null, note: EFFORT_NOT_STATED })], ["High effort", "16K thinking budget", null]);
+  assert.deepEqual(splitEpochLabel("gpt-6-astra_promax"), { model: "gpt-6-astra_promax", effort: null, note: null });
 });
 
 test("ARC Prize rows keep harness, effort and coverage notes apart", () => {
