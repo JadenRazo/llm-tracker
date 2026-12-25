@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Search, X } from "lucide-react";
 import { getProviderStyle } from "@/lib/provider-meta";
@@ -27,8 +27,11 @@ export function ModelPicker({ options, selected, defaultCount }: { options: read
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [query, setQuery] = useState("");
+  const [open, setOpen] = useState<boolean | null>(null);
+  const add = useRef<HTMLButtonElement>(null);
   const chosen = selected.map((id) => options.find((o) => o.id === id)).filter((o): o is PickerOption => !!o);
   const full = chosen.length >= MAX_COMPARED;
+  const shows = !full && (open ?? chosen.length < 2);
   const go = (ids: string[]) => startTransition(() => router.push(compareHref(ids), { scroll: false }));
 
   const groups = useMemo(() => {
@@ -40,40 +43,38 @@ export function ModelPicker({ options, selected, defaultCount }: { options: read
   }, [options, query, selected]);
   const shown = groups.reduce((n, g) => n + g.models.length, 0);
 
+  const remove = (id: string) => { go(selected.filter((other) => other !== id)); add.current?.focus(); };
+
   return (
-    <section className="benchmark-picker" aria-labelledby="picker-heading" aria-busy={pending}>
-      <h2 id="picker-heading">Models to compare</h2>
-      {chosen.length === 0 ? <p className="benchmark-picker-empty">No models selected. Add one below.</p> : (
-        <ul className="benchmark-chips" aria-label="Selected models">
-          {chosen.map((model) => (
-            <li key={model.id} style={getProviderStyle(model.provider)}>
-              <span><span className="frontier-lab"><span className="provider-dot" aria-hidden />{model.lab}</span><strong>{model.name}</strong></span>
-              <button type="button" onClick={() => go(selected.filter((id) => id !== model.id))} aria-label={`Remove ${model.name}`}><X size={16} aria-hidden /></button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="benchmark-picker-status" role="status" aria-live="polite">
-        {pending ? "Updating the comparison…" : `${chosen.length} of ${MAX_COMPARED} selected${full ? ". Remove one to add another." : ""}`}
-      </p>
-      <details className="benchmark-add" open={chosen.length < 2 || undefined}>
-        <summary><Plus size={16} aria-hidden />Add a model <span>({options.length} tracked across {PROVIDERS.length} labs)</span></summary>
+    <section className="picker" aria-labelledby="picker-heading" aria-busy={pending}>
+      <h2 id="picker-heading" className="sr-only">Models to compare</h2>
+      <ul className="picker-chosen" aria-label="Selected models">
+        {chosen.map((model) => (
+          <li key={model.id} style={getProviderStyle(model.provider)}>
+            <span className="provider-dot" aria-hidden /><strong><span className="sr-only">{model.lab} </span>{model.name}</strong>
+            <button type="button" onClick={() => remove(model.id)} aria-label={`Remove ${model.name}`}><X size={16} aria-hidden /></button>
+          </li>
+        ))}
+        <li className="picker-add"><button ref={add} type="button" aria-expanded={shows} aria-controls="picker-options" disabled={full} onClick={() => setOpen(!shows)}><Plus size={16} aria-hidden />{full ? "Four is the most" : "Add a model"}</button></li>
+      </ul>
+      <p className="sr-only" role="status" aria-live="polite">{pending ? "Updating the comparison…" : `${chosen.length} of ${MAX_COMPARED} selected${full ? ". Remove one to add another." : ""}`}</p>
+      <div id="picker-options" className="picker-panel" hidden={!shows}>
         <div className="search-field">
           <Search className="size-4 shrink-0" aria-hidden />
           <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, ID or lab" aria-label="Filter models" className="min-w-0 w-full" />
         </div>
-        <p className="sr-only" role="status" aria-live="polite">{shown} models match</p>
-        {shown === 0 ? <p className="benchmark-picker-empty">No tracked model matches “{query}”.</p> : (
-          <div className="benchmark-options">
+        <p className="sr-only" role="status" aria-live="polite">{shows ? `${shown} models match` : ""}</p>
+        {shown === 0 ? <p className="picker-none">No tracked model matches “{query}”.</p> : (
+          <div className="picker-options">
             {groups.map((group) => (
-              <fieldset key={group.provider} style={getProviderStyle(group.provider)} disabled={full || pending}>
-                <legend className="frontier-lab"><span className="provider-dot" aria-hidden />{group.lab}</legend>
+              <fieldset key={group.provider} style={getProviderStyle(group.provider)} disabled={pending}>
+                <legend><span className="provider-dot" aria-hidden />{group.lab}</legend>
                 <ul>
                   {group.models.map((model) => (
                     <li key={model.id}>
-                      <button type="button" onClick={() => { setQuery(""); go([...selected, model.id]); }}>
-                        <span><strong>{model.name}</strong><code>{model.id}</code></span>
-                        <small>{model.pick ? "Flagship · " : ""}{model.coverage ? `${model.coverage} of ${defaultCount} benchmarks` : "No results yet"}</small>
+                      <button type="button" onClick={() => { setQuery(""); go([...selected, model.id]); if (selected.length + 1 >= MAX_COMPARED) setOpen(false); }}>
+                        <strong>{model.name}</strong>
+                        <small>{model.coverage ? `${model.coverage} of ${defaultCount} benchmarks` : "No results yet"}</small>
                       </button>
                     </li>
                   ))}
@@ -82,7 +83,7 @@ export function ModelPicker({ options, selected, defaultCount }: { options: read
             ))}
           </div>
         )}
-      </details>
+      </div>
     </section>
   );
 }

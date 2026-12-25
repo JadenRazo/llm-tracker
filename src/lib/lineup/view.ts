@@ -34,8 +34,6 @@ export interface PriceView extends FieldView {
   output: string | null;
   /** Long-context rates, published schedule and the provider's conditions, as stated. */
   conditions: string | null;
-  /** One short line for a card; null when pending. */
-  cardNote: string | null;
 }
 export interface ModelView {
   id: string; name: string; provider: Provider;
@@ -139,15 +137,11 @@ function priceView(provider: Provider, state: FieldState<FieldValues["pricing"]>
     return `${floor}${usd(r.input)} input / ${floor}${usd(r.output)} output per 1M tokens`;
   });
   const p = base.state === "pending" ? null : state!.value!;
-  if (!p) return { ...base, input: null, output: null, conditions: null, cardNote: null };
+  if (!p) return { ...base, input: null, output: null, conditions: null };
   const r = ratesOn(p, asOf), floor = p.startingAt ? "From " : "";
   const schedule = p.changes.length ? `Published schedule: ${usd(p.input)} input / ${usd(p.output)} output, then ${p.changes.map((c) => `${usd(c.input)} input / ${usd(c.output)} output from ${formatDay(c.effectiveAt)}`).join(", then ")}.` : null;
   const conditions = [p.longContext ? `${capitalize(longContextText(p.longContext))}.` : null, schedule, p.note].filter(Boolean).join(" ");
-  const cardNote = p.longContext ? `Different rates apply above ${compactTokens(p.longContext.above)} tokens; open the profile for conditions.`
-    : p.changes.length ? "A dated price change is published; open the profile for the schedule."
-      : p.startingAt ? "The lowest published tier; open the profile for the others."
-        : "Other service tiers and tools can change the total.";
-  return { ...base, input: `${floor}${usd(r.input)}`, output: `${floor}${usd(r.output)}`, conditions, cardNote };
+  return { ...base, input: `${floor}${usd(r.input)}`, output: `${floor}${usd(r.output)}`, conditions };
 }
 
 // ---- Derived sentences --------------------------------------------------------

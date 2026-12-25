@@ -85,7 +85,7 @@ const EPOCH_PAGE = "https://epoch.ai/benchmarks";
 export const EPOCH_FILES: Record<string, EpochFile> = {
   "frontierswe_external.csv": { benchmark: "frontierswe", score: "Score", scale: 100, min: 0, max: 100, floor: 10, range: { low: "Worst@5", high: "Best@5" }, harness: "Harness", url: `${EPOCH_PAGE}/frontierswe` },
   "apex_agents_external.csv": { benchmark: "apex_agents", score: "Pass@1 score", scale: 100, min: 0, max: 100, floor: 20, margin: { column: "Pass@1 Standard Error", scale: 1 }, url: `${EPOCH_PAGE}/apex-agents` },
-  "critpt_external.csv": { benchmark: "critpt", score: "Accuracy", scale: 100, min: 0, max: 100, floor: 50, url: `${EPOCH_PAGE}/critpt` },
+  "critpt_v2_external.csv": { benchmark: "critpt", score: "Accuracy", scale: 100, min: 0, max: 100, floor: 50, url: `${EPOCH_PAGE}/critpt-v2` },
   "vending_bench_2_external.csv": { benchmark: "vending_bench_2", score: "Score", scale: 1, min: -1e6, max: 1e7, floor: 20, url: `${EPOCH_PAGE}/vending-bench-2` },
   "gpqa_diamond.csv": { benchmark: "gpqa_diamond", score: "Best score (across scorers)", scale: 100, min: 0, max: 100, floor: 50, proportion: { trials: 198, stderr: "stderr" }, url: `${EPOCH_PAGE}/gpqa-diamond` },
   "frontiermath_erdos.csv": { benchmark: "frontiermath_erdos", score: "mean_score", scale: 100, min: 0, max: 100, floor: 5, proportion: { trials: 68, stderr: "stderr" }, url: `${EPOCH_PAGE}/frontiermath-erdos` },

@@ -7,13 +7,13 @@
 import { eq, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { GitBranch, Package, Terminal } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
 import { tryGetDb } from "@/lib/db";
 import { events } from "@/lib/db/schema";
 import { eventRecencyDesc } from "@/lib/db/order";
 import { ReleaseLadder } from "@/components/release-ladder";
 import { MAX_VERSIONS, RELEASE_NOTE_CHARS, groupByVersion, ladderView, type ReleaseRow } from "@/lib/release-ladder";
-import { Badge } from "@/components/ui/badge";
 import { Container } from "@/components/ui/container";
 import { EmptyState } from "@/components/ui/empty-state";
 import { DataUnavailable } from "@/components/ui/data-unavailable";
@@ -25,15 +25,17 @@ import { getProviderMeta } from "@/lib/provider-meta";
 
 interface PageProps {
   params: Promise<{ provider: string }>;
+  searchParams: Promise<{ versions?: string | string[] }>;
 }
+
+/** Versions shown before a reader asks for the rest. All of them come to more than a megabyte. */
+const FIRST_VERSIONS = 15;
 
 export function generateStaticParams() {
   return PROVIDERS.map((provider) => ({ provider }));
 }
 
-export async function generateMetadata({
-  params,
-}: PageProps): Promise<Metadata> {
+export async function generateMetadata({ params }: Pick<PageProps, "params">): Promise<Metadata> {
   const { provider } = await params;
   const p = parseProviderParam(provider);
   return { title: p ? `${getProviderMeta(p).toolName} releases` : "Not found" };
@@ -86,51 +88,40 @@ async function loadReleases(provider: Provider): Promise<LoadResult<ReleaseRow>>
   }
 }
 
-export default async function ReleasesPage({ params }: PageProps) {
+export default async function ReleasesPage({ params, searchParams }: PageProps) {
   const { provider: raw } = await params;
   const provider = parseProviderParam(raw);
   if (!provider) notFound();
 
   const meta = getProviderMeta(provider);
   const result = await loadReleases(provider);
-  const groups = ladderView(groupByVersion(result ?? []).slice(0, MAX_VERSIONS));
+  const versions = groupByVersion(result ?? []).slice(0, MAX_VERSIONS);
+  const all = (await searchParams).versions === "all";
+  const groups = ladderView(all ? versions : versions.slice(0, FIRST_VERSIONS)), older = versions.length - groups.length;
 
   return (
     <Container>
       <PageHeader
-        icon={Terminal}
-        eyebrow="RELEASES"
-        title={meta.toolName}
-        description={`Releases of ${meta.toolName}, newest first, merged by version from every source that lists them. Notes are shown as plain text, with a link to the source.`}
-        actions={
-          <>
-            {meta.releaseLinks.map((link, i) => (
-              <a
-                key={link.href}
-                href={link.href}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <Badge variant="outline" icon={i === 0 ? Package : GitBranch}>
-                  {link.label}
-                </Badge>
-              </a>
-            ))}
-          </>
-        }
+        title={`${meta.toolName} releases`}
+        description="Newest first, one entry per version, with the notes of every source that lists it."
+        actions={meta.releaseLinks.map((link) => (
+          <a key={link.href} href={link.href} target="_blank" rel="noopener noreferrer">{link.label}<ArrowUpRight size={14} aria-hidden /></a>
+        ))}
       />
 
       {result === null ? (
         <DataUnavailable what="The release ladder" />
       ) : groups.length === 0 ? (
         <EmptyState
-          icon={Terminal}
           title="No releases yet"
           description="The release ladder merges npm, CHANGELOG, and GitHub once ingest completes."
           hint="Polled every 30 minutes."
         />
       ) : (
-        <ReleaseLadder provider={provider} groups={groups} />
+        <>
+          <ReleaseLadder provider={provider} groups={groups} />
+          {older > 0 && <p className="release-more"><Link href={`/${provider}/releases?versions=all`} prefetch={false} scroll={false} className="load-more">Show older versions <span>{older} more</span></Link></p>}
+        </>
       )}
     </Container>
   );

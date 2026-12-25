@@ -1,23 +1,38 @@
 ---
-title: Fork a subagent instead of spawning fresh
-summary: /fork inherits the parent session's full context and prompt cache. When the task benefits from everything you've already explained, a fork beats a fresh subagent.
-category: Workflow
+title: "Fork the conversation instead of briefing a new subagent"
+summary: "A fork starts with your whole conversation. Use /subtask when you want the result back here, and /fork for a separate session."
+category: "Workflow"
 date: "2026-04-24"
 tags: ["subagents", "fork", "prompt-cache"]
-verifiedAgainstCli: "2.1.119"
-verifiedAt: "2026-04-24"
+verifiedAgainstCli: "2.1.358"
+verifiedAt: "2026-12-24"
 ---
 
-Claude Code 2.1.117 introduced forked subagents. Enable with `CLAUDE_CODE_FORK_SUBAGENT=1`, then `/fork` spawns a subagent that:
+A normal subagent starts with a fresh context. It does not see your conversation or the files Claude has already read. A [fork](https://code.claude.com/docs/en/sub-agents#fork-the-current-conversation) inherits the whole conversation so far, with the same system prompt, tools and model.
 
-1. Inherits the full parent conversation context.
-2. Shares the parent's prompt cache (no cache-miss cost on the first turn).
-3. Runs independently — its edits come back but its context doesn't pollute the parent.
+In the terminal, two commands do this:
 
-**Use it when:** the subagent needs to know *why* you're doing what you're doing. E.g., you've spent 30 turns debugging a race condition, and now you want a subagent to write the fix without re-explaining the codebase.
+- `/subtask <task>` starts a forked subagent in the background. Its tool calls stay out of your conversation, and only its final result comes back.
+- `/fork [prompt]` copies the conversation into a new background session, listed in `claude agents`. Its work does not come back on its own.
 
-**Don't use it when:** you want a clean context (use a fresh `general-purpose` agent). Or when the task is small enough that inheriting the whole parent is wasteful.
+```text
+/subtask draft unit tests for the parser changes so far
+```
 
-**The prompt-cache part is not cosmetic.** A fresh subagent on a long parent context pays the full input-token price on its first turn. A fork pays nothing new — the cache hit is ~90% cheaper and several times faster. For agent-heavy workflows, this compounds.
+Before 2.1.212, `/fork` did what `/subtask` does now. It still does if you turn agent view off.
 
-Check it's enabled with `/fork` at the prompt. If the command isn't available, the env var isn't set or the CLI is older than `2.1.117`.
+**Fork when** a new subagent would need too much background, or when you want to try several approaches from the same starting point.
+
+**Use a normal subagent when** the task needs a different model or tool set, or a view that your conversation has not shaped.
+
+**Cost:** a fork's first request reads the prompt cache of your conversation, so it costs less than a fresh subagent that needs the same context. It is not free. Cached input is billed at a [lower rate](https://platform.claude.com/docs/en/about-claude/pricing), which depends on the model.
+
+You no longer need `CLAUDE_CODE_FORK_SUBAGENT=1`. Forks are on by default, and Claude can start one on its own. To stop that, add a deny rule to your settings:
+
+```json
+{
+  "permissions": {
+    "deny": ["Agent(fork)"]
+  }
+}
+```

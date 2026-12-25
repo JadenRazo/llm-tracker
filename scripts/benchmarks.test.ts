@@ -20,6 +20,7 @@ import { BENCHMARK_PARSER_VERSION, BENCHMARK_URLS, rowsHash, syncBenchmarks } fr
 import { benchmarkHealth, readBenchmarks } from "@/lib/benchmarks/read";
 import { SOURCE_REGISTRY } from "@/lib/sources/registry";
 
+// Captured 2026-11-17, except critpt_v2_external.csv, which was captured 2026-12-24.
 const archive = new Uint8Array(readFileSync("scripts/fixtures/benchmarks/epoch-2026-11-17.zip"));
 const arc = JSON.parse(readFileSync("scripts/fixtures/benchmarks/arcprize-2026-11-17.json", "utf8")) as { evaluations: unknown[]; models: unknown[] };
 const arcEvaluations = JSON.stringify(arc.evaluations), arcModels = JSON.stringify(arc.models);
@@ -92,7 +93,9 @@ test("Epoch rows carry the published score, interval and settings", () => {
   assert.ok(!epochRows.some((r) => r.low !== null && r.low === r.high)); // never a zero-width interval
   const wilson = wilsonInterval(7 / 68, 68); assert.ok(Math.abs(wilson.low - 5.07) < 0.05 && Math.abs(wilson.high - 19.8) < 0.1);
   assert.deepEqual(wilsonInterval(1, 198).high, 100);
-  assert.equal(find("critpt", "claude-fable-5-2_xhigh").score, 35.7143);
+  // CritPt is read from its corrected second version; the v1 file (35.7143 for the same run) gets no new models.
+  assert.deepEqual([find("critpt", "claude-fable-5-2_xhigh").score, find("critpt", "claude-opus-5-6_max").score, find("critpt", "claude-opus-5-6_max").url], [84.8571, 83.1429, "https://epoch.ai/benchmarks/critpt-v2"]);
+  assert.ok(!EPOCH_ARCHIVE_FILES.includes("critpt_external.csv"));
   assert.ok(epochRows.every((r) => /OpenAI|Anthropic|Google/.test(r.organization))); // other labs are not tracked
   assert.ok(!epochRows.some((r) => r.benchmark === "arc_agi_2")); // ARC comes from its own publisher
   assert.deepEqual(splitEpochLabel("gpt-5.1-codex-max_xhigh"), { model: "gpt-5.1-codex-max", effort: "xhigh", stated: true });
@@ -230,6 +233,7 @@ test("lab-reported scores are shown beside independent ones and never ranked", (
   assert.equal(gpqa.leader, null);
   const sec = row("sec_bench_pro", "gpt-6.2-astra", "gpt-6.2-sol");
   assert.deepEqual(sec.cells.map((c) => c.reported[0].score), [86.75, 88.34]); // Sol's number is higher; it is still not a ranking
+  assert.deepEqual((["gpqa_diamond", "sec_bench_pro", "mle_bench_revised"] as const).map((key) => benchmarkCell(key, "gpt-6.3-astra", undefined).reported.map((r) => [r.by, r.score])), [[["OpenAI", 96.6]], [["OpenAI", 89.89]], [["OpenAI", 97.54]]]);
   assert.equal(sec.leader, null); assert.match(sec.verdict, /Lab-reported scores are not ranked/);
   for (const score of REPORTED_SCORES) { assert.match(score.sourceUrl, /^https:\/\//); assert.match(score.retrieved, /^\d{4}-\d{2}-\d{2}$/); assert.ok(score.settings.length > 5); assert.ok(BENCHMARKS.some((b) => b.key === score.benchmark)); }
 });
@@ -237,7 +241,7 @@ test("lab-reported scores are shown beside independent ones and never ranked", (
 test("the default set stays compact, and every benchmark says how to read it", () => {
   assert.deepEqual(DEFAULT_BENCHMARKS.map((b) => b.key), ["eci", "arc_agi_3", "frontierswe", "apex_agents"]);
   // A benchmark an independent review has found flawed is shown with that warning and is never a default.
-  assert.deepEqual(BENCHMARKS.filter((b) => b.caution).map((b) => [b.key, b.default]), [["critpt", false], ["vending_bench_2", false]]);
+  assert.deepEqual(BENCHMARKS.filter((b) => b.caution).map((b) => [b.key, b.default]), [["vending_bench_2", false]]);
   for (const spec of BENCHMARKS.filter((b) => b.caution)) { assert.match(spec.caution!.text, /Flawed/); assert.match(spec.caution!.url, /^https:\/\/epoch\.ai\/benchmarks\/.+\/review$/); }
   assert.deepEqual(BENCHMARKS.filter((b) => !b.effortApplies).map((b) => b.key), ["eci"]);
   for (const spec of BENCHMARKS.filter((b) => b.feed !== "reported")) assert.ok(spec.uncertainty && spec.uncertainty.length > 10, spec.key);

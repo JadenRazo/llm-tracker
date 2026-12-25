@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@/components/ui/controls";
 import { useState } from "react";
 import { Search, Terminal, X } from "lucide-react";
 import type { CliReference } from "@/lib/db/schema";
@@ -59,8 +60,7 @@ export function CommandGrid({ items }: { items: CliReference[] }) {
             </button>
           ) : null}
         </div>
-        <select
-          className="filter-select"
+        <Select
           aria-label="Command type"
           value={kind}
           onChange={(event) => setKind(event.target.value)}
@@ -71,7 +71,7 @@ export function CommandGrid({ items }: { items: CliReference[] }) {
               {KIND_LABEL[key] ?? key}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
       <p
         className="mb-5 text-ui-sm text-[var(--color-text-muted)]"

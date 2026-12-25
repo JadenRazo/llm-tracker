@@ -1,81 +1,123 @@
 ---
-title: Context engineering for long Claude sessions
-summary: Make the 200K-to-1M token window earn its keep. Layered CLAUDE.md, auto-memory, compaction tactics, and when to split a session before the context does it for you.
+title: "Context engineering for long Claude Code sessions"
+summary: "What fills the context window, what survives compaction, and when to compact, clear, rewind, plan or hand work to a subagent."
 category: Workflow
 date: "2026-04-24"
-tags: ["context", "memory", "compaction", "claude-md", "plan-mode"]
-verifiedAgainstCli: "2.1.119"
-verifiedAt: "2026-04-24"
+tags: ["context", "memory", "compaction", "claude-md", "plan-mode", "subagents"]
+verifiedAgainstCli: "2.1.358"
+verifiedAt: "2026-12-24"
 ---
 
-A 1M-token context window lets you be lazy. It shouldn't. Context-engineering is the discipline of putting exactly the right information in front of Claude and nothing else — the difference between a session that gets sharper over time and one that gets confused.
+The context window holds your messages, Claude's answers, the files it read, command output and your instructions. Every request sends the whole conversation again, so a focused context costs less.
 
-## The layering model
+Current models have a window of 1 million tokens in Claude Code. The conversation is compacted before that, near 400,000 tokens by default or later in some cases. `/autocompact 500k` sets another point for the current model, and `/autocompact auto` goes back to the default. See the [model configuration page](https://code.claude.com/docs/en/model-config).
 
-Claude reads instructions from four layers, in order of specificity:
+## `CLAUDE.md` levels and load order
 
-1. **Global** — `~/.claude/CLAUDE.md`. Applies to every session on the machine. Lives across projects, across months.
-2. **Project** — `./.claude/CLAUDE.md` + `./.claude/settings.json`. Domain rules, repo conventions, stakeholder context.
-3. **Directory** — nested `CLAUDE.md` files as you `cd` deeper. Useful for monorepos where `packages/api/CLAUDE.md` and `packages/web/CLAUDE.md` differ.
-4. **Session** — what you type, plus anything `/add-dir` pulls in.
+Files load from the broadest to the most specific:
 
-**Rule of thumb:** the deeper the layer, the more specific the content. Global says "I prefer TypeScript"; project says "we use Drizzle, not Prisma"; directory says "no server components in this folder"; session says "fix the 500 on `/users/:id`".
+1. **Managed:** a file your organization installs.
+2. **User:** `~/.claude/CLAUDE.md`, for all your projects.
+3. **Project:** `CLAUDE.md` or `.claude/CLAUDE.md`, shared with the team.
+4. **Local:** `CLAUDE.local.md`, your private notes for this project.
 
-Keep each layer short. The auto-memory system truncates entries past ~200 lines, so a bloated `CLAUDE.md` loses its trailing content silently. If you catch yourself writing a fifth paragraph, it probably belongs in a guide, not in memory.
+Claude Code also reads the folders above the one you start in, from the top down. A `CLAUDE.md` in a subfolder loads later, when Claude first works with a file there.
 
-## Auto-memory
+All these files are added together. A later one does not replace an earlier one, and if two disagree, Claude may follow either. Aim for under 200 lines each. Splitting a file with `@path` imports saves no context, because imported files load too.
 
-Since Claude Code 2.1, persistent memory lives at `~/.claude/projects/<project-hash>/memory/`. The file-based system stores four kinds:
+To load instructions only where they apply, put them in `.claude/rules/` with `paths`:
 
-- **user** — who you are, how you like to work.
-- **feedback** — corrections you've made to Claude's approach (with *why*).
-- **project** — facts about in-flight work, deadlines, stakeholders.
-- **reference** — pointers to where things live (Linear, Slack channels, dashboards).
+```markdown
+---
+paths:
+  - "src/api/**/*.ts"
+---
 
-Memory is written automatically when you correct Claude, confirm a non-obvious approach, or mention a stable fact. You don't maintain it by hand. But you *can* read it — `MEMORY.md` in that directory is the index.
+- Validate every request body.
+- Use the standard error format.
+```
 
-**The killer move:** after a painful debugging session, skim the new memory entries. If something useful got saved, good. If something misleading got saved, correct it in the next turn — Claude will update the entry. Memory without review decays into folklore.
+A rule without `paths` loads at launch. Rules for all your projects go in `~/.claude/rules/`.
 
-## Compaction strategy
+## Auto memory
 
-When the context fills up, `/compact` writes a summary of the conversation so far and resumes with that summary + your pending task. Use it:
+Auto memory is what Claude writes down for itself. It is on by default in local sessions and lives in `~/.claude/projects/<project>/memory/`, one folder per repository, shared by all its worktrees.
 
-- **Proactively**, before a big refactor. A fresh window with a targeted prompt beats a half-full one with 50 turns of exploration noise.
-- **After a plan is settled**, before execution. "We discussed the approach for 20 turns; execution only needs the 200-word plan."
+- `MEMORY.md` is the index. Its first 200 lines or 25 KB load at the start, whichever comes first. Claude opens the other files when it needs them.
+- That limit is for `MEMORY.md` only. It does not cut off your `CLAUDE.md`.
+- To save something, say so: "remember that the API tests need a local Redis". For a rule the whole team needs, ask Claude to add it to `CLAUDE.md`.
 
-Don't use `/compact` as a general "I'm confused" button — reread the conversation first. Compaction can't recover information that wasn't actually in the context.
+Run `/memory` to read, edit or delete what was saved. Check it now and then, because an old note comes back in later sessions.
 
-Related: `/clear` starts over entirely. Useful for genuinely unrelated tasks. `/rewind` (alias `/checkpoint`, `/undo`) rolls back to a prior turn.
+## What survives compaction
 
-## When to split a session
+Compaction replaces the conversation with a summary.
 
-Symptoms that you've outgrown the session:
+- **Loaded again from disk:** the `CLAUDE.md` in your project root, rules without `paths`, auto memory, and the plan from plan mode.
+- **Loaded again when needed:** rules with `paths`, and `CLAUDE.md` files in subfolders.
+- **Can get lost:** detailed instructions you only typed in the chat.
 
-- Claude references a file correctly but with a slightly wrong path (memory of the old structure is sticking).
-- Two unrelated threads keep surfacing in each other's responses.
-- You've asked "just summarize what we have so far" more than once.
-- You hit `/compact` twice in the same hour.
+If a rule must last, put it in `CLAUDE.md`. To steer the summary, run `/compact` yourself before a long new piece of work and say what to keep:
 
-Start a new session. If the work really does span multiple threads, consider `/fork` (requires `CLAUDE_CODE_FORK_SUBAGENT=1`) — it spawns a subagent that inherits the parent's full context and shares its prompt cache, so you pay no cache-miss cost.
+```text
+/compact keep the API changes and the test commands
+```
 
-## Plan mode as context hygiene
+## Compact, clear, rewind or branch
 
-`/plan` forces Claude to produce a plan file before doing anything. Underused — most teams treat it as ceremony. The real benefit:
+- **Same task, long history:** `/compact`.
+- **New, unrelated task:** `/clear`. With `/clear auth-fix` you name the old conversation, so you can find it in `/resume`.
+- **Claude went the wrong way:** `/rewind`, or `Esc` twice with an empty prompt. Restore the code, the conversation or both.
+- **Another approach:** `/branch` copies the conversation and keeps the original.
+- **A quick side question:** `/btw`. The answer does not enter the conversation.
 
-1. The planning step itself surfaces the assumptions you didn't realize you were making.
-2. The plan file becomes the source of truth the implementer reads, not the 40 turns of conversation that led there.
-3. After approval, execution is a separate agent run with a clean context and a precise brief.
+After two failed corrections, run `/clear` and write one better prompt with what you learned. The failed attempts are otherwise still in the context.
 
-Use plan mode for any task touching >3 files or any task that might split across sessions. The overhead (2-5 turns to lock the plan) pays itself back the first time you'd otherwise have had to re-explain context to a compacted session.
+`/rewind` does not restore files that only a shell command changed, so keep using git.
 
-## Quick diagnostic
+## Plan before large changes
 
-When a session feels off, run `/context`. It prints the currently-loaded context windows: global memory, project memory, CLAUDE.md files, attached directories, unread skills. If something surprising is loaded — a stale memory file, a directory you forgot you added — you've found your problem.
+In plan mode Claude explores and writes a plan. Its file tools usually cannot edit until you approve, but a shell command it runs can still change files. Press `Shift+Tab` to reach plan mode, or start in it:
 
-## What to not do
+```bash
+claude --permission-mode plan
+```
 
-- **Don't paste a 3,000-line log.** Use `--add-dir` and let Claude request the parts it needs. Fewer tokens, sharper attention.
-- **Don't put secrets in `CLAUDE.md`.** It gets committed, it gets read into every session, it goes places you don't expect.
-- **Don't write `CLAUDE.md` entries that duplicate the system prompt.** Rules like "don't over-engineer" or "match file conventions" are already enforced upstream; restating them wastes tokens and signals noise.
+`Ctrl+G` opens the plan in your editor. After you approve it, Claude goes on in the same conversation. To get an option that clears the planning context first, add this to `~/.claude/settings.json`:
 
-Context engineering is mostly subtractive. The best sessions are the ones where you can list every file in context from memory.
+```json
+{
+  "showClearContextOnPlanAccept": true
+}
+```
+
+## Hand noisy work to a subagent
+
+A subagent works in its own context window and returns only its result. Its requests still count toward your usage. Use one when the output is long and you will not need it again:
+
+```text
+Use a subagent to run the test suite and report only the failing tests with their error messages
+```
+
+A normal subagent does not see your conversation, so put what it needs in the request. When the side task needs everything you already discussed, use a fork:
+
+```text
+/subtask draft unit tests for the parser changes so far
+```
+
+A fork starts with the whole conversation and sends back only its final result. `/fork` is different: it copies the conversation into a separate background session. See [forks and subagents](/tips/fork-subagent).
+
+## When a session feels off
+
+1. `/context` shows what fills the window and suggests what to trim. `/context all` lists every item.
+2. `/memory` shows notes that may be old or wrong.
+3. `/doctor prompt-audit` checks your instruction files for problems.
+
+## What to leave out
+
+- **Long logs.** Let a subagent read the file and report the errors.
+- **Facts Claude can read from the code**, such as the folder layout.
+- **Secrets.** A project `CLAUDE.md` is shared through git and loads into every session.
+- **Rules without exceptions.** `CLAUDE.md` is guidance. Use a [hook](/guides/hooks-cookbook) or a deny rule.
+
+For the files themselves, see [how to set up Claude Code well](/guides/claude-code-best-setup).

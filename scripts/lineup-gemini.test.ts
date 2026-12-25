@@ -229,7 +229,7 @@ test("unreviewed wording fails one field and names the line", () => {
 
 test("the adapter names no model and fetches only the official docs it reads", () => {
   const source = readFileSync("src/lib/lineup/providers/gemini.ts", "utf8") + readFileSync("src/lib/lineup/providers/rendered-markdown.ts", "utf8");
-  const listed = [...discover(today()).models, ...discover(renderedDocs()).models];
+  const listed = [...discover(today()).models, ...discover(renderedDocs()).models, ...discover(decemberDocs()).models];
   assert.ok(listed.length >= 6);
   for (const model of listed) for (const word of [model.id, model.name]) assert.ok(!source.includes(word), `source names ${word}`);
   assert.doesNotMatch(source, /gemini-\w/i);
@@ -838,6 +838,36 @@ test("rendered docs: the same lineup, and every field value the tagged pages gav
     for (const name of FIELD_NAMES) assert.deepEqual(now.fields[name]?.value, then.fields[name]?.value, `${model.id} ${name}`);
   }
   assert.deepEqual(Object.fromEntries(FIELD_NAMES.map((name) => [name, enrich(lineup.entries[0], docs).fields[name]?.value])), CARBON_VALUES);
+});
+
+// A fourth model joined the lineup on 2026-12-18. Its page words the output limit its own way.
+// Fixtures in 2026-12-24/: the official pages of that day (complete bodies).
+const december = (name: string) => fixture(`2026-12-24/${name}`);
+function decemberDocs(): Record<string, string> {
+  return { [LINEUP]: december("models.md"), [PRICING]: december("pricing.md"), [DEPRECATIONS]: december("deprecations.md"),
+    ...Object.fromEntries(["gemini-4-carbon", "gemini-4-neon", "gemini-helium", "gemini-4-hydrogen"].map((id) => [page(id), december(`${id}.md`)])) };
+}
+
+test("a default output limit per request with a longer shared one is read in both reviewed wordings", () => {
+  const docs = decemberDocs(), lineup = lineupOf(docs);
+  assert.deepEqual([lineup.entries.map((m) => m.id), lineup.flagshipId, heldEntries(lineup)], [["gemini-4-carbon", "gemini-4-neon", "gemini-helium", "gemini-4-hydrogen"], "gemini-4-carbon", []]);
+  for (const model of lineup.entries) {
+    const result = enrich(model, docs);
+    assert.deepEqual(result.errors, [], model.id);
+    onlyFails(result, {});
+    assert.deepEqual(result.fields.output?.value, { tokens: 65_536, extended: 1_048_576 }, model.id);
+  }
+  // The page writes each card's model code as code now. The card is still read, so its description is not lost;
+  // the last model has no card there, only a row in the family's table.
+  assert.deepEqual(lineup.entries.map((m) => m.tagline?.split(" ").slice(0, 3).join(" ") ?? null), ["Our strongest reasoning", "Frontier-level intelligence with", "Best-in-class intelligence with", null]);
+  const helium = lineup.entries[2], body = docs[helium.url], stated = "65,536 (default per request) / up to 1,048,576 (shared across the unified 1M-token context window)";
+  assert.deepEqual(enrich(helium, docs).fields.context?.value, { tokens: 1_048_576, kind: "shared" });
+  const price = enrich(helium, docs).fields.pricing?.value;
+  assert.deepEqual([price?.input, price?.output, price?.changes], [1.5, 7.5, []]);
+  assert.deepEqual(enrich(helium, docs).fields.reasoning?.value?.levels, ["minimal", "low", "medium", "high", "xhigh"]);
+  // Only the whole reviewed sentence passes: a condition added to it, or a limit left out, is not guessed at.
+  for (const said of [stated + " on the paid tier", stated.replace("default per request", "default"), stated.replace("shared across", "outside"), "up to 1,048,576 (shared across the unified 1M-token context window)"])
+    onlyFails(enrich(helium, { ...docs, [helium.url]: change(body, stated, said) }), { output: /Unrecognized output limit/ });
 });
 
 test("rendered docs: nothing of the page structure is left untranslated, and tagged pages are not rewritten", () => {

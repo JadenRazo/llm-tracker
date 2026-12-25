@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
 interface EmptyStateProps {
-  icon: LucideIcon;
+  icon?: LucideIcon;
   title: string;
   description?: string;
   hint?: string;
@@ -30,12 +30,8 @@ export function EmptyState({
         className,
       )}
     >
-      <Icon
-        className="mb-4 size-8 text-[var(--color-text-muted)]"
-        strokeWidth={1.5}
-        aria-hidden
-      />
-      <h3 className="text-display-sm text-[var(--color-text-primary)]">{title}</h3>
+      {Icon ? <Icon className="mb-4 size-8 text-[var(--color-text-muted)]" strokeWidth={1.5} aria-hidden /> : null}
+      <p className="text-display-sm text-[var(--color-text-primary)]">{title}</p>
       {description ? (
         <p className="mt-2 max-w-md text-ui-md text-[var(--color-text-secondary)]">
           {description}

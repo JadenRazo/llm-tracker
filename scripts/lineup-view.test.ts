@@ -11,8 +11,9 @@ import { FIELD_NAMES, type DiscoveredModel, type FieldValues, type ProfileFields
 import { KEPT_NOTE, PENDING_TEXT, comparisonRows, describe, differingRows, lineupModels, lineupView, listRow, profileView, taskGuidance, type ProviderView } from "@/lib/lineup/view";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FlagshipCards } from "@/components/lineup/flagship-cards";
-import { LineupList } from "@/components/lineup/lineup-list";
+import { PriceBoard } from "@/components/board/price-board";
+import { boardLabs } from "@/lib/lineup/board";
+import { LABS } from "@/lib/model-directory";
 
 // The same flow as the poller and the pages, in memory: discover -> confirm
 // each listed model on its own page -> buildLineup -> enrichFields -> the shape
@@ -130,7 +131,7 @@ for (const provider of PROVIDER_LIST) {
     const today = c.today(), mangled = { ...today, [c.flagship.page]: once(today[c.flagship.page], ...c.mangle) };
     const fresh = viewOf(stored(provider, mangled, t1)).flagship!;
     assert.equal(fresh.id, c.flagship.id);
-    assert.deepEqual([fresh.price.state, fresh.price.text, fresh.price.input, fresh.price.output, fresh.price.dated, fresh.price.cardNote], ["pending", PENDING_TEXT, null, null, null, null]);
+    assert.deepEqual([fresh.price.state, fresh.price.text, fresh.price.input, fresh.price.output, fresh.price.dated], ["pending", PENDING_TEXT, null, null, null]);
     assert.ok(!fresh.values.pricing);
     for (const name of FIELD_NAMES.filter((n) => n !== "pricing")) {
       assert.equal(fresh.fields[name].state, "verified", name);
@@ -186,7 +187,7 @@ test("the view code and the pages name no model, family or ID prefix", () => {
   }
   // Provider names may appear (labels, metadata); their model names, families and ID prefixes may not.
   for (const brand of ["Claude", "Gemini"]) names.delete(brand);
-  const files = ["src/lib/lineup/view.ts", "src/components/lineup/field-text.tsx", "src/components/lineup/flagship-cards.tsx", "src/components/lineup/lineup-list.tsx", "src/components/lineup/model-comparison.tsx", "src/components/lineup/source-note.tsx", "src/components/lineup/task-guide.tsx",
+  const files = ["src/lib/lineup/view.ts", "src/components/lineup/field-text.tsx", "src/lib/lineup/board.ts", "src/components/board/price-board.tsx", "src/components/lineup/model-comparison.tsx", "src/components/lineup/source-note.tsx", "src/components/lineup/task-guide.tsx",
     "src/app/page.tsx", "src/app/compare/page.tsx", "src/app/models/[model]/page.tsx", "src/lib/benchmarks/view.ts", "src/components/benchmarks/model-benchmarks.tsx"];
   assert.ok(names.has("Zephyr") && names.has("Nova") && names.has("Xenon") && names.has("Carbon"));
   for (const file of files) {
@@ -327,8 +328,10 @@ function withLowerTier(provider: Provider, docs: Docs) {
   stored(provider, docs, t1, {}, edit);
   return { docs: { ...docs, ...added }, edit };
 }
-const html = (view: ProviderView[]) => renderToStaticMarkup(createElement(FlagshipCards, { providers: view }));
-const rowsOf = (markup: string) => [...markup.matchAll(/<li class="lineup-row" data-model-id="([^"]+)" data-flagship="false">/g)].map((m) => m[1]);
+const html = (view: ProviderView[]) => renderToStaticMarkup(createElement(PriceBoard, { labs: boardLabs(view, asOf), names: LABS, day: {} }));
+const rowsOf = (markup: string) => [...markup.matchAll(/<li class="board-row"[^>]* data-model-id="([^"]+)" data-flagship="false">/g)].map((m) => m[1]);
+/** The one row of a model, to look at it apart from the others. */
+const rowOf = (markup: string, id: string) => { const row = markup.match(new RegExp(`<li class="board-row[^>]* data-model-id="${id.replace(/\./g, "\\.")}".*?</li>`, "s")); assert.ok(row, id); return row[0]; };
 
 for (const provider of PROVIDER_LIST) {
   const c = CASES[provider];
@@ -340,11 +343,11 @@ for (const provider of PROVIDER_LIST) {
     const markup = html(view);
     const order = [...lineup.entries].sort((a, b) => a.model.position - b.model.position).map((e) => e.model.id);
     assert.equal(markup.match(/data-flagship="true"/g)!.length, 1);
-    assert.match(markup, new RegExp(`<article class="frontier-card" data-model-id="${p.flagship!.id}" data-flagship="true">`));
+    assert.match(markup, new RegExp(`<li class="board-row is-flagship"[^>]* data-model-id="${p.flagship!.id}" data-flagship="true">`));
     assert.deepEqual([p.flagship!.id, ...rowsOf(markup)], order);
-    assert.match(markup, new RegExp(`<section class="lineup-column" style="[^"]*" data-lineup-provider="${provider}" data-lineup-checked-at="${t1}"`));
+    assert.match(markup, new RegExp(`<li class="board-lab" style="[^"]*" data-lineup-provider="${provider}" data-lineup-checked-at="${t1}"`));
     for (const m of p.others) {
-      assert.ok(markup.includes(`<a class="lineup-row-name" href="/models/${m.id}">`), m.id);
+      assert.ok(rowOf(markup, m.id).includes(`<a href="/models/${m.id}">${m.name}</a>`), m.id);
       const row = listRow(m);
       assert.equal(row.price.field.state, "verified", m.id);
       assert.ok(row.price.parts && row.price.parts.every((part) => /^(From )?\$\d/.test(part)), m.id);
@@ -381,9 +384,10 @@ for (const provider of PROVIDER_LIST) {
     const m = view.find((v) => v.provider === provider)!.others.find((o) => o.id === target.model.id)!;
     const row = listRow(m);
     assert.deepEqual([row.price.parts, row.price.title, row.context.text, row.context.title], [null, PENDING_TEXT, PENDING_TEXT, PENDING_TEXT]);
-    const markup = renderToStaticMarkup(createElement(LineupList, { id: "t", lab: "Lab", models: [m] }));
-    assert.equal(markup.match(new RegExp(`<dd data-field-state="pending" title="${PENDING_TEXT}">${PENDING_TEXT}`, "g"))?.length, 1, markup);
-    assert.equal(markup.match(new RegExp(`<dd data-field-state="pending" title="${PENDING_TEXT}"><span class="lineup-nowrap">${PENDING_TEXT}</span>`, "g"))?.length, 1, markup);
+    const markup = rowOf(html(view), m.id);
+    assert.ok(markup.includes(`<p class="board-price" data-field-state="pending" title="${PENDING_TEXT}"><span class="board-pending">${PENDING_TEXT}</span></p>`), markup);
+    assert.ok(markup.includes(`<p class="board-context" data-field-state="pending" title="${PENDING_TEXT}"><span class="board-label">Context </span>${PENDING_TEXT}</p>`), markup);
+    assert.ok(!markup.includes("board-mark"), "no mark on the price line without a price");
     assert.ok(!markup.includes("$"), "no price on a pending row");
     assert.ok(!markup.includes("Pricing section missing"));
   });
@@ -405,16 +409,16 @@ for (const provider of PROVIDER_LIST) {
   });
 }
 
-test("home list: a provider with only a flagship shows no list; an unavailable provider keeps its unavailable state and marker", () => {
+test("home list: a provider with only a flagship shows one row; an unavailable provider keeps its unavailable state and marker", () => {
   const view = lineupView([base, { provider: "openai", entries: [], discoveredAt: t1, error: "Lineup document lists no generally available text model" }], asOf)!;
   assert.equal(view[0].others.length, 0);
   const markup = html(view);
-  assert.ok(!markup.includes("lineup-more") && !markup.includes("lineup-row"));
-  assert.equal(renderToStaticMarkup(createElement(LineupList, { id: "t", lab: "Lab", models: [] })), "");
-  assert.match(markup, /data-lineup-provider="openai" data-lineup-checked-at="2026-12-12T01:00:00.000Z"[^>]*><div class="frontier-card">/);
+  assert.deepEqual([rowsOf(markup), markup.match(/class="board-row/g)!.length], [[], 2]); // the row and the list around it
+  assert.match(markup, /data-lineup-provider="openai" data-lineup-checked-at="2026-12-12T01:00:00\.000Z">(?!<h3>)/);
+  assert.ok(markup.includes(`The ${LABS.openai} lineup`));
   // Never discovered: no time is claimed.
-  assert.match(markup, /data-lineup-provider="gemini" aria-label="[^"]+"><div class="frontier-card">/);
-  assert.equal(markup.match(/class="lineup-column"/g)!.length, 3);
+  assert.match(markup, /data-lineup-provider="gemini">(?!<h3>)/);
+  assert.equal(markup.match(/class="board-lab"/g)!.length, 3);
 });
 
 test("home list: a kept price shows the value with the kept caveat; text from the documents is escaped", () => {
@@ -422,12 +426,12 @@ test("home list: a kept price shows the value with the kept caveat; text from th
   const second: LineupEntry = { ...first, flagship: false, model: { ...first.model, id: "claude-invented-long", name: long, tagline: "<b>Not markup</b> & a very long description ".repeat(6), position: 1 }, profile: { fields: { ...firstFields, pricing: state(PRICE, { verifiedAt: "2026-12-03T09:00:00.000Z", error: "later failure" }) }, identityError: null, attemptedAt: t2 } };
   const view = lineupView([{ ...base, entries: [first, second] }], asOf)!;
   const m = view[0].others[0];
-  const markup = renderToStaticMarkup(createElement(LineupList, { id: "t", lab: "Lab", models: [m] }));
-  assert.match(markup, /<dd data-field-state="kept" title="\$2 input \/ \$10 output per 1M tokens · verified 3 Dec 2026 · The latest check could not confirm it\."><span class="lineup-nowrap">\$2<\/span> \/ <span class="lineup-nowrap">\$10<\/span><span class="field-caveat">Last verified 3 Dec 2026\. The latest check could not confirm it\.<\/span><\/dd>/);
+  const markup = rowOf(html(view), m.id);
+  assert.ok(markup.includes('<p class="board-price" data-field-state="kept" title="$2 input / $10 output per 1M tokens · verified 3 Dec 2026 · The latest check could not confirm it.">'), markup);
+  assert.ok(markup.includes('<span class="field-caveat">Last verified 3 Dec 2026. The latest check could not confirm it.</span></p>'));
   assert.ok(markup.includes(`>${long}</a>`));
-  assert.ok(markup.includes('class="lineup-row-tagline" title="&lt;b&gt;Not markup&lt;/b&gt; &amp; a very long'));
+  assert.ok(markup.includes('<p title="&lt;b&gt;Not markup&lt;/b&gt; &amp; a very long'));
   assert.ok(!markup.includes("<b>"));
-  assert.ok(markup.includes('<ul class="lineup-list" aria-labelledby="t">'));
 });
 
 test("every lineup model, not only flagships, can be chosen on /compare and has a model page", () => {

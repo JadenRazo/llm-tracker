@@ -12,17 +12,18 @@ and the shared provider layout on provider routes. Do not use gradients as text.
 
 | Provider | Text/control color | Decorative treatment |
 | --- | --- | --- |
-| Claude | `#E99A7C` | Requested `#D97757` / `#C15F3C` terracotta tones |
+| Claude | `#E99A7C` | Terracotta `#D97757` |
 | OpenAI / ChatGPT | `#F5F5F5` | Monochrome white on the dark surface |
 | Gemini | `#8AB4F8` | Blue `#4285F4`, green `#34A853`, yellow `#FBBC05`, red `#EA4335` |
 
-Gemini holds blue across the first quarter of its horizontal gradient so blue
-stays visible in both small provider dots and thin card rules.
+Every mark is flat. Claude's was a gradient of two terracotta tones and Gemini's
+a gradient of its four colors, but Chrome on Windows prepares a program for each
+kind of gradient the first time it draws one: about 200 ms per mark, in the
+middle of a visitor's first scroll. Gemini's mark is now a circle of four flat
+quarters.
 
 The three text colors have minimum contrast ratios of 6.11:1, 12.55:1 and
-6.49:1 respectively across the background, card and raised surfaces. Claude's
-`#C15F3C` remains decorative because it does not meet small-text AA here.
-The product has a fixed dark theme; operating-system light preference does not
+6.49:1 respectively across the background, card and raised surfaces. The product has a fixed dark theme; operating-system light preference does not
 switch its palette.
 
 References checked November 1, 2026: the owner's requested Claude palette,

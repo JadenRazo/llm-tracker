@@ -652,6 +652,14 @@ function modalities(page: ModelPage, label: string): FieldValues["inputs"] {
 }
 
 const LIMIT_LABELS = { shared: "Context window (unified input and output token limit)", input: "Input token limit", max: "Max output", output: "Output token limit" };
+/**
+ * The two reviewed ways a page states a default limit and the long-decode limit. The second
+ * does not name long decode; the provider's long-decode guide lists the model that uses it.
+ */
+const LONG_OUTPUT = [
+  /^([\d,]{1,20}) \(default synchronous\) \/ up to ([\d,]{1,20}) \(with long decode\)$/,
+  /^([\d,]{1,20}) \(default per request\) \/ up to ([\d,]{1,20}) \(shared across the unified \d{1,3}[KM]-token context window\)$/,
+];
 function limits(page: ModelPage): Map<string, string> {
   const found = labelled(row(page, ROW_LIMITS));
   for (const label of found.keys()) need(Object.values(LIMIT_LABELS).includes(label), `Unrecognized token limit ${quote(label)}`);
@@ -891,7 +899,7 @@ export const geminiAdapter: ProviderAdapter = {
       const page = modelPage(ctx), found = limits(page);
       const max = found.get(LIMIT_LABELS.max) ?? found.get(LIMIT_LABELS.output);
       need(max !== undefined, "Model page states no output limit");
-      const long = max.length < 120 ? max.match(/^([\d,]{1,20}) \(default synchronous\) \/ up to ([\d,]{1,20}) \(with long decode\)$/) : null;
+      const long = max.length < 120 ? LONG_OUTPUT.map((said) => max.match(said)).find(Boolean) : null;
       return { value: long ? { tokens: tokens(long[1], "output limit"), extended: tokens(long[2], "long-decode limit") } : { tokens: tokens(max, "output limit") }, sourceUrl: page.url };
     },
     reasoning(ctx) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@/components/ui/controls";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, Search } from "lucide-react";
@@ -160,9 +161,8 @@ export function ModelTable({ models }: { models: readonly Model[] }) {
           <label htmlFor={`${id}-capability`} className="mb-1 block text-sm">
             Capability
           </label>
-          <select
+          <Select
             id={`${id}-capability`}
-            className="filter-select max-w-full"
             value={activeCapability === null ? "" : `cap:${activeCapability}`}
             onChange={(event) =>
               setCapability(
@@ -176,22 +176,21 @@ export function ModelTable({ models }: { models: readonly Model[] }) {
                 {capabilityLabel(key)}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <div className="min-w-0 max-w-full">
           <label htmlFor={`${id}-sort`} className="mb-1 block text-sm">
             Sort by
           </label>
-          <select
+          <Select
             id={`${id}-sort`}
-            className="filter-select max-w-full"
             value={sort}
             onChange={(event) => setSort(event.target.value as ModelSort)}
           >
             <option value="newest">Newest tracked</option>
             <option value="name">Name A–Z</option>
             <option value="context">Largest context</option>
-          </select>
+          </Select>
         </div>
         <button
           type="button"

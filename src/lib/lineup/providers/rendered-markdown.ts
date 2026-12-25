@@ -135,7 +135,9 @@ function tagHeading(line: string): string {
 /** A line that starts or ends an HTML table, in any spelling: only the plain one is translated. */
 const opensTable = (line: string) => line.length < MAX_LINE && line.includes("<t") && /^[ \t]{0,40}<table\b/.test(line);
 const closesTable = (line: string) => line.length < MAX_LINE && line.includes("</t") && /^[ \t]{0,40}<\/table\b/.test(line);
-const SPEC = /^\*[ \t]+\*[^*]{1,80}\*[ \t]+\*\*[^*]{1,200}\*\*\s*$/;
+const SPEC = /^\*[ \t]+\*[^*]{1,80}\*[ \t]+(?:\*\*[^*]{1,200}\*\*|`[^`*]{1,200}`)\s*$/;
+/** A card's model code written as code (first seen 2026-12-24). The tagged form, which the adapter reads, has it in bold. */
+const CODE_SPEC = /^(\*[ \t]+\*[^*\n]{1,80}\*[ \t]+)`([^`*\n]{1,200})`(?=[ \t]*$)/gm;
 /**
  * A footnote line: up to three spaces, a run of stars, white space, then its text, whatever
  * the text opens with ("* text", "** **Bold:** text"). Returns where the text starts, or 0
@@ -340,7 +342,7 @@ const LINKS = /^(?:\[[^\]]{0,200}\]\([^)\s]{0,500}\)\s{0,8}){1,8}$/;
  * The lineup page's cards, in a translated document. Each starts its paragraph
  * at the first column, which nothing inside a translated table or callout does:
  *   [Title](/docs/models/slug) — Badge — description
- * or a "Title — description" paragraph, a list of "*Label* **value**" lines
+ * or a "Title — description" paragraph, a list of "*Label* **value**" (or "*Label* `value`") lines
  * and a line of links. A badge is one word. A link followed by anything else may be a
  * card without a badge or a sentence. Under a "## " heading, where the cards are, it is a card
  * with an empty badge, which no rule accepts: the entry is held, and it names
@@ -373,7 +375,7 @@ function tagCards(body: string): string {
       const hrefs = links.length < MAX_LINE && LINKS.test(links) ? [...links.matchAll(/\]\(([^)\s]{0,500})\)/g)].map((m) => m[1]) : [];
       if (hrefs.length) i++;
       const about = titled ? (rest.length > 1 && rest[0].length <= 40 ? attribute("badge", rest[0]) + attribute("description", rest.slice(1).join(" — ")) : attribute("description", rest.join(" — "))) : "";
-      out.push([`{% card ${about}${attribute("title", titled ? name : "")}variant="model-card" %}`, part.trimEnd(), "", ...hrefs.map((href) => `{% button ${attribute("href", href)}/%}`), "{% /card %}"].join("\n"));
+      out.push([`{% card ${about}${attribute("title", titled ? name : "")}variant="model-card" %}`, part.trimEnd().replace(CODE_SPEC, "$1**$2**"), "", ...hrefs.map((href) => `{% button ${attribute("href", href)}/%}`), "{% /card %}"].join("\n"));
       before = null;
       continue;
     }

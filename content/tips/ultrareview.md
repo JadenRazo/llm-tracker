@@ -1,25 +1,28 @@
 ---
-title: When /ultrareview earns its cloud-run cost
-summary: It's not a replacement for code review. It's a second opinion on whether a branch is actually ready to ship.
-category: Workflow
+title: "When to run /code-review ultra, the cloud review"
+summary: "The cloud review takes about 5 to 15 minutes and typically costs $5 to $25 after any free runs. What it needs, and when to run it."
+category: "Workflow"
 date: "2026-04-24"
-tags: ["ultrareview", "review", "cloud-agents"]
-verifiedAgainstCli: "2.1.119"
-verifiedAt: "2026-04-24"
+tags: ["code-review", "ultrareview", "cloud-agents"]
+verifiedAgainstCli: "2.1.358"
+verifiedAt: "2026-12-24"
 ---
 
-`/ultrareview` launches a multi-agent cloud review of the current branch. Different subagents look at security, correctness, style, and test coverage in parallel and reconcile their findings into a single punch list. Running it costs compute — your plan covers a few free runs, but over-using it in CI will surprise your billing.
+`/code-review ultra` runs a fleet of reviewer agents in a cloud sandbox and reports the bugs they could reproduce and verify. `/ultrareview` still works as an alias. It is a [research preview](https://code.claude.com/docs/en/ultrareview), so prices and limits may change.
 
-**When it's worth it:**
-- Before merging a branch that touches auth, payments, PII, or external APIs.
-- Before a refactor PR where "does it still work" is load-bearing.
-- When a teammate asks "is this good enough to ship?" and you want a second read in under five minutes.
+```text
+/code-review ultra
+/code-review ultra 1234
+```
 
-**When it's not:**
-- Bug fixes with tests. The tests *are* the review.
-- Docs changes, renames, or bumps. There's nothing for the security or correctness agents to find.
-- Exploratory branches you're not shipping. You can always run it later.
+The first line reviews your branch against the default branch, including uncommitted changes, and uploads the repository state to the sandbox. The second reviews a pull request on `github.com` and uploads nothing from your machine.
 
-**Tip:** pair with `/ultraplan` for multi-week work — the planner produces the approach, you implement, the reviewer grades the result against the plan. Three agents, one cohesive loop.
+**Price:** Pro, Max and Ultra plans get 3 free runs per account, once. Team and Enterprise plans get none. After that, a review typically costs $5 to $25 in usage credits, on top of your plan. The launch dialog shows your remaining free runs or the estimated cost first. A review you stop early still uses a free run.
 
-If `/ultrareview` says "ship it," that's meaningful. If it flags an issue, fix it or document why it's wrong. The worst thing you can do is run it and ignore the output — then you're paying for second opinions you're not listening to.
+**Needs:** a claude.ai login, and usage credits turned on for paid runs. On Amazon Bedrock, Google Cloud's Agent Platform and Microsoft Foundry, the command runs a local review instead. Organizations with zero data retention cannot use it.
+
+**Run it** before you merge a substantial change, where a missed bug would cost more than the review. **Skip it** while you iterate. Plain `/code-review` runs locally, takes seconds to a few minutes and counts toward normal usage.
+
+**In scripts,** use `claude ultrareview`, which waits and prints the findings. It exits with 0 when the review completes, even if it found bugs, so check the output and not only the exit code.
+
+This tip used to suggest `/ultraplan`. That command was removed. Use [plan mode](https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode) with `/plan` instead.

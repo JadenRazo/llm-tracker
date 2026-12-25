@@ -116,6 +116,8 @@ export function mdxDocComponents(
   // Bind the provider into stable named components so React's reconciler
   // sees one component type per provider, not a fresh closure per render.
   const map: MDXComponents = {
+    // Long commands scroll sideways, so the keyboard must be able to reach them.
+    pre: (props: HTMLAttributes<HTMLPreElement>) => <pre tabIndex={0} {...props} />,
     a: (props: AnchorProps) => MdxAnchorImpl(provider, props),
     code: (props: CodeProps) => MdxCodeImpl(provider, props),
   };

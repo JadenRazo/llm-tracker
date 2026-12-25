@@ -1,7 +1,9 @@
 "use client";
 
+import { Select } from "@/components/ui/controls";
 import { useMemo, useState } from "react";
-import { ArrowUpRight, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
+import { UpdateDays } from "@/components/updates/update-days";
 import { filterActivity, type ActivityItem } from "@/lib/activity";
 import { PROVIDERS, isProvider } from "@/lib/providers";
 import { getProviderMeta, getProviderStyle } from "@/lib/provider-meta";
@@ -14,19 +16,15 @@ const CATEGORIES = {
   docs: "Docs & models",
   status: "Status",
 };
-const DATE = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  timeZone: "UTC",
-});
+const PAGE = 14;
 
-export function ActivityFeed({ items }: { items: ActivityItem[] }) {
+/** `today` is the server's day (YYYY-MM-DD, UTC), so both renders agree. */
+export function ActivityFeed({ items, today }: { items: ActivityItem[]; today: string }) {
   const [provider, setProvider] = useState("all");
   const [category, setCategory] = useState("changes");
   const [query, setQuery] = useState("");
   const [prereleases, setPrereleases] = useState(false);
-  const [visibleCount, setVisibleCount] = useState(8);
+  const [visibleCount, setVisibleCount] = useState(PAGE);
   const filtered = useMemo(
     () => filterActivity(items, provider, category, query, prereleases),
     [items, provider, category, query, prereleases],
@@ -36,7 +34,7 @@ export function ActivityFeed({ items }: { items: ActivityItem[] }) {
     setCategory("changes");
     setQuery("");
     setPrereleases(false);
-    setVisibleCount(8);
+    setVisibleCount(PAGE);
   };
   return (
     <div>
@@ -80,8 +78,7 @@ export function ActivityFeed({ items }: { items: ActivityItem[] }) {
             </button>
           ) : null}
         </div>
-        <select
-          className="filter-select"
+        <Select
           aria-label="Update type"
           value={category}
           onChange={(event) => setCategory(event.target.value)}
@@ -91,7 +88,7 @@ export function ActivityFeed({ items }: { items: ActivityItem[] }) {
               {label}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
       <div className="feed-result-bar">
         <p role="status" aria-live="polite">
@@ -108,69 +105,7 @@ export function ActivityFeed({ items }: { items: ActivityItem[] }) {
         </label>
       </div>
       {filtered.length ? (
-        <ol className="activity-list">
-          {filtered.slice(0, visibleCount).map((item) => {
-            const meta = getProviderMeta(item.provider);
-            const href = item.sources.find((s) => s.url)?.url;
-            return (
-              <li
-                key={item.id}
-                className="activity-item"
-                style={getProviderStyle(item.provider)}
-              >
-                <article>
-                  <div className="activity-meta">
-                    <span className="activity-provider">
-                      <span className="provider-dot" aria-hidden />
-                      {meta.label}
-                    </span>
-                    <span>{CATEGORIES[item.category]}</span>
-                    {item.prerelease ? (
-                      <span className="preview-label">Prerelease</span>
-                    ) : null}
-                    <time
-                      dateTime={item.timestamp}
-                      title={`${item.published ? "Published" : "Detected"} ${item.timestamp}`}
-                    >
-                      {!item.published ? "Detected " : ""}
-                      {DATE.format(new Date(item.timestamp))}
-                    </time>
-                  </div>
-                  <h3>
-                    {href ? (
-                      <a href={href} target="_blank" rel="noopener noreferrer">
-                        {item.title}
-                        <ArrowUpRight size={17} aria-hidden />
-                      </a>
-                    ) : (
-                      item.title
-                    )}
-                  </h3>
-                  {item.summary ? (
-                    <p className="activity-summary">{item.summary}</p>
-                  ) : null}
-                  <div className="activity-sources">
-                    {item.sources.map((source, i) =>
-                      source.url ? (
-                        <a
-                          key={`${source.label}-${i}`}
-                          href={source.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          {source.label}
-                          <ArrowUpRight size={12} aria-hidden />
-                        </a>
-                      ) : (
-                        <span key={`${source.label}-${i}`}>{source.label}</span>
-                      ),
-                    )}
-                  </div>
-                </article>
-              </li>
-            );
-          })}
-        </ol>
+        <UpdateDays items={filtered.slice(0, visibleCount)} today={today} />
       ) : (
         <div className="filter-empty">
           <h3>No matching recent updates</h3>
@@ -187,7 +122,7 @@ export function ActivityFeed({ items }: { items: ActivityItem[] }) {
         <button
           type="button"
           className="load-more"
-          onClick={() => setVisibleCount((count) => count + 8)}
+          onClick={() => setVisibleCount((count) => count + PAGE)}
         >
           Show more updates <span>{filtered.length - visibleCount} more</span>
         </button>

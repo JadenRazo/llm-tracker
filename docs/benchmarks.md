@@ -45,12 +45,15 @@ them, and publishes results as data the tracker can refresh without a key.
 | Agentic professional work | APEX-Agents | Mercor | Long non-coding tasks with a published ± margin |
 
 Shown only when a selected model has a result: GPQA Diamond and ARC-AGI-2 (both
-marked saturated), FrontierMath Erdős (few models run), CritPt v1 and
-Vending-Bench 2, and lab-reported benchmarks. CritPt and Vending-Bench 2 were
+marked saturated), FrontierMath Erdős (few models run), CritPt v2 and
+Vending-Bench 2, and lab-reported benchmarks. CritPt v1 and Vending-Bench 2 were
 first chosen as defaults and then removed: Epoch AI's own reviews rate both
-Flawed (scoring defects in at least 20% of CritPt's challenges; an exploitable
-simulation and unequal context between providers in Vending-Bench 2). They are
-shown with that warning and a link to the review. Check a benchmark's Epoch page
+Flawed (scoring defects in at least 20% of CritPt v1's challenges; an exploitable
+simulation and unequal context between providers in Vending-Bench 2).
+Vending-Bench 2 is shown with that warning and a link to the review. CritPt is
+read from v2 since 2026-12-24: the authors corrected the challenges, the
+leaderboard moved to v2 on 2026-10-22, and the v1 file gets no new models. Epoch
+has not given v2 a verdict yet ("Not enough info"). Check a benchmark's Epoch page
 for a review verdict before making it a default. The definitions, including the reason for each, are in
 `src/lib/benchmarks/registry.ts`, which is also what the page renders.
 

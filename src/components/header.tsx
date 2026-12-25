@@ -4,18 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
-import {
-  Activity,
-  BookOpen,
-  Boxes,
-  Lightbulb,
-  Map,
-  Menu,
-  Package,
-  Rss,
-  Terminal,
-  X,
-} from "lucide-react";
+import { Menu, Rss, X } from "lucide-react";
 import { PROVIDERS, type Provider } from "@/lib/providers";
 import {
   isSectionActive,
@@ -23,15 +12,16 @@ import {
   swapProviderInPath,
 } from "@/lib/provider-route";
 import { getProviderMeta, getProviderStyle } from "@/lib/provider-meta";
+import { TrackerMark } from "@/components/tracker-mark";
 
 const LINKS = [
-  { suffix: "", label: "Learn", icon: BookOpen },
-  { suffix: "/models", label: "Models", icon: Boxes },
-  { suffix: "/releases", label: "Releases", icon: Terminal },
-  { suffix: "/tips", label: "Tips", icon: Lightbulb },
-  { suffix: "/guides", label: "Guides", icon: Map },
-  { suffix: "/changelog", label: "Changelog", icon: Package },
-  { suffix: "/status", label: "Status", icon: Activity },
+  { suffix: "", label: "Commands" },
+  { suffix: "/models", label: "Models" },
+  { suffix: "/releases", label: "Releases" },
+  { suffix: "/tips", label: "Tips" },
+  { suffix: "/guides", label: "Guides" },
+  { suffix: "/changelog", label: "Changelog" },
+  { suffix: "/status", label: "Status" },
 ];
 
 export interface HeaderProps {
@@ -117,7 +107,7 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
       aria-label={mobile ? "Mobile sections" : "Sections"}
       className={mobile ? "mobile-sections" : "section-nav"}
     >
-      {links.map(({ suffix, label, icon: Icon }) => (
+      {links.map(({ suffix, label }) => (
         <Link
           key={label}
           href={`/${linkProvider}${suffix}`}
@@ -128,7 +118,6 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
           }
           onClick={() => setOpen(false)}
         >
-          <Icon size={16} aria-hidden />
           {label}
         </Link>
       ))}
@@ -139,14 +128,8 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
     <header className="site-header" style={provider ? getProviderStyle(provider) : undefined}>
       <div className="header-inner">
         <Link href="/" className="site-brand" aria-label="LLM Tracker home">
-          <Terminal size={22} strokeWidth={1.7} aria-hidden />
-          <span>
-            LLM
-            <span className="font-normal text-[var(--color-text-muted)]">
-              {" "}
-              Tracker
-            </span>
-          </span>
+          <TrackerMark />
+          LLM Tracker
         </Link>
         <div className="hidden items-center gap-7 lg:flex">
           <Link
@@ -154,7 +137,7 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
             aria-current={pathname === "/" ? "page" : undefined}
             className={clsx("overview-link", pathname === "/" && "is-current")}
           >
-            Frontier
+            Models
           </Link>
           <Link href="/compare" aria-current={pathname === "/compare" ? "page" : undefined} className={clsx("overview-link", pathname === "/compare" && "is-current")}>Compare</Link>
           {providerLinks()}
@@ -234,7 +217,7 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
             aria-current={pathname === "/" ? "page" : undefined}
             className="mobile-overview"
           >
-            Frontier models
+            Models
           </Link>
           <Link href="/compare" onClick={() => setOpen(false)} aria-current={pathname === "/compare" ? "page" : undefined} className="mobile-overview">Compare models</Link>
           {providerLinks(true)}

@@ -3,8 +3,9 @@ import { ATTRIBUTION, BENCHMARKS, EXCLUDED_BENCHMARKS } from "@/lib/benchmarks/r
 /** Why these benchmarks, what was left out, and how to read the numbers. */
 export function BenchmarkMethod() {
   return (
-    <section className="benchmark-method" id="method" aria-labelledby="method-heading">
-      <h2 id="method-heading">How these benchmarks were chosen</h2>
+    <details className="page-fold">
+      <summary>How these benchmarks were chosen <span>and how to read a score</span></summary>
+      <div className="benchmark-method" id="method">
       <p>The default set is deliberately small. A benchmark is included when it measures something a reader can name, documents its method, covers current models from all three labs, still separates them, and publishes its results as data the tracker can refresh every two hours.</p>
       <ul>{BENCHMARKS.filter((b) => b.default).map((b) => <li key={b.key}><strong>{b.name}</strong> ({b.capability.toLowerCase()}). {b.rationale}</li>)}</ul>
       <h3>Reading a score</h3>
@@ -17,6 +18,7 @@ export function BenchmarkMethod() {
       <h3>Considered and left out</h3>
       <ul>{EXCLUDED_BENCHMARKS.map((b) => <li key={b.name}><strong>{b.name}.</strong> {b.reason}</li>)}</ul>
       <p className="benchmark-attribution">Data: <a href={ATTRIBUTION.epoch.url}>{ATTRIBUTION.epoch.text}</a>; <a href={ATTRIBUTION.arcprize.url}>{ATTRIBUTION.arcprize.text}</a>. Scores belong to their publishers; follow each source link to check a number.</p>
-    </section>
+      </div>
+    </details>
   );
 }

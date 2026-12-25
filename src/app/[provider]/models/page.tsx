@@ -10,12 +10,10 @@
 import { desc, eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Boxes } from "lucide-react";
 import { tryGetDb } from "@/lib/db";
 import { models } from "@/lib/db/schema";
 import type { Model } from "@/lib/db/schema";
 import { ModelTable } from "@/components/model-table";
-import { Badge } from "@/components/ui/badge";
 import { Container } from "@/components/ui/container";
 import { EmptyState } from "@/components/ui/empty-state";
 import { DataUnavailable } from "@/components/ui/data-unavailable";
@@ -84,15 +82,8 @@ export default async function ModelsPage({ params }: PageProps) {
   return (
     <Container>
       <PageHeader
-        icon={Boxes}
-        eyebrow={`${meta.label} / Catalog`}
         title={`${meta.label} models`}
-        description="Search by name or documented capability, then sort by context size. Copy the exact model ID for your next project."
-        actions={
-          cadence ? (
-            <Badge variant="outline">{`Polled ${cadence.short}`}</Badge>
-          ) : null
-        }
+        description={`Every model in the tracked ${meta.label} catalog, with its exact ID.${cadence ? ` Read ${cadence.short}.` : ""}`}
       />
 
       <div className="space-y-6">
@@ -111,7 +102,6 @@ export default async function ModelsPage({ params }: PageProps) {
           </>
         ) : (
           <EmptyState
-            icon={Boxes}
             title={
               meta.modelsSource
                 ? `No ${meta.label} models ingested yet`

@@ -1,5 +1,6 @@
 import type { Event } from "@/lib/db/schema";
 import { cleanPreview } from "@/components/event-card";
+import { incidentSummary } from "@/lib/incidents";
 import { getSource } from "@/components/sources";
 import { getProviderMeta } from "@/lib/provider-meta";
 import { isProvider, type Provider } from "@/lib/providers";
@@ -17,6 +18,9 @@ export interface ActivityItem {
   prerelease: boolean;
   sources: { label: string; url: string | null }[];
 }
+
+/** The columns of a stored row that an update is made of. */
+export type ActivityRow = Pick<Event, "id" | "provider" | "source" | "type" | "title" | "url" | "externalId" | "bodyMd" | "publishedAt" | "detectedAt">;
 
 /** Only group the provider's own CLI sources, never unrelated SDK versions. */
 export function cliVersion(
@@ -52,8 +56,21 @@ export function activityCategory(source: string): ActivityCategory {
   return "docs";
 }
 
+/**
+ * A title that says what was updated. Sources differ: a GitHub release is often
+ * only "v0.2.205", so its repository names it.
+ */
+export function plainTitle(title: string, sourceLabel: string): string {
+  const repository = sourceLabel.match(/^GitHub · (.+)$/)?.[1];
+  if (repository && /^v?\d+\.\d+[\w.+-]*$/i.test(title.trim())) return `${repository} ${title.trim().replace(/^v/i, "")}`;
+  return title.replace(/^api\b/, "API");
+}
+/** The first words of a release note without its headings and package links; empty when nothing else is left. */
+export const plainSummary = (text: string) =>
+  text.replace(/^(?:what's changed|what’s changed|changelog)\b:?\s*/i, "").replace(/\s*-{3,}\s*(?:PyPI|npm)?:?\s*(?:https?:\/\/\S+)?\s*$/i, "").replace(/^(?:PyPI|npm):\s*https?:\/\/\S+$/i, "").trim();
+
 /** Bounded previews and source links cross the server/client boundary, not raw bodies. */
-export function buildActivity(rows: Event[]): ActivityItem[] {
+export function buildActivity(rows: readonly ActivityRow[]): ActivityItem[] {
   const grouped = new Map<string, ActivityItem>();
   for (const event of rows) {
     if (!isProvider(event.provider)) continue;
@@ -63,7 +80,7 @@ export function buildActivity(rows: Event[]): ActivityItem[] {
       : `${event.provider}:${event.id}`;
     const parsed =
       event.source === "anthropic_news" ? parseNewsRow(event) : null;
-    const summary = cleanPreview(parsed?.summary || event.bodyMd);
+    const summary = activityCategory(event.source) === "status" ? incidentSummary(event.bodyMd) : plainSummary(cleanPreview(parsed?.summary || event.bodyMd));
     const existing = grouped.get(key);
     const source = { label: getSource(event.source).longLabel, url: event.url };
     const timestamp = (event.publishedAt ?? event.detectedAt).toISOString();
@@ -99,7 +116,7 @@ export function buildActivity(rows: Event[]): ActivityItem[] {
       category: version ? "releases" : activityCategory(event.source),
       title: version
         ? `${getProviderMeta(event.provider).toolName} ${version}`
-        : (parsed?.title ?? event.title),
+        : plainTitle(parsed?.title ?? event.title, source.label),
       summary,
       timestamp,
       published: event.publishedAt !== null,

@@ -8,7 +8,8 @@ import { getTip, listTips } from "@/lib/content";
 import { getCurrentCliVersion } from "@/lib/current-cli";
 import { computeStaleness } from "@/lib/staleness";
 import { ArticleHeader } from "@/components/ui/article-header";
-import { Container } from "@/components/ui/container";
+import { SectionHeading } from "@/components/ui/section-heading";
+import { ArticleList } from "@/components/ui/article-list";
 import { parseProviderParam } from "@/lib/provider-route";
 
 interface PageProps {
@@ -57,17 +58,19 @@ export default async function TipPage({ params }: PageProps) {
   const currentCli = await getCurrentCliVersion(provider);
   const staleness = computeStaleness(tip.frontmatter, currentCli);
 
+  const others = listTips().filter((other) => other.frontmatter.provider === provider && other.slug !== slug).slice(0, 3);
+
   return (
-    <Container size="narrow">
+    <div className="article-page">
       <Link
         href={`/${provider}/tips`}
-        className="inline-flex items-center gap-1.5 text-ui-sm text-[var(--color-text-muted)] transition-colors hover:text-[var(--color-highlight)]"
+        className="article-back"
       >
-        <ArrowLeft className="size-4" aria-hidden />
-        Back to tips
+        <ArrowLeft size={16} aria-hidden />
+        All tips
       </Link>
 
-      <article className="mt-6">
+      <article className="article">
         <ArticleHeader
           category={tip.frontmatter.category}
           readingTime={tip.readingTime}
@@ -77,17 +80,20 @@ export default async function TipPage({ params }: PageProps) {
           staleness={staleness}
         />
 
-        <div className="prose max-w-[65ch]">
+        <div className="prose article-body">
           <MDXRemote
             source={tip.body}
             components={mdxDocComponents(provider)}
           />
         </div>
 
-        <p className="mt-12 text-meta text-[var(--color-text-muted)]">
-          Sourced from content/tips/{slug}.md &mdash; open a PR to edit.
-        </p>
       </article>
-    </Container>
+      {others.length ? (
+        <section className="article-more">
+          <SectionHeading title="More tips" />
+          <ArticleList base={`/${provider}/tips`} articles={others} />
+        </section>
+      ) : null}
+    </div>
   );
 }

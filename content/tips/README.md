@@ -12,6 +12,8 @@ summary: "One-sentence hook (<= 160 chars)."
 category: "Claude Code"         # e.g. "Claude Code", "SDK", "Models", "Hooks"
 date: "2025-01-15"              # ISO date
 tags: ["hooks", "lint"]         # optional
+verifiedAgainstCli: "2.1.358"   # Claude Code version whose docs every statement was checked against
+verifiedAt: "2026-12-24"        # day of that check; the page says "may be out of date" after 60 days
 ---
 ```
 

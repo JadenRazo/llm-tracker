@@ -3,8 +3,8 @@
 // version, returns a StalenessResult the UI can render as a badge.
 //
 // Fail-open: if the author didn't annotate verifiedAgainstCli/verifiedAt, or
-// if we haven't detected a current CLI version yet, returns status "unknown"
-// and the caller renders nothing. We never surface a false-positive stale
+// if we haven't detected a current CLI version yet, returns status "unknown",
+// with whatever the author did note, and no verdict. We never surface a false-positive stale
 // warning on content that was never annotated.
 
 import type { ContentFrontmatter } from "@/lib/content";
@@ -75,7 +75,7 @@ export function computeStaleness(
 
   // Fail-open: unannotated content, or no current CLI signal yet.
   if (!verifiedAgainstCli || !verifiedAt || !currentCliVersion) {
-    return { status: "unknown" };
+    return { status: "unknown", verifiedAgainstCli, verifiedAt };
   }
 
   const versionBehind = isMoreThanOneMinorBehind(verifiedAgainstCli, currentCliVersion);

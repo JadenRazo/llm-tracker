@@ -2,7 +2,7 @@ import { desc, eq, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, ArrowUpRight, Clock } from "lucide-react";
+import { ArrowRight, Clock } from "lucide-react";
 import { tryGetDb } from "@/lib/db";
 import {
   cliReference,
@@ -20,7 +20,9 @@ import { CommandGrid } from "@/components/home/command-grid";
 import { McpGrid } from "@/components/home/mcp-grid";
 import { EmptyState } from "@/components/ui/empty-state";
 import { DataUnavailable } from "@/components/ui/data-unavailable";
-import { EventCard } from "@/components/event-card";
+import { UpdateDays } from "@/components/updates/update-days";
+import { ArticleList } from "@/components/ui/article-list";
+import { buildActivity } from "@/lib/activity";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { DEFAULT_PROVIDER, PROVIDERS, type Provider } from "@/lib/providers";
 import { parseProviderParam } from "@/lib/provider-route";
@@ -66,13 +68,13 @@ async function loadFeed(provider: Provider): Promise<ProviderFeed | null> {
           sql`${cliReference.provider} = ${provider} and ${cliReference.deprecatedAt} is null`,
         )
         .orderBy(desc(cliReference.firstSeenAt))
-        .limit(120),
+        .limit(500),
       db
         .select()
         .from(events)
         .where(eq(events.provider, provider))
         .orderBy(eventRecencyDesc)
-        .limit(6),
+        .limit(16),
     ]);
     return { mcp, cliRef, recent };
   } catch {
@@ -96,42 +98,25 @@ export default async function ProviderHomePage({ params }: PageProps) {
     <div
       className="provider-page"
     >
-      <header className="provider-intro">
-        <div>
-          <p className="intro-kicker">{meta.label} / Learn</p>
-          <h1>{meta.toolName}, at your fingertips.</h1>
-          <p>
-            Find a command, explore the models, or catch up on what changed.
-          </p>
-        </div>
-        <Link href={`/${provider}/releases`} className="stable-release-link">
-          <span>Latest tracked stable</span>
-          <strong>{latestCli ? `v${latestCli}` : "Browse releases"}</strong>
-          <span>
-            Release notes <ArrowUpRight size={14} aria-hidden />
-          </span>
+      <header className="page-head provider-head">
+        <h1>{meta.toolName}.</h1>
+        <p>Every command, what changed, and how to get more out of it.</p>
+        <Link href={`/${provider}/releases`} className="tool-version">
+          <span>{latestCli ? "Newest version" : "Releases"}</span>
+          <strong>{latestCli ?? "See all"}</strong>
+          <span>Release notes <ArrowRight size={14} aria-hidden /></span>
         </Link>
       </header>
-      <nav className="provider-jump-links" aria-label="On this page">
-        <a href="#reference">Commands</a>
-        <Link href={`/${provider}/models`}>
-          Models
-          <ArrowUpRight size={13} aria-hidden />
-        </Link>
-        <a href="#recent">Recent updates</a>
-        {guides.length ? <a href="#guides">Guides</a> : null}
-        {feed?.mcp.length ? <a href="#mcp">MCP servers</a> : null}
-      </nav>
       {feed === null ? (
         <DataUnavailable what={`${meta.label} reference data`} />
       ) : null}
       <div className="space-y-[var(--space-section)]">
         <section id="reference" className="scroll-mt-40">
           <SectionHeading
-            title="Command reference"
+            title="Commands"
             action={
               <span className="text-ui-sm text-[var(--color-text-muted)]">
-                Select a command for usage & docs
+                Select one for its usage and docs
               </span>
             }
           />
@@ -140,7 +125,7 @@ export default async function ProviderHomePage({ params }: PageProps) {
         {guides.length > 0 ? (
           <section id="guides" className="scroll-mt-40">
             <SectionHeading
-              title="Make more of your tools"
+              title="Guides"
               action={
                 <Link
                   href={`/${provider}/guides`}
@@ -151,28 +136,12 @@ export default async function ProviderHomePage({ params }: PageProps) {
                 </Link>
               }
             />
-            <div className="guide-shelf">
-              {guides.map((guide) => (
-                <Link
-                  key={guide.slug}
-                  href={`/${provider}/guides/${guide.slug}`}
-                >
-                  <p>{guide.readingTime}</p>
-                  <h3>
-                    {guide.frontmatter.title}
-                    <ArrowUpRight size={17} aria-hidden />
-                  </h3>
-                  {guide.frontmatter.summary ? (
-                    <p>{guide.frontmatter.summary}</p>
-                  ) : null}
-                </Link>
-              ))}
-            </div>
+            <ArticleList base={`/${provider}/guides`} articles={guides} />
           </section>
         ) : null}
         <section id="recent" className="scroll-mt-40">
           <SectionHeading
-            title={`Recent ${meta.label} updates`}
+            title="What changed"
             action={
               <Link
                 href={`/${provider}/changelog`}
@@ -185,11 +154,7 @@ export default async function ProviderHomePage({ params }: PageProps) {
           />
           {feed ? (
             feed.recent.length ? (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {feed.recent.map((event) => (
-                  <EventCard key={event.id} event={event} size="sm" />
-                ))}
-              </div>
+              <UpdateDays items={buildActivity(feed.recent).slice(0, 6)} today={new Date().toISOString().slice(0, 10)} provider={false} />
             ) : (
               <EmptyState
                 icon={Clock}
@@ -201,7 +166,7 @@ export default async function ProviderHomePage({ params }: PageProps) {
         </section>
         {feed && feed.mcp.length > 0 ? (
           <section id="mcp" className="scroll-mt-40">
-            <SectionHeading title="Explore MCP servers" />
+            <SectionHeading title="MCP servers" />
             <McpGrid servers={feed.mcp} />
           </section>
         ) : null}
