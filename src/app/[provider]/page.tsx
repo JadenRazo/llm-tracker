@@ -67,8 +67,8 @@ async function loadFeed(provider: Provider): Promise<ProviderFeed | null> {
         .where(
           sql`${cliReference.provider} = ${provider} and ${cliReference.deprecatedAt} is null`,
         )
-        .orderBy(desc(cliReference.firstSeenAt))
-        .limit(500),
+        // Every row, by name. A limit here hides commands without a trace: Codex documents more than 600.
+        .orderBy(cliReference.name),
       db
         .select()
         .from(events)

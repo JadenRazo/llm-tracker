@@ -14,6 +14,7 @@ try {
     platform: "node",
     format: "cjs",
     jsx: "automatic",
+    loader: { ".css": "empty" },
   });
   const result = spawnSync(process.execPath, [outfile], { stdio: "inherit" });
   if (result.error) throw result.error;
