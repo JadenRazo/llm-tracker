@@ -72,6 +72,8 @@ function readDir(kind: "tips" | "guides"): ContentItem[] {
         category: fm.category,
         date: fm.date,
         tags: fm.tags,
+        verifiedAgainstCli: fm.verifiedAgainstCli,
+        verifiedAt: fm.verifiedAt,
         provider: resolveProvider((fm as { provider?: unknown }).provider),
       },
       body: parsed.content,

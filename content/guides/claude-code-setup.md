@@ -1,81 +1,134 @@
 ---
-title: "Claude Code: clean install and first-run setup (2025 version)"
-summary: "Legacy guide from January 2025 — kept for reference. See the updated 2026 guide for the current approach."
+title: "Claude Code: clean install and first run"
+summary: "Install Claude Code on macOS, Linux or Windows, sign in, run a first session, and know how to check, update and remove it."
 category: "Setup"
 date: "2025-01-20"
-tags: ["claude-code", "mcp", "settings.json", "legacy"]
-verifiedAgainstCli: "0.2.0"
-verifiedAt: "2025-01-20"
+tags: ["claude-code", "install", "sign-in", "permissions", "updates"]
+verifiedAgainstCli: "2.1.358"
+verifiedAt: "2026-12-24"
 ---
 
-> **This guide is from January 2025.** Claude Code has changed significantly since
-> — the npm package is now deprecated, commands have merged into Skills, and
-> settings.json gained ~50 new keys. **Read the
-> [2026 best-setup guide](/guides/claude-code-best-setup) first.** This page is
-> preserved for historical reference.
+You need a paid Claude plan (Pro, Max, Ultra, Team or Enterprise) or a Claude Console account. The free claude.ai plan does not include Claude Code. Supported systems are in the [system requirements](https://code.claude.com/docs/en/setup#system-requirements).
 
 ## Install
 
-Claude Code ships as a global npm package. You need Node 18+ — but pin to 22 LTS
-if you're setting up a fresh machine.
+The native installer is the recommended way, because it keeps itself up to date.
+
+macOS, Linux and WSL:
 
 ```bash
-# via nvm (recommended)
-nvm install 22
-nvm use 22
-npm install -g @anthropic-ai/claude-code
+curl -fsSL https://claude.ai/install.sh | bash
+```
 
-# verify
+Windows PowerShell:
+
+```powershell
+irm https://claude.ai/install.ps1 | iex
+```
+
+The installer shows no progress while it downloads. On Windows, Git for Windows is optional: with it Claude Code can use Bash, without it Claude Code uses PowerShell.
+
+You can also use a package manager. Pick one:
+
+```bash
+brew install --cask claude-code
+winget install Anthropic.ClaudeCode
+npm install -g @anthropic-ai/claude-code@latest
+```
+
+npm needs Node.js 18 or later and installs the same native binary. Do not run it with `sudo`: an install that needs `sudo` cannot update itself. There are also [signed apt, dnf and apk repositories](https://code.claude.com/docs/en/setup#install-with-linux-package-managers).
+
+## Check the install
+
+Open a new terminal window, then run:
+
+```bash
 claude --version
+claude doctor
 ```
 
-Run `claude` once with no arguments. It'll prompt you to sign in via browser
-OAuth, then drop you into an interactive session in the current directory.
+The first prints a version number followed by `(Claude Code)`. The second checks the install and your settings without starting a session.
 
-## Tune settings.json
+If the shell cannot find `claude`, the install folder is not on your PATH. The native installer uses `~/.local/bin` on macOS and Linux, and `%USERPROFILE%\.local\bin` on Windows. See the [PATH fix for each system](https://code.claude.com/docs/en/troubleshoot-install#verify-your-path).
 
-Settings live at `~/.claude/settings.json` (user-global) and `.claude/settings.json`
-(per-project). The per-project file is checked into git and shared with your
-team. A sensible starting point:
+## Sign in
 
-```json
-{
-  "theme": "dark",
-  "editor": "nvim",
-  "permissions": {
-    "allow": [
-      "Bash(git status:*)",
-      "Bash(git diff:*)",
-      "Bash(git log:*)",
-      "Bash(npm run *:*)"
-    ]
-  }
-}
-```
-
-The `permissions.allow` list skips the per-command confirmation prompt for
-read-only commands you trust — the pattern is `Tool(command-prefix:args)`. Keep
-this list tight; it's the easiest way to turn an agent loose on your shell.
-
-## Add an MCP server
-
-MCP (Model Context Protocol) lets Claude Code talk to external tools. The
-simplest useful one is the filesystem server — it exposes read/write operations
-over a directory you designate.
+Start Claude Code in a project:
 
 ```bash
-claude mcp add filesystem --scope user -- npx -y @modelcontextprotocol/server-filesystem /path/to/project
+cd /path/to/your/project
+claude
 ```
 
-This writes an entry to `~/.claude.json` (user scope) or `.mcp.json` (project
-scope). Restart Claude Code for it to pick up the new server.
+On first launch a browser window opens for you to log in. If it does not open, press `c` to copy the login address. If the browser shows a code, paste it into the terminal.
 
-## Verify
+To sign in from the shell instead:
 
-After setup, run `/mcp` in an interactive session to list connected servers —
-you should see `filesystem` marked "connected". If it says "failed", check the
-command works standalone: `npx -y @modelcontextprotocol/server-filesystem /path`.
+```bash
+claude auth login            # Claude subscription
+claude auth login --console  # Claude Console, billed by API usage
+claude auth status --text    # show who is signed in
+```
 
-Test permissions by asking Claude to run `git status`. It should execute without
-prompting. A different command like `rm` should still prompt — that's the
-allow-list doing its job.
+Inside a session, `/login` switches accounts and `/logout` signs you out.
+
+## Your first session
+
+In a new folder, Claude Code first asks whether you trust it. Files in a trusted folder can run commands on your computer, for example through hooks. In a repository you did not write, read the `.claude/` folders and `.mcp.json` files first.
+
+Then ask a question, and after that a small change:
+
+```text
+what does this project do?
+add a hello world function to the main file
+```
+
+Claude reads the files it needs, so you do not have to add them by hand. Good to know from the start:
+
+- `/init` writes a first `CLAUDE.md` with build commands, tests and conventions.
+- `/clear` starts a new conversation. `/resume` brings an earlier one back.
+- `Esc` stops Claude in the middle of a turn, so you can redirect it.
+- `/exit` leaves the session. `claude -c` continues the latest one in that folder.
+
+## Permission prompts and modes
+
+New terminal sessions start in **auto mode**: a classifier model checks actions before they run and blocks the ones it judges risky. If auto mode is not available to you, the session starts in **Manual mode**, which asks before most edits and shell commands.
+
+Press `Shift+Tab` to switch modes. To approve edits and commands yourself, start in Manual mode:
+
+```bash
+claude --permission-mode manual
+```
+
+When Claude asks to run a shell command, "Yes, and don't ask again" saves an allow rule in `.claude/settings.local.json`. `/permissions` shows your rules and lets you remove them. The [permission modes page](https://code.claude.com/docs/en/permission-modes) explains each mode.
+
+## Update
+
+The native install updates in the background and uses the new version at the next start. `claude update` does it right away. Homebrew and WinGet do not update by default:
+
+```bash
+brew upgrade claude-code
+winget upgrade Anthropic.ClaudeCode
+npm install -g @anthropic-ai/claude-code@latest
+```
+
+## Uninstall
+
+Native install on macOS, Linux and WSL:
+
+```bash
+rm -f ~/.local/bin/claude
+rm -rf ~/.local/share/claude
+```
+
+Package managers, only the line that matches your install:
+
+```bash
+brew uninstall --cask claude-code
+winget uninstall Anthropic.ClaudeCode
+npm uninstall -g @anthropic-ai/claude-code
+```
+
+These leave `~/.claude` and `~/.claude.json` in place, with your settings, MCP servers and session history. The [uninstall section](https://code.claude.com/docs/en/setup#uninstall-claude-code) has the Windows commands and shows how to remove those too.
+
+Next: [how to set up Claude Code well](/guides/claude-code-best-setup).

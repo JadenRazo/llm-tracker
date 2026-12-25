@@ -14,13 +14,13 @@ const DATE = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", y
 
 /** What the article was checked against. Nothing is said when the author did not note it. */
 function Checked({ result }: { result: StalenessResult }) {
-  if (result.status === "unknown") return null;
-  if (result.status === "fresh") return <p className="article-checked">Checked with Claude Code {result.verifiedAgainstCli}.</p>;
+  if (!result.verifiedAgainstCli) return null;
   const day = result.verifiedAt ? new Date(result.verifiedAt) : null;
   const on = day && !Number.isNaN(day.getTime()) ? ` on ${DATE.format(day)}` : "";
+  if (result.status !== "stale") return <p className="article-checked">Checked{on} against the docs of Claude Code {result.verifiedAgainstCli}.</p>;
   return (
     <p className="article-checked is-old">
-      <strong>This may be out of date.</strong> It was last checked with Claude Code {result.verifiedAgainstCli}{on}
+      <strong>This may be out of date.</strong> It was last checked against Claude Code {result.verifiedAgainstCli}{on}
       {result.reason !== "age" && result.currentCliVersion ? `, and the current version is ${result.currentCliVersion}` : ""}.
     </p>
   );
@@ -35,7 +35,7 @@ export function ArticleHeader({ category, readingTime, date, title, summary, sta
       <p className="article-meta">
         {category ? <span>{category}</span> : null}
         <span>{readingTime}</span>
-        <RelativeTime date={date ?? null} />
+        {staleness?.verifiedAt ? null : <RelativeTime date={date ?? null} />}
       </p>
       {staleness ? <Checked result={staleness} /> : null}
     </header>
