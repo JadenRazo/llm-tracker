@@ -89,7 +89,7 @@ export function BenchmarkLanes({ models, rows, untested }: { models: readonly Co
                 {models.map((model, i) => {
                   if (untested?.has(model.id)) return null;
                   const { primary, reported } = cells[i], setting = primary && settingLabel(primary);
-                  return <Lane key={model.id} model={model} lead={leader === i} value={primary ? formatScore(primary.score, spec.unit) : <span className="lane-none">{reported.length ? "No independent result" : "No published result"}</span>} note={setting}>{primary && <Marks cell={cells[i]} scale={scale} />}</Lane>;
+                  return <Lane key={model.id} model={model} lead={leader === i} value={primary ? formatScore(primary.score, spec.unit) : <span className="lane-none">{reported.length ? "No independent result" : "No result found"}</span>} note={setting}>{primary && <Marks cell={cells[i]} scale={scale} />}</Lane>;
                 })}
               </ol>
               {any && <LaneAxis ticks={scale.ticks} />}

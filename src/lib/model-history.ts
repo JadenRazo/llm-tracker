@@ -15,9 +15,9 @@ import gemini from "../../content/model-history/gemini.json";
 import openai from "../../content/model-history/openai.json";
 import { canonicalModelKey } from "@/lib/benchmarks/identity";
 import type { Model } from "@/lib/db/schema";
-import { formatDay, usd, type ProfileView } from "@/lib/lineup/view";
-import type { ListedModel } from "@/lib/model-catalog";
-import { catalogPrice } from "@/lib/model-directory";
+import { formatDay, usd, type FieldView, type ModelView, type ProfileView } from "@/lib/lineup/view";
+import { formatContext, type ListedModel } from "@/lib/model-catalog";
+import { catalogPrice, officialModelPage, type CatalogModel } from "@/lib/model-directory";
 import { PROVIDERS, type Provider } from "@/lib/providers";
 
 const realDay = (value: string) => !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
@@ -177,10 +177,14 @@ export function recordedPrice(entry: ModelHistory, today: string): { input: numb
   return entry.priceIn !== null && entry.priceOut !== null ? { input: entry.priceIn, output: entry.priceOut, since: null } : null;
 }
 
-/** The price a model page shows, with the words that say where and when it applies. */
+/** The price of a model without a lineup profile, with the words that say when it applied. */
 export interface PagePrice {
+  /** USD per 1M tokens; null for a side the catalog does not hold. */
+  input: number | null;
+  output: number | null;
   text: string;
-  caption: string;
+  /** Follows "price": "when last listed", "on 3 Dec 2026". */
+  when: string;
   /** From the recorded entry, so its price conditions apply. */
   recorded: boolean;
 }
@@ -192,11 +196,46 @@ export interface PagePrice {
  */
 export function pagePrice(polled: { pricingIn: string | null; pricingOut: string | null } | null, entry: ModelHistory | null, today: string): PagePrice | null {
   const input = catalogPrice(polled?.pricingIn), output = catalogPrice(polled?.pricingOut);
-  if (input || output) return { text: `${input ? `$${input}` : "Not reported"} / ${output ? `$${output}` : "not reported"}`, caption: "sent / written, as first recorded", recorded: false };
+  if (input || output) return { input: input ? Number(input) : null, output: output ? Number(output) : null, text: `${input ? `$${input}` : "Not reported"} / ${output ? `$${output}` : "not reported"}`, when: "as first recorded", recorded: false };
   const price = entry && recordedPrice(entry, today);
   if (!price) return null;
-  const when = !lifecycle(entry, today).available ? "the last price listed" : price.since ? `since ${formatDay(price.since)}` : `on ${formatDay(entry.checkedOn)}`;
-  return { text: `${usd(price.input)} / ${usd(price.output)}`, caption: `sent / written, ${when}`, recorded: true };
+  const when = !lifecycle(entry, today).available ? "when last listed" : price.since ? `since ${formatDay(price.since)}` : `on ${formatDay(entry.checkedOn)}`;
+  return { input: price.input, output: price.output, text: `${usd(price.input)} / ${usd(price.output)}`, when, recorded: true };
+}
+
+/** The pages behind a model without a lineup profile: its official page while there is one, then the recorded sources. */
+export function recordedSources(model: CatalogModel | null, entry: ModelHistory | null, storedUrl: string | null = null): { official: boolean; sources: { label: string; url: string }[] } {
+  // A page the provider's own lineup links to exists, whatever was recorded.
+  const page = model && (storedUrl || !entry?.pageGone) ? officialModelPage(model.provider, model.id, storedUrl) : null;
+  return { official: !!page, sources: [...(page ? [page] : []), ...(entry?.sources ?? []).filter((source) => source.url !== page?.url)] };
+}
+
+const NOT_RECORDED: FieldView = { state: "pending", text: "Not recorded", verifiedAt: null, dated: null, sourceUrl: null, note: null };
+
+/**
+ * A model without a lineup profile, in the shape Compare draws: the price,
+ * limits and dates its own page shows. A value nobody recorded says so, because
+ * "pending" would promise a check that never comes.
+ */
+export function recordedView(own: { id: string; name: string; provider: Provider }, model: CatalogModel | null, entry: ModelHistory | null, today: string): ModelView {
+  const field = (text: string | null | undefined, dated: string | null = null): FieldView => (text ? { ...NOT_RECORDED, state: "recorded", text, dated } : NOT_RECORDED);
+  const price = pagePrice(model, entry, today), context = model?.contextWindow ?? entry?.context, longest = model?.maxOutput ?? entry?.maxOutput;
+  const side = (value: number | null, name: string, missing: string) => (value === null ? missing : `${usd(value)} ${name}`);
+  const next = entry?.nextPrice && entry.nextPrice.from > today ? entry.nextPrice : null;
+  const conditions = [price?.recorded && entry?.priceNote && `${entry.priceNote}.`, next && `From ${formatDay(next.from)}: ${usd(next.in)} input / ${usd(next.out)} output.`].filter(Boolean).join(" ");
+  const pricing = field(price && `${side(price.input, "input", "Input not reported")} / ${side(price.output, "output", "output not reported")} per 1M tokens`, price && `Price ${price.when}${conditions ? ", with conditions" : ""}`);
+  const stage = entry && lifecycleLabel(lifecycle(entry, today));
+  const released = entry?.released && `${stage ? "released" : "Released"} ${formatRelease(entry.released)}${entry.independentDate ? ", as dated by Epoch AI" : ""}`;
+  return {
+    ...own, tagline: null, url: null, flagship: false,
+    fields: { inputs: NOT_RECORDED, outputs: NOT_RECORDED, context: field(context ? formatContext(context) : null), output: field(longest ? formatContext(longest) : null), reasoning: NOT_RECORDED, pricing, access: NOT_RECORDED, availability: field([stage, released].filter(Boolean).join(" · ")) },
+    price: { ...pricing, input: price && price.input !== null ? usd(price.input) : null, output: price && price.output !== null ? usd(price.output) : null, conditions: price ? conditions || "None recorded" : null },
+    values: {
+      ...(context && { context: { tokens: context, kind: "context" as const } }), ...(longest && { output: { tokens: longest } }),
+      ...(price && price.input !== null && price.output !== null && { pricing: { input: price.input, output: price.output, changes: [], note: conditions } }),
+    },
+    strengths: [], tradeoffs: [], sources: recordedSources(model, entry).sources, checkedAt: null, counts: { verified: 0, kept: 0, pending: 0 },
+  };
 }
 
 /**

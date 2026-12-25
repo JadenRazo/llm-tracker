@@ -87,8 +87,11 @@ chosen).
   - A best-to-worst range of runs (FrontierSWE), or a ± the publisher does not
     define (APEX-Agents), is shown as published and never used.
 - **Lab-reported scores are labelled and never ranked.**
-- **Missing is not zero.** A model with no result shows "No published result".
-  A failed read shows "temporarily unavailable", never "no results".
+- **Missing is not zero.** A model with no result shows "No result found", never
+  that nobody published one: testers often list only dated versions of an older
+  model, and those stay unmatched (see below). A failed read shows "temporarily
+  unavailable", never "no results". The picker counts results outside the default
+  set as "other benchmarks".
 
 ## Matching a publisher's label to a tracked model
 
@@ -98,12 +101,21 @@ leniency: no prefix, fuzzy or family matching. "GPT-6 Astra" cannot become
 GPT-6.2 Astra, dated snapshots and `-fallback` variants stay unmatched, and a
 label that fits two tracked models matches neither. Other official IDs of a model,
 recorded in `content/model-history/`, are read last and only where no tracked
-model uses that spelling. Reasoning effort is split
+model uses that spelling. A dated version is recorded there only when the provider's
+own pages show that it is the model's one version. Reasoning effort is split
 off per feed from a closed list before matching. So is a thinking budget such as
 `_64K`; it is shown as the setting of the score, but it is not an effort, so it
 never supports naming a leader. A change to parsing needs a new
 `BENCHMARK_PARSER_VERSION`, or an unchanged feed keeps its old rows. Matching happens when a page is
 read, so a model that enters the catalog later picks up results already held.
+
+## Models without a lineup profile
+
+`/compare` accepts every ID a model page answers to, so a recorded alias selects
+its model. A model without a lineup profile shows the price, limits and dates of
+its own page (`recordedView` in `src/lib/model-history.ts`). The page names these
+models as not checked regularly, the price says when it applied, and a value nobody
+recorded reads "Not recorded", not "Pending verification".
 
 ## Checks
 

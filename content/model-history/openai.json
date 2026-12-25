@@ -126,7 +126,7 @@
     {"id":"computer-use-preview","released":"2025-03-11","deprecated":"2026-04-22","retired":"2026-07-23","replacement":"gpt-5.6-terra","sources":["changelog","deprecations"]},
     {"id":"gpt-4o-mini-search-preview","released":"2025-03-11","deprecated":"2026-04-22","retired":"2026-07-23","replacement":"gpt-5.6-terra","sources":["changelog","deprecations"]},
     {"id":"gpt-4o-search-preview","released":"2025-03-11","deprecated":"2026-04-22","retired":"2026-07-23","replacement":"gpt-5.6-terra","sources":["changelog","deprecations"]},
-    {"id":"gpt-4.5-preview","released":"2025-02-27","deprecated":"2025-04-14","retired":"2025-07-14","replacement":"gpt-4.1","sources":["gPT45Announcement","deprecations"]},
+    {"id":"gpt-4.5-preview","aliases":["gpt-4.5-preview-2025-02-27"],"released":"2025-02-27","deprecated":"2025-04-14","retired":"2025-07-14","replacement":"gpt-4.1","sources":["gPT45Announcement","deprecations"]},
     {"id":"o3-mini","released":"2025-01-31","deprecated":"2026-04-22","retired":"2026-10-23","replacement":"gpt-5.6-sol","sources":["changelog","deprecations"]},
     {"id":"gpt-4o-mini-audio-preview","released":"2024-12-17","deprecated":"2025-09-15","retired":"2026-05-07","replacement":"gpt-audio-mini","sources":["changelog","deprecations"]},
     {"id":"gpt-4o-mini-realtime-preview","released":"2024-12-17","deprecated":"2025-09-15","retired":"2026-05-07","replacement":"gpt-realtime-mini","sources":["changelog","deprecations"]},

@@ -10,10 +10,13 @@ import { PriceLanes } from "@/components/benchmarks/price-lanes";
 import { BenchmarkMethod } from "@/components/benchmarks/benchmark-method";
 import { loadComparison } from "@/lib/benchmarks/view";
 import { compareHref } from "@/lib/benchmarks/selection";
-import { withRecordedEnd } from "@/lib/model-history";
+import { historyFor, recordedView, withRecordedEnd } from "@/lib/model-history";
+import { readCatalogModel } from "@/lib/model-directory";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Compare AI models on benchmarks", description: "Pick any tracked Claude, OpenAI or Gemini models and compare independent benchmark results side by side, with versions, settings and sources.", alternates: { canonical: "/compare" }, openGraph: { title: "Compare AI models on benchmarks", description: "Independent benchmark results for any tracked Claude, OpenAI and Gemini models, with versions, settings and sources.", url: "/compare" } };
+
+const either = new Intl.ListFormat("en-GB", { type: "disjunction" });
 
 export default async function ComparePage({ searchParams }: { searchParams: Promise<{ models?: string | string[] }> }) {
   const params = await searchParams;
@@ -22,16 +25,20 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
   const view = await loadComparison(raw);
   const { selected, table, benchmarks, flagships, lineup } = view;
   const asOf = new Date().toISOString().slice(0, 10);
-  // Profiles for the selected models: lineup models from the shared read, and a
-  // model its provider no longer lists from its own stored profile.
-  const looked = await Promise.all(selected.map(async (s) => {
+  // Lineup models come from the shared read, and a model its provider no longer
+  // lists from its own stored profile. Any other model has what its page shows:
+  // its catalog row and its recorded history. null: a read failed.
+  const looked = await Promise.all(selected.map(async (s): Promise<{ model: ModelView; checked: boolean } | null> => {
     const listed = view.listed.find((m) => m.id === s.id);
-    if (listed) return listed;
+    if (listed) return { model: listed, checked: true };
     const data = await getProfile(s.id);
-    return data && data !== "missing" ? withRecordedEnd(profileView(data, asOf), asOf) : null;
+    if (data && data !== "missing") return { model: withRecordedEnd(profileView(data, asOf), asOf), checked: true };
+    const catalog = data && (await readCatalogModel(s.id));
+    return catalog && !catalog.unavailable ? { model: recordedView(s, catalog.model, historyFor(s.id, s.provider), asOf), checked: false } : null;
   }));
-  const profiles = looked.filter((m): m is ModelView => !!m);
-  const rows = comparisonRows(profiles);
+  const shown = looked.flatMap((one) => (one ? [one.model] : [])), profiles = looked.flatMap((one) => (one?.checked ? [one.model] : []));
+  const recorded = shown.filter((m) => !profiles.includes(m)), unread = selected.filter((_, i) => !looked[i]);
+  const rows = comparisonRows(shown);
   const refreshed = benchmarks.sources.map((s) => s.verifiedAt).filter((v): v is string => !!v).sort()[0];
   const degraded = benchmarks.sources.filter((s) => s.status !== "current");
   // Models without any result in the default set are named once instead of in every row.
@@ -55,9 +62,11 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
       <ModelPicker options={view.options} selected={selected.map((m) => m.id)} defaultCount={view.defaultCount} />
       <p className="benchmark-presets"><span>Quick comparisons:</span>{presets.map((preset) => <Link key={preset.href} href={preset.href}>{preset.label}</Link>)}</p>
 
-      {profiles.length > 0 && <section className="benchmark-section" aria-labelledby="prices-heading">
+      {selected.length > 0 && <section className="benchmark-section" aria-labelledby="prices-heading">
         <div className="compare-section-head"><h2 id="prices-heading">What they cost</h2><p>Per 1M tokens, at the standard price each lab states.</p></div>
-        <PriceLanes models={profiles} asOf={asOf} />
+        {unread.length > 0 && <p role="status" className="bench-untested">Prices and limits of <b>{unread.map((m) => m.name).join(" and ")}</b> could not be read just now. This is a problem on our side.</p>}
+        {recorded.length > 0 && <p className="bench-untested">Not checked regularly: <b>{recorded.map((m) => m.name).join(", ")}</b>. Prices and limits here are the ones recorded on the model’s own page.</p>}
+        {shown.length > 0 && <PriceLanes models={shown} asOf={asOf} />}
       </section>}
 
       <section className="benchmark-section" aria-labelledby="benchmarks-heading">
@@ -71,7 +80,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
         ) : (
           <>
             {degraded.length > 0 && <p role="status" className="frontier-source-note needs-review">Some results may be out of date: the latest refresh of {degraded.map((s) => (s.source === "benchmarks_epoch" ? "Epoch AI’s data" : "ARC Prize’s data")).join(" and ")} did not complete. {degraded.some((s) => s.rowCount > 0) ? "Showing the last accepted results." : "No results from it have been accepted yet."}</p>}
-            {untested.length > 0 && <p className="bench-untested">Nobody has published independent results for <b>{untested.map((m) => m.name).join(" or ")}</b> on these benchmarks yet{tested ? ", so no leader is named" : ""}.</p>}
+            {untested.length > 0 && <p className="bench-untested">No independent result found for <b>{either.format(untested.map((m) => m.name))}</b> on these benchmarks{tested ? ", so no leader is named" : ""}. Testers often list dated versions of a model separately, and those are not merged in here.</p>}
             {tested && <>
               <LaneKey items={[["dot", "Best published result"], ["line", "Published margin"], ...(cells.some((c) => c.others.some((o) => !otherSetup(c, o))) ? [["small", "Same model, other settings"] as const] : []), ...(cells.some((c) => c.others.some((o) => otherSetup(c, o))) ? [["ring", "Another test setup, not comparable"] as const] : [])]} />
               <BenchmarkLanes models={selected} rows={table.defaults} untested={new Set(untested.map((m) => m.id))} />
@@ -89,13 +98,13 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
 
       <section className="benchmark-section" aria-labelledby="specs-heading">
         <div className="compare-section-head"><h2 id="specs-heading">Every specification</h2></div>
-        {lineup === null && profiles.length < 2 ? <p role="status" className="comparison-explainer">Specifications and prices are temporarily unavailable. This is a problem on our side.</p>
-          : profiles.length >= 2 ? <SpecComparison models={profiles} rows={rows} differing={differingRows(rows)} />
-          : <p className="comparison-explainer">The tracker reads specifications and prices for every model in each provider’s current lineup. {profiles.length === 1 ? `Of the models selected, only ${profiles[0].name} has a profile.` : selected.length ? "None of the selected models is in a provider’s current lineup." : ""} Open a model’s page for what the catalog records about it.</p>}
+        {shown.length >= 2 ? <SpecComparison models={shown} rows={rows} differing={differingRows(rows)} />
+          : lineup === null || unread.length ? <p role="status" className="comparison-explainer">Specifications and prices are temporarily unavailable. This is a problem on our side.</p>
+          : <p className="comparison-explainer">Choose {shown.length ? "another model" : "two models"} to see every specification side by side. A model’s own page shows all of its own.</p>}
       </section>
 
       <BenchmarkMethod />
-      {(flagships.length > 0 || profiles.length > 0) && <LineupSourceNote models={profiles.length ? profiles : flagships} />}
+      {(profiles.length > 0 || (flagships.length > 0 && !recorded.length)) && <LineupSourceNote models={profiles.length ? profiles : flagships} partial={recorded.length > 0} />}
     </div>
   );
 }

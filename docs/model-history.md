@@ -20,8 +20,8 @@ provider.
 
 A recorded model is left out as soon as the catalog holds the same model, under
 any of its IDs, or under an ID nobody recorded but the same name. Every recorded
-alias of a model redirects to the one page that shows it. The benchmark matcher also
-reads those IDs; see [benchmarks](benchmarks.md).
+alias of a model redirects to the one page that shows it, and Compare accepts it. The
+benchmark matcher also reads those IDs; see [benchmarks](benchmarks.md).
 
 ## What is recorded
 

@@ -9,8 +9,7 @@ import { comparison, coverage, resultsByModel, type ComparedModel } from "./comp
 import type { BenchmarkRow } from "./feeds";
 import { getBenchmarkData } from "./read";
 import { DEFAULT_BENCHMARKS } from "./registry";
-import { requestedIds } from "./selection";
-import type { PickerOption } from "@/components/benchmarks/model-picker";
+import { requestedIds, type PickerOption } from "./selection";
 
 const getDirectory = cache(() => readModelDirectory());
 
@@ -41,7 +40,7 @@ export function trackedModels(directory: readonly DirectoryEntry[] | null, lineu
   const byModel = resultsByModel(rows, models.map((m) => ({ id: m.id, name: m.name, aliases: otherIds(m) })));
   const flagships = listed.filter((m) => m.flagship);
   const picks = new Set(flagships.map((m) => m.id));
-  const options: PickerOption[] = models.map((m) => ({ id: m.id, name: m.name, provider: m.provider, lab: LABS[m.provider], coverage: coverage(m.id, byModel), pick: picks.has(m.id), ended: !picks.has(m.id) && ended(m) }));
+  const options: PickerOption[] = models.map((m) => ({ id: m.id, name: m.name, provider: m.provider, lab: LABS[m.provider], aliases: otherIds(m), ...coverage(m.id, byModel), pick: picks.has(m.id), ended: !picks.has(m.id) && ended(m) }));
   return { models, byModel, options, lineup, listed, flagships, directoryUnavailable: directory === null };
 }
 
@@ -49,11 +48,19 @@ export async function loadComparison(raw: string | undefined) {
   return selectTracked(await getTrackedModels(), raw);
 }
 
+/** The tracked model an ID stands for: its own, or else the one listed under another ID its provider gave it. */
+function trackedFor(models: readonly DirectoryEntry[], id: string): DirectoryEntry | undefined {
+  const own = models.find((m) => m.id === id), entry = own ? null : historyFor(id);
+  return own ?? (entry ? [entry.id, ...entry.aliases] : []).map((other) => models.find((m) => m.id === other && m.provider === entry!.provider)).find(Boolean);
+}
+
 /** The models a ?models= parameter selects from the tracked set; the rest are unresolved. */
 export function selectTracked<T extends Pick<ReturnType<typeof trackedModels>, "models" | "flagships" | "byModel">>(tracked: T, raw: string | undefined) {
   // No parameter: the flagship of each lab. An empty parameter: nothing selected.
   const asked = raw === undefined ? tracked.flagships.map((m) => m.id) : requestedIds(raw);
-  const selected: ComparedModel[] = asked.flatMap((id) => { const model = tracked.models.find((m) => m.id === id); return model ? [{ id: model.id, name: model.name, provider: model.provider }] : []; });
-  const unresolved = asked.filter((id) => !selected.some((m) => m.id === id));
+  const found = asked.map((id) => trackedFor(tracked.models, id));
+  // Two IDs of one model select it once.
+  const selected: ComparedModel[] = found.flatMap((model, i) => (model && found.indexOf(model) === i ? [{ id: model.id, name: model.name, provider: model.provider }] : []));
+  const unresolved = asked.filter((_, i) => !found[i]);
   return { ...tracked, selected, unresolved, table: comparison(selected, tracked.byModel), defaultCount: DEFAULT_BENCHMARKS.length };
 }

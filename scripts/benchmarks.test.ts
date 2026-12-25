@@ -266,7 +266,13 @@ test("the default set stays compact, and every benchmark says how to read it", (
   assert.ok(table.defaults.every((r) => r.cells[1].primary === null && r.cells[1].reported.length === 0));
   assert.ok(table.more.some((r) => r.benchmark.key === "gpqa_diamond")); assert.ok(table.more.every((r) => !r.benchmark.default));
   assert.deepEqual(comparison([model("text-embedding-3-large")], byModel).more, []);
-  assert.equal(coverage("gpt-6.2-astra", byModel), 2); assert.equal(coverage("gpt-6.2-sol", byModel), 1); assert.equal(coverage("text-embedding-3-large", byModel), 0);
+  // Results outside the default set count apart, so no model with a result is said to have none.
+  assert.deepEqual(coverage("text-embedding-3-large", byModel), { coverage: 0, other: 0 });
+  for (const [id, main] of [["gpt-6.2-astra", 2], ["gpt-6.2-sol", 1]] as const) {
+    const { defaults, more } = comparison([model(id)], byModel);
+    assert.deepEqual(coverage(id, byModel), { coverage: main, other: more.length + defaults.filter((r) => !r.cells[0].primary && r.cells[0].reported.length).length });
+    assert.ok(more.length > 0);
+  }
   assert.equal(benchmarkCell("arc_agi_3", "gpt-6.2-sol", byModel.get("gpt-6.2-sol")).primary!.harness, "standard");
   assert.deepEqual([formatScore(174.17, "index"), formatScore(173.5, "index"), formatScore(170, "index"), formatScore(70.3061, "percent"), formatScore(16484.2067, "usd")], ["174.17", "173.5", "170", "70.3%", "$16,484"]);
   assert.equal(formatInterval(row("eci", "gpt-6.2-astra").cells[0].primary!, "index"), "90% interval 170.29 to 178.58");

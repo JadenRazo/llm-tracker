@@ -13,7 +13,7 @@ export function BenchmarkMethod() {
         <li><strong>One score per model.</strong> Where a model has been run at several reasoning-effort settings, the highest independent result in the benchmark’s standard harness is shown with its setting, and the others are listed beneath it.</li>
         <li><strong>A leader is named only when the data supports it.</strong> Every selected model needs an independent result on the same benchmark and harness, at the same recorded reasoning effort, and their confidence intervals must not overlap. The interval’s level (90% or 95%) and where it comes from is stated with each benchmark. A benchmark with no confidence interval never names a leader, so most rows do not.</li>
         <li><strong>Lab-reported scores are labelled and never ranked.</strong> The lab chose the settings and what to publish, so its number is shown next to the independent one, not in place of it.</li>
-        <li><strong>A missing result is not a low score.</strong> “No published result” means nobody has published one for that model yet.</li>
+        <li><strong>A missing result is not a low score.</strong> It means the tracker found none under the model’s own name. Testers often list dated versions of a model separately, and those are not merged in, because two versions can score differently.</li>
       </ul>
       <h3>Considered and left out</h3>
       <ul>{EXCLUDED_BENCHMARKS.map((b) => <li key={b.name}><strong>{b.name}.</strong> {b.reason}</li>)}</ul>

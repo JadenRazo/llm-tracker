@@ -98,7 +98,7 @@
   .lane-value em { display: inline; margin-left: 8px; }
   .lane-axis { grid-template-columns: minmax(0, 1fr); margin-top: 4px; }
   .lane-axis > span { grid-column: 1; }
-  .price-lanes .lane { grid-template-columns: minmax(0, 1fr) auto; }
+  .price-lanes .lane { grid-template-columns: minmax(0, 1fr) fit-content(64%); }
   .price-lanes .lane-axis { grid-template-columns: minmax(0, 1fr); }
   .bench-about dl > div { grid-template-columns: minmax(0, 1fr); }
 }

@@ -8,11 +8,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ModelTable } from "@/components/model-table";
 import { benchmarkCell, compareBenchmark, resultsByModel, settingLabel, type ComparedModel } from "@/lib/benchmarks/compare";
 import { parseArcPrize, parseEpochArchive } from "@/lib/benchmarks/feeds";
-import { trackedModels } from "@/lib/benchmarks/view";
+import { matchingOptions, optionNote } from "@/lib/benchmarks/selection";
+import { selectTracked, trackedModels } from "@/lib/benchmarks/view";
 import type { Model } from "@/lib/db/schema";
+import { boardRow } from "@/lib/lineup/board";
+import { comparisonRows } from "@/lib/lineup/view";
 import { selectModels } from "@/lib/model-catalog";
 import { CATALOG_MODEL_ID } from "@/lib/model-directory";
-import { HISTORY_FILES, MODEL_HISTORY, absentModels, catalogListing, formatRelease, historyFileSchema, historyFor, lifecycle, lifecycleLabel, loadHistory, pageIdFor, pagePrice, recordedPrice, withRecordedEnd, type ModelHistory } from "@/lib/model-history";
+import { HISTORY_FILES, MODEL_HISTORY, absentModels, catalogListing, formatRelease, historyFileSchema, historyFor, lifecycle, lifecycleLabel, loadHistory, pageIdFor, pagePrice, publishedId, recordedPrice, recordedSources, recordedView, withRecordedEnd, type ModelHistory } from "@/lib/model-history";
 import { PROVIDERS } from "@/lib/providers";
 
 // Every model the live catalog listed on the day the history was recorded.
@@ -134,7 +137,9 @@ test("an entry that contradicts itself is refused, and one bad file never breaks
   assert.equal(loadHistory(file({ checkedOn: "2027-01-01" }))[0].checkedOn, "2027-01-01");
   assert.equal(loadHistory(file({ name: "GPT-1", inApi: false }))[0].idPublished, false);
   const error = t.mock.method(console, "error", () => {});
-  const bad = [{ released: "2024-02-30" }, { released: undefined, name: "No date" }, { retired: "2027-01-01", undated: "ended" }, { deprecated: "2026-01-01", undated: "deprecated" }, { retired: "2027-01-01", earliestShutdown: "2027-01-01" }, { surprise: 1 }];
+  const bad = [{ released: "2024-02-30" }, { released: undefined, name: "No date" }, { retired: "2027-01-01", undated: "ended" }, { deprecated: "2026-01-01", undated: "deprecated" }, { retired: "2027-01-01", earliestShutdown: "2027-01-01" }, { surprise: 1 },
+    { apiId: "example-1" }, { apiId: "example-1", aliases: ["example-2"] }, { apiId: "example-1", aliases: ["example-1"], idPublished: false }, { apiId: "example-1", aliases: ["example-1"], inApi: false }];
+  assert.equal(loadHistory(file({ apiId: "example-1", aliases: ["example-1"] }))[0].apiId, "example-1");
   for (const model of bad) assert.deepEqual(loadHistory(file(model)), [], JSON.stringify(model));
   assert.equal(error.mock.callCount(), bad.length);
 });
@@ -142,12 +147,12 @@ test("an entry that contradicts itself is refused, and one bad file never breaks
 test("the page price names its day, keeps a polled price whole, and never completes half of one", () => {
   const polled = (pricingIn: string | null, pricingOut: string | null) => ({ pricingIn, pricingOut });
   const entry = recorded({ priceIn: 1, priceOut: 2, nextPrice: { from: "2027-01-01", in: 3, out: 4 } });
-  assert.deepEqual(pagePrice(polled("8.0000", "0.4000"), entry, today), { text: "$8 / $0.4", caption: "sent / written, as first recorded", recorded: false });
+  assert.deepEqual(pagePrice(polled("8.0000", "0.4000"), entry, today), { input: 8, output: 0.4, text: "$8 / $0.4", when: "as first recorded", recorded: false });
   assert.equal(pagePrice(polled("8.0000", null), entry, today)!.text, "$8 / not reported");
   assert.equal(pagePrice(polled(null, "8.0000"), entry, today)!.text, "Not reported / $8");
-  assert.deepEqual(pagePrice(polled(null, null), entry, today), { text: "$1 / $2", caption: "sent / written, on 25 Dec 2026", recorded: true });
-  assert.deepEqual(pagePrice(null, entry, "2027-02-01"), { text: "$3 / $4", caption: "sent / written, since 1 Jan 2027", recorded: true });
-  for (const over of [{ retired: "2026-01-01" }, { undated: "ended" as const }]) assert.equal(pagePrice(null, { ...entry, nextPrice: undefined, ...over }, today)!.caption, "sent / written, the last price listed");
+  assert.deepEqual(pagePrice(polled(null, null), entry, today), { input: 1, output: 2, text: "$1 / $2", when: "on 25 Dec 2026", recorded: true });
+  assert.deepEqual(pagePrice(null, entry, "2027-02-01"), { input: 3, output: 4, text: "$3 / $4", when: "since 1 Jan 2027", recorded: true });
+  for (const over of [{ retired: "2026-01-01" }, { undated: "ended" as const }]) assert.equal(pagePrice(null, { ...entry, nextPrice: undefined, ...over }, today)!.when, "when last listed");
   assert.equal(pagePrice(polled(null, null), recorded({}), today), null);
 });
 
@@ -231,6 +236,80 @@ test("the table sorts by release, falls back to the first tracked day, and filte
   for (const text of ["Retired 1 Jan 2025", "First tracked", 'dateTime="2026-06"', "Not available", "No published API ID", 'aria-label="Copy model ID new"', 'aria-label="Copy model ID month-1.2"']) assert.ok(markup.includes(text), text);
   assert.ok(!markup.includes("Copy model ID old"));
   assert.deepEqual(selectModels(models, "month-1.2", null, "newest").map((m) => m.id), ["month"]);
+});
+
+test("the ID shown and copied is the one the provider's API takes", () => {
+  const entry = MODEL_HISTORY.find((m) => m.apiId)!;
+  assert.ok(entry && entry.apiId !== entry.id);
+  // The catalog's ID is only the address of the provider's page, whether or not the row was polled.
+  assert.equal(catalogListing(entry.provider, [row({ id: entry.id, provider: entry.provider })], new Map(), today)[0].apiId, entry.apiId);
+  assert.equal(publishedId(entry.id, entry, false), entry.apiId);
+  // No published ID: nothing to copy, unless the row was polled. Then the ID came from the provider.
+  const unpublished = recorded({ idPublished: false });
+  assert.deepEqual([publishedId("example", unpublished, false), publishedId("example", unpublished, true)], [null, "example"]);
+  assert.deepEqual([publishedId("example", recorded({}), false), publishedId("example", null, true)], ["example", "example"]);
+  const alone = MODEL_HISTORY.find((m) => m.name && !m.idPublished)!;
+  assert.equal(catalogListing(alone.provider, [], new Map(), today).find((m) => m.id === alone.id)!.apiId, null);
+});
+
+test("Compare takes every ID a model page answers to, and selects the model once", () => {
+  const tracked = trackedModels(directory, null, [], today);
+  const pick = (...ids: string[]) => { const { selected, unresolved } = selectTracked(tracked, ids.join(",")); return [selected.map((m) => m.id), unresolved]; };
+  const aliased = MODEL_HISTORY.filter((m) => m.aliases.length);
+  assert.ok(aliased.some((m) => m.apiId) && aliased.some((m) => m.name));
+  for (const entry of aliased) for (const id of [entry.id, ...entry.aliases]) {
+    const [[found, ...rest], unresolved] = pick(id);
+    assert.ok([entry.id, ...entry.aliases].includes(found), id); assert.deepEqual([rest, unresolved], [[], []], id);
+    // The picker finds it by that ID too.
+    assert.ok(matchingOptions(tracked.options, id.toUpperCase(), []).some((o) => o.id === found), id);
+  }
+  const { id, aliases: [other] } = aliased.find((m) => m.name)!, plain = catalog.find((m) => !historyFor(m.id)?.aliases.length)!.id;
+  assert.deepEqual(pick(other, plain, id, "not-a-model"), [[id, plain], ["not-a-model"]]);
+  // An ID that is tracked itself is never swapped for another one of the same model.
+  const both = trackedModels([...directory, { id: other, name: "Other", provider: historyFor(id)!.provider, firstSeenAt: "" }], null, [], today);
+  assert.deepEqual(selectTracked(both, other).selected.map((m) => m.id), [other]);
+  // Without a catalog nothing is known to be tracked, so nothing is guessed.
+  assert.deepEqual(selectTracked(trackedModels(null, null, [], today), other).unresolved, [other]);
+});
+
+test("the picker says what there is to compare, and counts results outside the main set", () => {
+  assert.equal(optionNote({ coverage: 3, other: 2, ended: false }, 4), "3 of 4 main benchmarks");
+  assert.equal(optionNote({ coverage: 0, other: 2, ended: true }, 4), "Not available · 2 other benchmarks");
+  assert.equal(optionNote({ coverage: 0, other: 1, ended: false }, 4), "1 other benchmark");
+  assert.equal(optionNote({ coverage: 0, other: 0, ended: true }, 4), "Not available · No scores found");
+  assert.equal(optionNote({ coverage: 0, other: 0, ended: false }, 4), "No scores found yet");
+  const option = (id: string, values: object) => ({ id, name: id, provider: "openai" as const, lab: "OpenAI", aliases: [], coverage: 0, other: 0, pick: false, ended: false, ...values });
+  const options = [option("none", {}), option("ended", { ended: true, coverage: 4 }), option("some", { other: 1 }), option("main", { coverage: 1 }), option("pick", { pick: true })];
+  assert.deepEqual(matchingOptions(options, "", ["none"]).map((o) => o.id), ["pick", "main", "some", "ended"]);
+});
+
+test("Compare shows what a recorded model's own page shows, and never calls it pending", () => {
+  const own = { id: "example", name: "Example", provider: "openai" as const };
+  const entry = recorded({ context: 8192, priceIn: 30, priceOut: 60, retired: "2026-10-23", sources: [{ label: "A", url: "https://example.com/" }] });
+  const view = recordedView(own, null, entry, today), lane = boardRow(view, today);
+  const cells = Object.fromEntries(comparisonRows([view]).map(({ label, cells: [cell] }) => [label, cell.text]));
+  assert.deepEqual(cells, { Inputs: "Not recorded", "Native output": "Not recorded", "Context budget": "8,192 tokens", "Maximum output": "Not recorded", "Reasoning controls": "Not recorded",
+    "Standard price": "$30 input / $60 output per 1M tokens", "Pricing conditions": "None recorded", "API access": "Not recorded", Availability: "Retired 23 Oct 2026 · released 2 Jan 2024" });
+  // The words that say when the price applied stand beside it, and only there.
+  assert.deepEqual(comparisonRows([view]).filter(({ cells: [cell] }) => cell.dated).map(({ label }) => label), ["Standard price"]);
+  assert.deepEqual([lane.price.parts, lane.price.caveat, lane.context.text, lane.rates?.input, lane.rates?.output], [["$30", "$60"], "Price when last listed", "8.2K", 30, 60]);
+  assert.deepEqual([view.sources, view.checkedAt], [entry.sources, null]);
+  // Conditions belong to the recorded price, and an announced change is named until its day.
+  const next = recorded({ priceIn: 1, priceOut: 2, priceNote: "Text only", nextPrice: { from: "2027-01-01", in: 3, out: 4 } });
+  assert.deepEqual([recordedView(own, null, next, today).price.dated, recordedView(own, null, next, today).price.conditions], ["Price on 25 Dec 2026, with conditions", "Text only. From 1 Jan 2027: $3 input / $4 output."]);
+  assert.deepEqual([recordedView(own, null, next, "2027-01-01").price.output, recordedView(own, null, next, "2027-01-01").price.conditions], ["$4", "Text only."]);
+  // A polled row wins, half a price stays half, and nothing at all is said to be missing.
+  const polled = (values: Partial<Model>) => ({ ...row(values), provider: "openai" as const });
+  const half = recordedView(own, polled({ pricingOut: "8.0000", contextWindow: 123 }), entry, today);
+  assert.deepEqual([half.price.text, boardRow(half, today).price.parts, boardRow(half, today).rates, half.fields.context.text], ["Input not reported / $8 output per 1M tokens", null, null, "123 tokens"]);
+  const bare = recordedView(own, polled({}), null, today);
+  assert.deepEqual([boardRow(bare, today).price.text, boardRow(bare, today).context.text, bare.fields.availability.text, bare.price.conditions], ["Not recorded", "Not recorded", "Not recorded", null]);
+  assert.ok(comparisonRows([view, half, bare]).every(({ cells: all }) => all.every((cell) => cell.text !== "Pending verification" && cell.state !== "verified")));
+  // The provider's own page is linked while there is one.
+  assert.equal(recordedSources(polled({}), entry).official, true);
+  assert.deepEqual(recordedSources(polled({}), { ...entry, pageGone: true }), { official: false, sources: entry.sources });
+  assert.equal(recordedSources(polled({}), { ...entry, pageGone: true }, "https://example.com/stored").sources[0].url, "https://example.com/stored");
+  for (const m of MODEL_HISTORY) { const v = recordedView({ id: m.id, name: m.name ?? m.id, provider: m.provider }, null, m, today); assert.equal(v.price.input !== null, m.priceIn !== null, m.id); assert.ok(!v.price.conditions?.includes(".."), m.id); }
 });
 
 test("Compare offers recorded models only next to a catalog that was read, and marks the ended ones", () => {
