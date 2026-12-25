@@ -8,7 +8,12 @@
 
 export const canonicalModelKey = (label: string): string => label.toLowerCase().replace(/[^a-z0-9]+/g, "");
 
-export interface TrackedModel { id: string; name: string }
+export interface TrackedModel {
+  id: string;
+  name: string;
+  /** Other IDs the provider gave the same model. */
+  aliases?: readonly string[];
+}
 
 export function modelMatcher(tracked: readonly TrackedModel[]): (label: string) => string | null {
   const byKey = new Map<string, string | null>();
@@ -25,5 +30,8 @@ export function modelMatcher(tracked: readonly TrackedModel[]): (label: string) 
     if (!byKey.has(key)) claim(key, model.id);
     else if (byKey.get(key) !== model.id && !tracked.some((other) => canonicalModelKey(other.id) === key)) byKey.set(key, null);
   }
+  // Other official IDs last. They only add spellings nothing else uses, so they never take or blur one.
+  const taken = new Set(byKey.keys());
+  for (const model of tracked) for (const alias of model.aliases ?? []) if (!taken.has(canonicalModelKey(alias))) claim(canonicalModelKey(alias), model.id);
   return (label) => byKey.get(canonicalModelKey(label)) ?? null;
 }

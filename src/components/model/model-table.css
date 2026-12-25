@@ -1,0 +1,12 @@
+/* The catalog table: a model's status under its date, and room for three filters. */
+.model-status { display: block; margin-top: 2px; }
+@media (max-width: 767px) { .model-toolbar > button { grid-column: auto; } }
+@media (min-width: 768px) {
+  .model-toolbar { grid-template-columns: repeat(3, auto) 1fr; }
+  .model-toolbar > div:first-child { grid-column: 1 / -1; }
+  .model-toolbar > button { justify-self: start; }
+}
+@media (min-width: 1024px) {
+  .model-toolbar { grid-template-columns: minmax(220px, 1fr) repeat(4, auto); }
+  .model-toolbar > div:first-child { grid-column: auto; }
+}

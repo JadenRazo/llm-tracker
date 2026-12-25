@@ -6,7 +6,7 @@
 // do not overlap. Anything less gets the scores and the reason no leader is named.
 
 import { benchmark as definition, BENCHMARKS, type BenchmarkDefinition, type BenchmarkKey } from "./registry";
-import { EFFORTS, EFFORT_NOT_STATED, type BenchmarkRow } from "./feeds";
+import { EFFORTS, EFFORT_NOT_STATED, isThinkingBudget, type BenchmarkRow } from "./feeds";
 import { canonicalModelKey, modelMatcher, type TrackedModel } from "./identity";
 import { REPORTED_SCORES, type ReportedScore } from "./provider-reported";
 
@@ -116,9 +116,10 @@ export function compareBenchmark(key: BenchmarkKey, models: readonly ComparedMod
   else if (missing.length === models.length) verdict = cells.some((cell) => cell.reported.length) ? "Only lab-reported results exist for these models. Lab-reported scores are not ranked." : "No published result for these models.";
   else if (missing.length) verdict = `No leader named: no independent result for ${named(missing)}.`;
   else if (new Set(cells.map((cell) => cell.primary!.harness ?? "")).size > 1) verdict = "No leader named: these results come from different harnesses.";
-  else if (spec.effortApplies && cells.some((cell) => cell.primary!.effort === null)) verdict = cells.some((cell) => cell.primary!.note === EFFORT_NOT_STATED)
+  else if (spec.effortApplies && cells.some((cell) => settingLabel(cell.primary!) === null)) verdict = cells.some((cell) => cell.primary!.note === EFFORT_NOT_STATED)
     ? "No leader named: the data feed does not record which reasoning-effort setting was used, so the runs may not be like for like."
     : "No leader named: the reasoning-effort setting is not recorded for every model, so the runs may not be like for like.";
+  else if (spec.effortApplies && cells.some((cell) => cell.primary!.effort === null)) verdict = `No leader named: a fixed thinking budget is not a like-for-like setting across models (${[...new Set(cells.map((cell) => settingLabel(cell.primary!)!))].map((label) => label.charAt(0).toLowerCase() + label.slice(1)).join(", ")}).`;
   else if (spec.effortApplies && new Set(cells.map((cell) => cell.primary!.effort)).size > 1) verdict = `No leader named: the models were run at different reasoning-effort settings (${[...new Set(cells.map((cell) => effortLabel(cell.primary!.effort)!.toLowerCase()))].join(", ")}).`;
   else if (!cells.every((cell) => cell.primary!.interval === "ci90" || cell.primary!.interval === "ci95")) verdict = cells.some((cell) => cell.primary!.interval === "range") ? "No leader named: the publisher reports a best-to-worst range of runs, not a confidence interval."
     : cells.some((cell) => cell.primary!.interval === "margin") ? "No leader named: the publisher shows a ± margin without saying what it represents." : "No leader named: no confidence interval is available for every model.";
@@ -149,6 +150,8 @@ export function coverage(modelId: string, byModel: ReadonlyMap<string, Benchmark
 
 const EFFORT_LABEL: Record<string, string> = { none: "No reasoning", minimal: "Minimal effort", low: "Low effort", medium: "Medium effort", high: "High effort", xhigh: "Extra-high effort", max: "Max effort" };
 export const effortLabel = (effort: string | null): string | null => (effort ? EFFORT_LABEL[effort] ?? effort : null);
+/** The reasoning setting to show beside a score: the effort, or the thinking budget that came before efforts. */
+export const settingLabel = (result: Pick<ModelResult, "effort" | "note">): string | null => effortLabel(result.effort) ?? (isThinkingBudget(result.note) ? result.note : null);
 export const harnessLabel = (harness: string | null): string | null => (harness === "provider-adapter" ? "Provider-adapter harness" : harness === "standard" ? "Standard harness" : harness ? `${harness} harness` : null);
 
 export function formatScore(value: number, unit: BenchmarkDefinition["unit"]): string {

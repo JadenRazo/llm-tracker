@@ -4,7 +4,7 @@ import { Select } from "@/components/ui/controls";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, Search } from "lucide-react";
-import type { Model } from "@/lib/db/schema";
+import "@/components/model/model-table.css";
 import {
   capabilityLabel,
   capabilityOptions,
@@ -12,10 +12,12 @@ import {
   formatTrackedDate,
   selectModels,
   trueCapabilities,
+  type ListedModel,
+  type ModelAvailability,
   type ModelSort,
 } from "@/lib/model-catalog";
 
-function ModelIdentity({ model }: { model: Model }) {
+function ModelIdentity({ model }: { model: ListedModel }) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">(
     "idle",
   );
@@ -30,7 +32,7 @@ function ModelIdentity({ model }: { model: Model }) {
   }, []);
   async function copyId() {
     try {
-      await navigator.clipboard.writeText(model.id);
+      await navigator.clipboard.writeText(model.apiId ?? model.id);
       if (!mounted.current) return;
       setCopyState("copied");
     } catch {
@@ -48,24 +50,32 @@ function ModelIdentity({ model }: { model: Model }) {
         </Link>
       </p>
       <div className="mt-1 flex items-center gap-2">
-        <code className="model-id min-w-0 flex-1 whitespace-normal break-all">
-          {model.id}
-        </code>
+        {model.apiId ? (
+          <code className="model-id min-w-0 flex-1 whitespace-normal break-all">
+            {model.apiId}
+          </code>
+        ) : (
+          <span className="min-w-0 flex-1 text-sm text-[var(--color-text-muted)]">
+            No published API ID
+          </span>
+        )}
         <Link href={`/compare?models=${encodeURIComponent(model.id)}`} className="compare-model-link" aria-label={`Compare ${model.displayName || model.id} on benchmarks`}>
           Compare
         </Link>
-        <button
-          type="button"
-          className="copy-model-id"
-          aria-label={`Copy model ID ${model.id}`}
-          onClick={copyId}
-        >
-          {copyState === "copied" ? (
-            <Check size={15} aria-hidden />
-          ) : (
-            <Copy size={15} aria-hidden />
-          )}
-        </button>
+        {model.apiId && (
+          <button
+            type="button"
+            className="copy-model-id"
+            aria-label={`Copy model ID ${model.apiId}`}
+            onClick={copyId}
+          >
+            {copyState === "copied" ? (
+              <Check size={15} aria-hidden />
+            ) : (
+              <Copy size={15} aria-hidden />
+            )}
+          </button>
+        )}
       </div>
       <span
         role="status"
@@ -85,7 +95,7 @@ function ModelIdentity({ model }: { model: Model }) {
   );
 }
 
-function Capabilities({ model }: { model: Model }) {
+function Capabilities({ model }: { model: ListedModel }) {
   const keys = trueCapabilities(model.capabilities);
   if (!keys.length) {
     return (
@@ -108,33 +118,48 @@ function Capabilities({ model }: { model: Model }) {
   );
 }
 
-function TrackedDate({ date }: { date: Date }) {
-  const formatted = formatTrackedDate(date);
-  return formatted ? (
-    <time dateTime={date.toISOString()}>{formatted} UTC</time>
-  ) : (
-    <span>Not reported</span>
+/** The release date and, once announced, the end of the model. */
+function ModelDates({ model }: { model: ListedModel }) {
+  const tracked = formatTrackedDate(model.firstSeenAt);
+  return (
+    <>
+      {model.releasedOn ? (
+        <time dateTime={model.releasedOn}>{model.releasedOn}</time>
+      ) : tracked ? (
+        <span>
+          First tracked <time dateTime={tracked}>{tracked}</time>
+        </span>
+      ) : (
+        <span>Not reported</span>
+      )}
+      {model.status && <span className="model-status">{model.status}</span>}
+    </>
   );
 }
 
-export function ModelTable({ models }: { models: readonly Model[] }) {
+export function ModelTable({ models }: { models: readonly ListedModel[] }) {
   const id = useId();
   const [query, setQuery] = useState("");
   const [capability, setCapability] = useState<string | null>(null);
+  const [availability, setAvailability] = useState<ModelAvailability>("all");
   const [sort, setSort] = useState<ModelSort>("newest");
   const options = useMemo(() => capabilityOptions(models), [models]);
   const activeCapability =
     capability !== null && options.includes(capability) ? capability : null;
   const visible = useMemo(
-    () => selectModels(models, query, activeCapability, sort),
-    [models, query, activeCapability, sort],
+    () => selectModels(models, query, activeCapability, sort, availability),
+    [models, query, activeCapability, sort, availability],
   );
   const changed =
-    query !== "" || activeCapability !== null || sort !== "newest";
+    query !== "" ||
+    activeCapability !== null ||
+    availability !== "all" ||
+    sort !== "newest";
 
   function reset() {
     setQuery("");
     setCapability(null);
+    setAvailability("all");
     setSort("newest");
   }
 
@@ -179,6 +204,25 @@ export function ModelTable({ models }: { models: readonly Model[] }) {
           </Select>
         </div>
         <div className="min-w-0 max-w-full">
+          <label
+            htmlFor={`${id}-availability`}
+            className="mb-1 block text-sm"
+          >
+            Availability
+          </label>
+          <Select
+            id={`${id}-availability`}
+            value={availability}
+            onChange={(event) =>
+              setAvailability(event.target.value as ModelAvailability)
+            }
+          >
+            <option value="all">Every model</option>
+            <option value="available">Available now</option>
+            <option value="ended">Not available</option>
+          </Select>
+        </div>
+        <div className="min-w-0 max-w-full">
           <label htmlFor={`${id}-sort`} className="mb-1 block text-sm">
             Sort by
           </label>
@@ -187,7 +231,7 @@ export function ModelTable({ models }: { models: readonly Model[] }) {
             value={sort}
             onChange={(event) => setSort(event.target.value as ModelSort)}
           >
-            <option value="newest">Newest tracked</option>
+            <option value="newest">Newest release</option>
             <option value="name">Name A–Z</option>
             <option value="context">Largest context</option>
           </Select>
@@ -237,8 +281,9 @@ export function ModelTable({ models }: { models: readonly Model[] }) {
                   Context: {formatContext(model.contextWindow)}
                 </p>
                 <Capabilities model={model} />
-                <p className="text-xs text-[var(--color-text-muted)]">
-                  First tracked: <TrackedDate date={model.firstSeenAt} />
+                <p className="text-sm text-[var(--color-text-muted)]">
+                  {model.releasedOn && "Released "}
+                  <ModelDates model={model} />
                 </p>
               </li>
             ))}
@@ -259,7 +304,7 @@ export function ModelTable({ models }: { models: readonly Model[] }) {
                       Capabilities
                     </th>
                     <th scope="col" className="w-[18%] px-4 py-3">
-                      First tracked
+                      Released
                     </th>
                   </tr>
                 </thead>
@@ -276,7 +321,7 @@ export function ModelTable({ models }: { models: readonly Model[] }) {
                         <Capabilities model={model} />
                       </td>
                       <td className="px-4 py-3 align-top text-[var(--color-text-muted)]">
-                        <TrackedDate date={model.firstSeenAt} />
+                        <ModelDates model={model} />
                       </td>
                     </tr>
                   ))}

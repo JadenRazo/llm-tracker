@@ -96,8 +96,13 @@ Publishers spell models differently (`gpt-6.2-astra`, `gpt-6-2-astra`, "GPT-6.2
 Astra"). Labels are compared on letters and digits only, and that is the only
 leniency: no prefix, fuzzy or family matching. "GPT-6 Astra" cannot become
 GPT-6.2 Astra, dated snapshots and `-fallback` variants stay unmatched, and a
-label that fits two tracked models matches neither. Reasoning effort is split
-off per feed from a closed list before matching. Matching happens when a page is
+label that fits two tracked models matches neither. Other official IDs of a model,
+recorded in `content/model-history/`, are read last and only where no tracked
+model uses that spelling. Reasoning effort is split
+off per feed from a closed list before matching. So is a thinking budget such as
+`_64K`; it is shown as the setting of the score, but it is not an effort, so it
+never supports naming a leader. A change to parsing needs a new
+`BENCHMARK_PARSER_VERSION`, or an unchanged feed keeps its old rows. Matching happens when a page is
 read, so a model that enters the catalog later picks up results already held.
 
 ## Checks

@@ -11,7 +11,7 @@ import type { Database } from "@/lib/db";
 import { parseCsv, unzipFiles } from "@/lib/benchmarks/archive";
 import { EFFORT_NOT_STATED, EPOCH_ARCHIVE_FILES, parseArcPrize, parseEpochArchive, splitEpochLabel, wilsonInterval, type BenchmarkRow } from "@/lib/benchmarks/feeds";
 import { canonicalModelKey, modelMatcher } from "@/lib/benchmarks/identity";
-import { benchmarkCell, compareBenchmark, comparison, coverage, formatInterval, formatScore, resultsByModel, type ComparedModel } from "@/lib/benchmarks/compare";
+import { benchmarkCell, compareBenchmark, comparison, coverage, formatInterval, formatScore, resultsByModel, settingLabel, type ComparedModel } from "@/lib/benchmarks/compare";
 import { BENCHMARKS, DEFAULT_BENCHMARKS, benchmark } from "@/lib/benchmarks/registry";
 import { REPORTED_SCORES } from "@/lib/benchmarks/provider-reported";
 import { MAX_COMPARED, compareHref, requestedIds } from "@/lib/benchmarks/selection";
@@ -98,10 +98,18 @@ test("Epoch rows carry the published score, interval and settings", () => {
   assert.ok(!EPOCH_ARCHIVE_FILES.includes("critpt_external.csv"));
   assert.ok(epochRows.every((r) => /OpenAI|Anthropic|Google/.test(r.organization))); // other labs are not tracked
   assert.ok(!epochRows.some((r) => r.benchmark === "arc_agi_2")); // ARC comes from its own publisher
-  assert.deepEqual(splitEpochLabel("gpt-5.1-codex-max_xhigh"), { model: "gpt-5.1-codex-max", effort: "xhigh", stated: true });
-  assert.deepEqual(splitEpochLabel("gpt-5.1-codex-max"), { model: "gpt-5.1-codex-max", effort: null, stated: false }); // "max" is part of the name
-  assert.deepEqual(splitEpochLabel("claude-3-7-sonnet-20250219_16K"), { model: "claude-3-7-sonnet-20250219_16K", effort: null, stated: false }); // a thinking budget is not an effort
-  assert.deepEqual(splitEpochLabel("gpt-6-astra_promax"), { model: "gpt-6-astra_promax", effort: null, stated: false });
+  assert.deepEqual(splitEpochLabel("gpt-5.1-codex-max_xhigh"), { model: "gpt-5.1-codex-max", effort: "xhigh", note: null });
+  assert.deepEqual(splitEpochLabel("gpt-5.1-codex-max"), { model: "gpt-5.1-codex-max", effort: null, note: null }); // "max" is part of the name
+  assert.deepEqual(splitEpochLabel("claude-3-7-sonnet-20250219_16K"), { model: "claude-3-7-sonnet-20250219", effort: null, note: "16K thinking budget" }); // stated, but not an effort
+  assert.deepEqual(splitEpochLabel("some-model_unknown"), { model: "some-model", effort: null, note: EFFORT_NOT_STATED });
+  assert.deepEqual([settingLabel({ effort: "high", note: null }), settingLabel({ effort: null, note: "16K thinking budget" }), settingLabel({ effort: null, note: EFFORT_NOT_STATED })], ["High effort", "16K thinking budget", null]);
+  assert.deepEqual(splitEpochLabel("gpt-6-astra_promax"), { model: "gpt-6-astra_promax", effort: null, note: null });
+});
+
+test("a change in what a row says comes with a new parser version", () => {
+  // Without it a publisher that answers "304 Not Modified" keeps the rows the older parser stored.
+  // When this fails: bump BENCHMARK_PARSER_VERSION in sync.ts, then update all three values.
+  assert.deepEqual([BENCHMARK_PARSER_VERSION, rowsHash(epochRows).slice(0, 12), rowsHash(arcRows).slice(0, 12)], ["2026-12-25.1", "3a2b1b4fa8c0", "c3f20889c6a0"]);
 });
 
 test("ARC Prize rows keep harness, effort and coverage notes apart", () => {
@@ -188,8 +196,12 @@ test("Astra and Sol compare like for like, and a leader needs intervals that do 
   // Review finding: no leader across different, or unrecorded, reasoning efforts.
   const efforts = row("gpqa_diamond", "gpt-6.2-astra", "gemini-4-carbon"); // max against high
   assert.equal(efforts.leader, null); assert.match(efforts.verdict, /different reasoning-effort settings \(max effort, high effort\)/);
-  const unrecorded = row("gpqa_diamond", "claude-fable-5-2", "claude-haiku-4-5-20251001"); // 93.9% against 60.5%, and Haiku's label has no effort
-  assert.deepEqual(unrecorded.cells.map((c) => c.primary!.effort), ["max", null]);
+  const budget = row("gpqa_diamond", "claude-fable-5-2", "claude-haiku-4-5-20251001"); // 93.9% against 71.2%, and Haiku's best run had a thinking budget
+  assert.deepEqual(budget.cells.map((c) => settingLabel(c.primary!)), ["Max effort", "32K thinking budget"]);
+  assert.equal(budget.leader, null); assert.match(budget.verdict, /like-for-like setting across models \(max effort, 32K thinking budget\)/);
+  const bare = new Map([...byModel].map(([id, list]) => [id, list.filter((r) => settingLabel(r) === null || id === "claude-fable-5-2")]));
+  const unrecorded = compareBenchmark("gpqa_diamond", [model("claude-fable-5-2"), model("claude-haiku-4-5-20251001")], bare); // the run whose label states nothing
+  assert.deepEqual(unrecorded.cells.map((c) => settingLabel(c.primary!)), ["Max effort", null]);
   assert.equal(unrecorded.leader, null); assert.match(unrecorded.verdict, /not recorded for every model/);
   // Same effort, intervals apart: a leader, at the stated level.
   const sameEffort = row("gpqa_diamond", "gpt-6.2-astra", "claude-fable-5"); // both max: [93.4, 98.5] against [80.3, 90.0]

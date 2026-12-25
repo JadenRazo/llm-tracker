@@ -10,6 +10,7 @@ import { PriceLanes } from "@/components/benchmarks/price-lanes";
 import { BenchmarkMethod } from "@/components/benchmarks/benchmark-method";
 import { loadComparison } from "@/lib/benchmarks/view";
 import { compareHref } from "@/lib/benchmarks/selection";
+import { withRecordedEnd } from "@/lib/model-history";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Compare AI models on benchmarks", description: "Pick any tracked Claude, OpenAI or Gemini models and compare independent benchmark results side by side, with versions, settings and sources.", alternates: { canonical: "/compare" }, openGraph: { title: "Compare AI models on benchmarks", description: "Independent benchmark results for any tracked Claude, OpenAI and Gemini models, with versions, settings and sources.", url: "/compare" } };
@@ -27,7 +28,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
     const listed = view.listed.find((m) => m.id === s.id);
     if (listed) return listed;
     const data = await getProfile(s.id);
-    return data && data !== "missing" ? profileView(data, asOf) : null;
+    return data && data !== "missing" ? withRecordedEnd(profileView(data, asOf), asOf) : null;
   }));
   const profiles = looked.filter((m): m is ModelView => !!m);
   const rows = comparisonRows(profiles);

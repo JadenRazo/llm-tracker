@@ -4,6 +4,7 @@ import { cache } from "react";
 import { getLineup } from "@/lib/lineup/read";
 import { lineupModels, lineupView, type ProviderView } from "@/lib/lineup/view";
 import { LABS, readModelDirectory, type DirectoryEntry } from "@/lib/model-directory";
+import { absentModels, historyFor, lifecycle } from "@/lib/model-history";
 import { comparison, coverage, resultsByModel, type ComparedModel } from "./compare";
 import type { BenchmarkRow } from "./feeds";
 import { getBenchmarkData } from "./read";
@@ -15,25 +16,32 @@ const getDirectory = cache(() => readModelDirectory());
 
 /**
  * Every model the tracker knows: the catalog, plus any model of a provider's
- * current lineup that the catalog does not hold yet. `lineup` is null when the
- * lineups could not be read; then there are no flagships, never bundled ones.
+ * current lineup that the catalog does not hold yet, plus recorded models from
+ * before the catalog. `lineup` is null when the lineups could not be read; then
+ * there are no flagships, never bundled ones.
  */
 export const getTrackedModels = cache(async () => {
   const [directory, lineups, benchmarks] = await Promise.all([getDirectory(), getLineup(), getBenchmarkData()]);
-  return { ...trackedModels(directory, lineupView(lineups, new Date().toISOString().slice(0, 10)), benchmarks.rows), benchmarks };
+  const asOf = new Date().toISOString().slice(0, 10);
+  return { ...trackedModels(directory, lineupView(lineups, asOf), benchmarks.rows, asOf), benchmarks };
 });
 
+const otherIds = ({ id, provider }: DirectoryEntry) => { const entry = historyFor(id, provider); return entry ? [entry.id, ...entry.aliases].filter((other) => other !== id) : []; };
+
 /** The pure part of getTrackedModels: every lineup model, not only flagships, can be chosen. */
-export function trackedModels(directory: readonly DirectoryEntry[] | null, lineup: ProviderView[] | null, rows: readonly BenchmarkRow[]) {
+export function trackedModels(directory: readonly DirectoryEntry[] | null, lineup: ProviderView[] | null, rows: readonly BenchmarkRow[], asOf = new Date().toISOString().slice(0, 10)) {
   const listed = lineupModels(lineup);
   const tracked = new Map<string, DirectoryEntry>();
   for (const entry of directory ?? []) tracked.set(entry.id, entry);
   for (const model of listed) if (!tracked.has(model.id)) tracked.set(model.id, { id: model.id, name: model.name, provider: model.provider, firstSeenAt: "" });
+  // Only next to a catalog that was read: without it, nothing says which recorded models it already covers.
+  if (directory) for (const entry of absentModels([...tracked.values()])) tracked.set(entry.id, { id: entry.id, name: entry.name, provider: entry.provider, firstSeenAt: "" });
   const models = [...tracked.values()];
-  const byModel = resultsByModel(rows, models);
+  const ended = (model: DirectoryEntry) => { const entry = historyFor(model.id, model.provider); return !!entry && !lifecycle(entry, asOf).available; };
+  const byModel = resultsByModel(rows, models.map((m) => ({ id: m.id, name: m.name, aliases: otherIds(m) })));
   const flagships = listed.filter((m) => m.flagship);
   const picks = new Set(flagships.map((m) => m.id));
-  const options: PickerOption[] = models.map((m) => ({ id: m.id, name: m.name, provider: m.provider, lab: LABS[m.provider], coverage: coverage(m.id, byModel), pick: picks.has(m.id) }));
+  const options: PickerOption[] = models.map((m) => ({ id: m.id, name: m.name, provider: m.provider, lab: LABS[m.provider], coverage: coverage(m.id, byModel), pick: picks.has(m.id), ended: !picks.has(m.id) && ended(m) }));
   return { models, byModel, options, lineup, listed, flagships, directoryUnavailable: directory === null };
 }
 

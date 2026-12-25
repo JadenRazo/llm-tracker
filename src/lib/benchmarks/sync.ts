@@ -28,7 +28,7 @@ export const BENCHMARK_URLS = {
  * the version that parsed its body, so "304 Not Modified" can never keep rows
  * that an older parser produced.
  */
-export const BENCHMARK_PARSER_VERSION = "2026-12-24.1";
+export const BENCHMARK_PARSER_VERSION = "2026-12-25.1";
 const tagged = (etag: string | null) => (etag ? `${BENCHMARK_PARSER_VERSION} ${etag}` : null);
 const untagged = (stored: string | null | undefined) => (stored?.startsWith(`${BENCHMARK_PARSER_VERSION} `) ? stored.slice(BENCHMARK_PARSER_VERSION.length + 1) : null);
 
