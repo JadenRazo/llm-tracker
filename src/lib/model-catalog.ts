@@ -1,6 +1,32 @@
 import type { Model } from "@/lib/db/schema";
 
 export type ModelSort = "newest" | "name" | "context";
+export type ModelAvailability = "all" | "available" | "ended";
+
+/** One model as the catalog table shows it. Built by catalogListing in model-history.ts. */
+export interface ListedModel
+  extends Pick<
+    Model,
+    "id" | "displayName" | "provider" | "capabilities" | "contextWindow"
+  > {
+  /** Null for a model the pollers never saw. */
+  firstSeenAt: Date | null;
+  /** YYYY-MM-DD, or YYYY-MM when the provider states only the month. */
+  releasedOn: string | null;
+  /** Requests still reach the model today. */
+  available: boolean;
+  inApi: boolean;
+  /** "Retired 23 Oct 2026"; null for a model with nothing scheduled. */
+  status: string | null;
+}
+
+/** The fields filtering and sorting read; a bare catalog row qualifies. */
+type Selectable = Pick<
+  Model,
+  "id" | "displayName" | "capabilities" | "contextWindow"
+> &
+  Pick<ListedModel, "firstSeenAt"> &
+  Partial<Pick<ListedModel, "releasedOn" | "available">>;
 
 const LABELS = new Map<string, string>([
   ["toolUse", "Tool use"],
@@ -55,7 +81,9 @@ function compareText(a: string, b: string): number {
   return a.localeCompare(b, "en", { sensitivity: "base" });
 }
 
-export function capabilityOptions(models: readonly Model[]): string[] {
+export function capabilityOptions(
+  models: readonly Pick<Model, "capabilities">[],
+): string[] {
   return [
     ...new Set(models.flatMap((m) => trueCapabilities(m.capabilities))),
   ].sort(
@@ -75,23 +103,35 @@ function newestValue(date: Date | null | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+/** The release date, or the day this tracker first saw a model without one. */
+function releaseValue(model: Selectable): number | null {
+  const released = model.releasedOn ? Date.parse(model.releasedOn) : Number.NaN;
+  return Number.isFinite(released) ? released : newestValue(model.firstSeenAt);
+}
+
 function descending(a: number | null, b: number | null): number {
   if (a === null) return b === null ? 0 : 1;
   if (b === null) return -1;
   return b - a;
 }
 
-export function selectModels(
-  models: readonly Model[],
+export function selectModels<T extends Selectable>(
+  models: readonly T[],
   query: string,
   capability: string | null,
   sort: ModelSort,
-): Model[] {
+  availability: ModelAvailability = "all",
+): T[] {
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return models
     .filter((model) => {
       const caps = trueCapabilities(model.capabilities);
       if (capability !== null && !caps.includes(capability)) return false;
+      if (
+        availability !== "all" &&
+        (model.available ?? true) !== (availability === "available")
+      )
+        return false;
       const searchable = [
         model.id,
         model.displayName,
@@ -110,7 +150,7 @@ export function selectModels(
               numericValue(b.contextWindow),
             )
           : sort === "newest"
-            ? descending(newestValue(a.firstSeenAt), newestValue(b.firstSeenAt))
+            ? descending(releaseValue(a), releaseValue(b))
             : 0;
       return (
         primary ||

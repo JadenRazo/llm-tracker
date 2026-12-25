@@ -16,6 +16,8 @@ export interface PickerOption {
   coverage: number;
   /** The first model of its lab's current lineup. */
   pick: boolean;
+  /** Its provider does not serve it, or never did. */
+  ended: boolean;
 }
 
 /**
@@ -37,8 +39,8 @@ export function ModelPicker({ options, selected, defaultCount }: { options: read
   const groups = useMemo(() => {
     const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const matches = options.filter((o) => !selected.includes(o.id) && terms.every((t) => `${o.name} ${o.id} ${o.lab}`.toLowerCase().includes(t)));
-    // Models with results first: they are the ones a comparison can say something about.
-    matches.sort((a, b) => Number(b.pick) - Number(a.pick) || b.coverage - a.coverage);
+    // Models still served, then those with results: they are the ones a comparison can say something about.
+    matches.sort((a, b) => Number(b.pick) - Number(a.pick) || Number(a.ended) - Number(b.ended) || b.coverage - a.coverage);
     return PROVIDERS.map((provider) => ({ provider, lab: options.find((o) => o.provider === provider)?.lab ?? provider, models: matches.filter((o) => o.provider === provider) })).filter((g) => g.models.length);
   }, [options, query, selected]);
   const shown = groups.reduce((n, g) => n + g.models.length, 0);
@@ -74,7 +76,7 @@ export function ModelPicker({ options, selected, defaultCount }: { options: read
                     <li key={model.id}>
                       <button type="button" onClick={() => { setQuery(""); go([...selected, model.id]); if (selected.length + 1 >= MAX_COMPARED) setOpen(false); }}>
                         <strong>{model.name}</strong>
-                        <small>{model.coverage ? `${model.coverage} of ${defaultCount} benchmarks` : "No results yet"}</small>
+                        <small>{model.ended && "Not available · "}{model.coverage ? `${model.coverage} of ${defaultCount} benchmarks` : model.ended ? "No results" : "No results yet"}</small>
                       </button>
                     </li>
                   ))}

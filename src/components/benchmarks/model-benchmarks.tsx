@@ -56,7 +56,7 @@ export async function ModelBenchmarks({ model }: { model: Model }) {
         <h2 id="benchmarks-heading">How it scores</h2>
         {tracked.benchmarks.unavailable ? <p role="status">Benchmark data is temporarily unavailable. This is a problem on our side, not a sign that no results exist.</p>
           : tracked.benchmarks.rows.length === 0 ? <p role="status">Benchmark results have not been collected yet. They appear here after the next two-hourly refresh.</p>
-          : !rows.length && !more.length ? <p>No published result for {model.name} on the benchmarks the tracker follows. New models are often evaluated days or weeks after launch.</p>
+          : !rows.length && !more.length ? <p>No published result for {model.name} on the benchmarks the tracker follows.{tracked.listed.some((m) => m.id === model.id) && " New models are often evaluated days or weeks after launch."}</p>
           : <>
             <p>The best independent result on each benchmark, with the setting it was reached at. {/* A full page load: only then does the browser open the fold that holds the answer. */}
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}

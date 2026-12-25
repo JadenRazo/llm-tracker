@@ -23,6 +23,9 @@ import { PROVIDERS, type Provider } from "@/lib/providers";
 import { parseProviderParam } from "@/lib/provider-route";
 import { getProviderMeta } from "@/lib/provider-meta";
 import { cadenceForSource } from "@/lib/sources/registry";
+import { getLineup } from "@/lib/lineup/read";
+import { lineupModels, lineupView } from "@/lib/lineup/view";
+import { catalogListing } from "@/lib/model-history";
 
 interface PageProps {
   params: Promise<{ provider: string }>;
@@ -76,14 +79,23 @@ export default async function ModelsPage({ params }: PageProps) {
   // Cadence comes from the poller registry, never a hardcoded string: the two
   // non-Anthropic catalogs are tier 3, and this page claimed 30 minutes for all.
   const cadence = cadenceForSource(meta.modelsSource);
-  const result = await loadModels(provider);
+  const today = new Date().toISOString().slice(0, 10);
+  const [result, lineup] = await Promise.all([loadModels(provider), getLineup()]);
   const rows = result ?? [];
+  // Release dates the current lineup states. A failed lineup read leaves the
+  // recorded dates in place; it never hides the catalog.
+  const stated = new Map(
+    lineupModels(lineupView(lineup, today)).flatMap((model) => {
+      const released = model.values.availability?.releasedOn;
+      return released ? [[model.id, released] as const] : [];
+    }),
+  );
 
   return (
     <Container>
       <PageHeader
         title={`${meta.label} models`}
-        description={`Every model in the tracked ${meta.label} catalog, with its exact ID.${cadence ? ` Read ${cadence.short}.` : ""}`}
+        description={`The ${meta.label} models this tracker knows, from the first releases to today, with their exact IDs.${cadence ? ` The current catalog is read ${cadence.short}.` : ""}`}
       />
 
       <div className="space-y-6">
@@ -92,11 +104,16 @@ export default async function ModelsPage({ params }: PageProps) {
         ) : rows.length > 0 ? (
           <>
             <section className="animate-in">
-              <ModelTable key={provider} models={rows} />
+              <ModelTable
+                key={provider}
+                models={catalogListing(provider, rows, stated, today)}
+              />
               <p className="mt-5 max-w-3xl text-ui-md leading-relaxed text-[var(--color-text-muted)]">
-                Capabilities reflect the provider’s documented data. Missing
-                details mean unknown, not unsupported. “First tracked” is when
-                this tracker recorded the model, not its release date.
+                Released is the day a model opened in the provider’s API; it may
+                have reached the provider’s own apps earlier. Each model’s page
+                links the sources. A model without a dated notice shows when this
+                tracker first recorded it. Missing details mean unknown, not
+                unsupported.
               </p>
             </section>
           </>

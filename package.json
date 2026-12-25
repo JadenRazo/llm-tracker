@@ -10,6 +10,7 @@
     "test:reads": "node scripts/check-read-coalescing.mjs",
     "test:releases": "node scripts/check-release-pagination.mjs",
     "test:catalog": "node scripts/check-model-discovery.mjs",
+    "test:history": "node scripts/check-model-history.mjs",
     "test:ui": "node scripts/check-ui-behavior.mjs",
     "test:alerts": "node --test scripts/source-alerts.test.mjs",
     "dev": "next dev --turbopack -p 3200",
