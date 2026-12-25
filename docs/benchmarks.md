@@ -101,7 +101,8 @@ recorded in `content/model-history/`, are read last and only where no tracked
 model uses that spelling. Reasoning effort is split
 off per feed from a closed list before matching. So is a thinking budget such as
 `_64K`; it is shown as the setting of the score, but it is not an effort, so it
-never supports naming a leader. Matching happens when a page is
+never supports naming a leader. A change to parsing needs a new
+`BENCHMARK_PARSER_VERSION`, or an unchanged feed keeps its old rows. Matching happens when a page is
 read, so a model that enters the catalog later picks up results already held.
 
 ## Checks

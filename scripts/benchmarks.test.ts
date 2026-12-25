@@ -106,6 +106,12 @@ test("Epoch rows carry the published score, interval and settings", () => {
   assert.deepEqual(splitEpochLabel("gpt-6-astra_promax"), { model: "gpt-6-astra_promax", effort: null, note: null });
 });
 
+test("a change in what a row says comes with a new parser version", () => {
+  // Without it a publisher that answers "304 Not Modified" keeps the rows the older parser stored.
+  // When this fails: bump BENCHMARK_PARSER_VERSION in sync.ts, then update all three values.
+  assert.deepEqual([BENCHMARK_PARSER_VERSION, rowsHash(epochRows).slice(0, 12), rowsHash(arcRows).slice(0, 12)], ["2026-12-25.1", "3a2b1b4fa8c0", "c3f20889c6a0"]);
+});
+
 test("ARC Prize rows keep harness, effort and coverage notes apart", () => {
   const astra = arcRows.filter((r) => r.benchmark === "arc_agi_3" && r.model === "gpt-6-2-astra");
   assert.equal(astra.length, 10);
