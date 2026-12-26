@@ -95,7 +95,7 @@ function Sizes({ job, size, set }: { job: Job; size: JobSize; set: (size: JobSiz
   return (
     <section className="job-sizes" id="job-sizes" aria-label="What we assume">
       <div className="job-sizes-head"><h3>What we assume</h3><button type="button" hidden={!changed} onClick={() => set(job.size)}>Reset</button></div>
-      <p>An example, not a measurement. Move a line to match your own work.</p>
+      <p>An example, not a measurement. <span className="job-move">Move a line to match your own work.</span></p>
       {job.sliders.map(({ key, label, about }) => {
         const list = stops(job.size[key]), value = `${n(size[key])}${unit(key)}`;
         return (

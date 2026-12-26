@@ -89,4 +89,4 @@
   .job-table thead span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .job-track > i > i, .job-track > b { transition: none; } }
-@media (scripting: none) { .job-tabs, .job-basis a, .job-order, .job-sizes .slider { display: none; } }
+@media (scripting: none) { .job-tabs, .job-basis a, .job-sizes .slider, .job-move { display: none; } .job-order { visibility: hidden; } }
