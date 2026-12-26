@@ -77,7 +77,7 @@ export const JOBS: readonly Job[] = [
   {
     key: "email", tab: "Answer emails", doing: () => "Answering 100 emails", unit: "words",
     size: { reads: 500, writes: 100, thinks: 200, view: 0, steps: 1, times: 100 },
-    amounts: ["100 emails", { name: "1 email", share: 0.01 }],
+    amounts: ["100 emails", { name: "1,000 emails", share: 10 }],
     sliders: [
       { key: "reads", label: "It reads", about: "the message, the thread and your instructions" },
       { key: "writes", label: "It writes", about: "the answer" },

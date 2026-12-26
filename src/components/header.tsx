@@ -30,7 +30,9 @@ export interface HeaderProps {
 
 export function Header({ contentAvailability }: HeaderProps = {}) {
   const pathname = usePathname() ?? "/";
-  const provider = providerFromPathname(pathname);
+  // The page for a wrong address is made once for all of them, without the lab that such an address may name.
+  const [lost] = useState(() => (typeof document !== "undefined" && document.querySelector(".lost") ? pathname : null));
+  const provider = pathname === lost ? undefined : providerFromPathname(pathname);
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -48,7 +50,7 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
     setOpen(false);
   }, [pathname]);
   useEffect(() => {
-    const media = window.matchMedia("(min-width: 1024px)");
+    const media = window.matchMedia("(min-width: 64rem)");
     const closeOnDesktop = () => {
       if (media.matches) setOpen(false);
     };

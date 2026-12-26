@@ -1,6 +1,6 @@
 "use client";
 
-import { Select } from "@/components/ui/controls";
+import { Input, Select } from "@/components/ui/controls";
 import { useState } from "react";
 import { Search, Terminal, X } from "lucide-react";
 import type { CliReference } from "@/lib/db/schema";
@@ -43,7 +43,7 @@ export function CommandGrid({ items }: { items: CliReference[] }) {
       <div className="feed-tools mb-3">
         <div className="search-field">
           <Search size={17} aria-hidden />
-          <input
+          <Input
             aria-label="Search commands"
             type="search"
             placeholder="Search commands, flags, or what you want to do…"

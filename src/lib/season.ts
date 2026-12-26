@@ -22,7 +22,7 @@ export interface Step { name: string; at: string; id?: string; /** Only the mont
 export interface Ring { id: string; name: string; on: string; flagship: boolean }
 export interface SeasonLab { provider: Provider; label: string; steps: Step[]; rings: Ring[] }
 /** From midnight to midnight, UTC, so that day n of the slider ends at from + n days. */
-export interface Season { span: SpanKey; from: string; to: string; days: number; labs: SeasonLab[] }
+export interface Season { span: SpanKey; from: string; to: string; days: number; labs: SeasonLab[]; /** How many models the labs list today, for the 90 days. */ lineup?: number }
 
 export interface Leaf { x: number; y: number; turn: number; at: number }
 export interface Bud { id: string; name: string; x: number; y: number; at: number; flagship: boolean; label: { x: number; y: number; above: boolean } | null }
@@ -68,8 +68,8 @@ export function seasonDays({ span, from, days, labs }: Season): SeasonDays {
   };
 }
 
-/** The day a slider value stands for: value n is the end of the n-th day. */
-export const dayAt = ({ from }: Pick<SeasonDays, "from">, value: number) => new Date(Date.parse(from) + (Math.max(1, value) - 1) * DAY).toISOString().slice(0, 10);
+/** The day a slider value stands for: value n is the end of the n-th day, and 0 the evening before the first. */
+export const dayAt = ({ from }: Pick<SeasonDays, "from">, value: number) => new Date(Date.parse(from) + (value - 1) * DAY).toISOString().slice(0, 10);
 
 /** Where the list of every model shows that day. */
 export const dayAnchor = (day: string) => `/history#d-${day}`;
@@ -152,26 +152,35 @@ export function seasonPlot({ span: kind, from, to, labs }: Season, size: PlotSiz
 
   // Names of new models: a free place near its ring, away from other names, stems, rings and lead lines.
   const taken: Box[] = labs.flatMap((lab, i) => lab.rings.map((ring) => { const bx = x(at(ring.on)); return { x: bx - 9, y: curves[i].y(bx) - 9, w: 18, h: 18 }; }));
-  const place = (stem: number, bx: number, by: number, name: string, flagship: boolean): Bud["label"] => {
-    const w = name.length * size.letter + 6, h = tight ? 12 : 18;
-    // On a phone a name may sit right under its ring, between the lowest stem and the ground.
-    const options = [...(tight ? [16, -20] : []), -28, 30, -46, 48, -64, 66, -84, 86, -106, -130, ...(kind === "all" && !tight ? [-152, -176, -200, -224] : [])].flatMap((dy) => [0, -w * 0.25, w * 0.25, -w * 0.5, w * 0.5].map((dx) => {
+  const names: Box[] = [], lines: Box[] = [];
+  const place = (stem: number, bx: number, by: number, words: string, flagship: boolean): Bud["label"] => {
+    const w = words.length * size.letter + 6, h = tight ? 12 : 18;
+    // From near to far, above and below. The nearest place is right under the ring, between the lowest stem and the ground.
+    const far = Array.from({ length: kind === "all" ? 34 : 18 }, (_, i) => 28 + i * 6);
+    const options = [...(tight ? [16, -20] : [21]), ...far.flatMap((dy) => [-dy, dy + 2])].flatMap((dy) => [0, -0.25, 0.25, -0.4, 0.4, -0.5, 0.5].map((side) => {
+      const dx = side * w;
       const cx = clamp(bx + dx, x0 + w / 2 - 6, x1 - w / 2 + (kind === "days" ? size.right * 0.3 : 0)), box = { x: cx - w / 2, y: by + dy - h / 2, w, h };
       const outside = box.y < 0 || box.y + h > ground - (tight ? 1 : 5);
-      const onStems = curves.reduce((sum, curve, i) => sum + [0, 0.17, 0.33, 0.5, 0.67, 0.83, 1].filter((f) => {
-        const y = curve.y(clamp(box.x + f * w, x0, x1));
+      // Looked at every four units: a steep stem passes a name within a few.
+      const onStems = curves.reduce((sum, curve, i) => sum + Array.from({ length: Math.ceil(w / 4) + 1 }, (_, n) => Math.min(box.x + n * 4, box.x + w)).filter((at) => {
+        const y = curve.y(clamp(at, x0, x1));
         return y > box.y - (tight && dy > 0 ? 2 : i === stem ? 10 : 8) && y < box.y + h + (i === stem ? 10 : 8);
       }).length, 0);
-      // The line from the ring to the name, as small steps.
-      const lean = clamp(cx - bx, -12, 12), steps = (Math.abs(dy) < 20 ? [] : [0.2, 0.4, 0.6, 0.8, 1]).map((f) => ({ x: bx + lean * f - 2, y: by + Math.sign(dy) * (11 + (Math.abs(dy) - 21) * f) - 2, w: 4, h: 4 }));
+      // The line from the ring to the name, as small steps: one every five units, so that no name fits between two of them.
+      const lean = clamp(cx - bx, -12, 12), count = Math.ceil(Math.abs(dy) / 5), steps = (Math.abs(dy) < 26 ? [] : Array.from({ length: count }, (_, n) => (n + 1) / count)).map((f) => ({ x: bx + lean * f - 2, y: by + Math.sign(dy) * (11 + (Math.abs(dy) - 21) * f) - 2, w: 4, h: 4 }));
+      const struck = steps.some((step) => names.some((other) => overlap(step, other) > 0)) || lines.some((other) => overlap(box, other) > 0);
       const crossed = steps.filter((step) => taken.some((other) => !(Math.abs(other.x + 9 - bx) < 0.5 && Math.abs(other.y + 9 - by) < 0.5) && overlap(step, other) > 0)).length
         + curves.filter((curve, i) => i !== stem && (curve.y(bx) - by) * Math.sign(dy) > 0 && Math.abs(curve.y(bx) - by) < Math.abs(dy)).length;
-      const cost = (outside ? 1e4 : 0) + taken.reduce((sum, other) => sum + overlap(box, other), 0) * 4 + onStems * 60 + crossed * 45 + Math.abs(dy) * 0.6 + Math.abs(dx) * 0.05;
-      return { cost, box, steps, label: { x: round(cx), y: round(by + dy), above: dy < 0 } };
+      const cost = (outside ? 1e4 : 0) + taken.reduce((sum, other) => sum + overlap(box, other), 0) * 4 + onStems * 20 + crossed * 45 + Math.abs(dy) * 0.6 + Math.abs(dx) * 0.05;
+      return { cost, onStems, struck, box, steps, label: { x: round(cx), y: round(by + dy), above: dy < 0 } };
     }));
-    const best = options.reduce((a, b) => (b.cost < a.cost ? b : a));
-    if (kind !== "days" && best.cost > (tight ? CROWDED_TIGHT : CROWDED) * (flagship ? 2 : 1)) return null;
-    taken.push({ x: best.box.x - 5, y: best.box.y - 2, w: best.box.w + 10, h: best.box.h + 4 }, ...best.steps);
+    const free = options.filter((one) => !one.onStems && !one.struck), best = (free.length ? free : options).reduce((a, b) => (b.cost < a.cost ? b : a));
+    // A name lying on a stem cuts a gap into it, and a line through a name strikes it out. The slider still tells every one.
+    if (best.onStems > 0 || best.struck || best.cost > (tight ? CROWDED_TIGHT : CROWDED) * (flagship ? 2 : 1)) return null;
+    const name = { x: best.box.x - 5, y: best.box.y - 2, w: best.box.w + 10, h: best.box.h + 4 };
+    taken.push(name, ...best.steps);
+    names.push(name);
+    lines.push(...best.steps);
     return best.label;
   };
 
@@ -185,14 +194,13 @@ export function seasonPlot({ span: kind, from, to, labs }: Season, size: PlotSiz
     });
     return { provider: lab.provider, label: lab.label, path: curve.path, leaves, buds: [], end: { x: round(x1), y: round(curve.y(x1)) }, labelY: 0, count: lab.steps.length };
   });
-  // The tallest stem is named first: its names stand on free ground, and the others take what is left.
-  labs.map((lab, i) => ({ lab, i })).sort((a, b) => (kind === "days" ? 0 : stems[a.i].end.y - stems[b.i].end.y)).forEach(({ lab, i }) => {
-    stems[i].buds = [...lab.rings].sort((a, b) => Number(b.flagship) - Number(a.flagship)).map((ring) => {
-      const t = at(ring.on), bx = x(t), by = curves[i].y(bx);
-      const label = kind !== "days" || size.labels === "all" || ring.flagship ? place(i, bx, by, ring.name, ring.flagship) : null;
-      return { id: ring.id, name: ring.name, x: round(bx), y: round(by), at: Math.round(t * 1e4) / 1e4, flagship: ring.flagship, label };
-    });
-  });
+  // Today's flagships are named first, from the tallest stem down: its names stand on free ground, and the others take what is left.
+  const order = labs.flatMap((lab, i) => lab.rings.map((ring) => ({ i, ring }))).sort((a, b) => Number(b.ring.flagship) - Number(a.ring.flagship) || (kind === "days" ? a.i - b.i : stems[a.i].end.y - stems[b.i].end.y));
+  for (const { i, ring } of order) {
+    const t = at(ring.on), bx = x(t), by = curves[i].y(bx);
+    const label = kind !== "days" || size.labels === "all" || ring.flagship ? place(i, bx, by, ring.name, ring.flagship) : null;
+    stems[i].buds.push({ id: ring.id, name: ring.name, x: round(bx), y: round(by), at: Math.round(t * 1e4) / 1e4, flagship: ring.flagship, label });
+  }
   // The names at the right end keep a fixed distance, however close the stems end.
   [...stems].sort((a, b) => b.end.y - a.end.y).reduce((below, stem) => (stem.labelY = round(Math.min(stem.end.y, below - size.endGap))), ground + size.endGap - 20);
 

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { getProviderStyle } from "@/lib/provider-meta";
 import type { ComparisonRow, ModelView } from "@/lib/lineup/view";
+import { Input } from "@/components/ui/controls";
 import { FieldText, fieldProps } from "./field-text";
 
 /**
@@ -17,7 +18,7 @@ export function SpecComparison({ models, rows, differing, partial }: { models: M
   const shownRows = differences ? differing : rows;
   return (
     <>
-      <div className="comparison-toolbar"><p className="comparison-explainer">Standard API prices in USD per million tokens, as each provider states them. A value the latest check could not confirm is marked with the date it was last verified.{partial && " The models named above as not checked regularly have no such date."}</p><label><input type="checkbox" checked={differences} onChange={(event) => setDifferences(event.target.checked)} />Show differences only</label></div>
+      <div className="comparison-toolbar"><p className="comparison-explainer">Standard API prices in USD per million tokens, as each provider states them. A value the latest check could not confirm is marked with the date it was last verified.{partial && " The models named above as not checked regularly have no such date."}</p><label><Input type="checkbox" checked={differences} onChange={(event) => setDifferences(event.target.checked)} />Show differences only</label></div>
       <div className="comparison-desktop">
         <table className="comparison-table"><caption className="sr-only">Model specifications{differences ? ", differences only" : ""}</caption><thead><tr><th scope="col">What matters</th>{models.map((model) => <th scope="col" key={model.id} style={getProviderStyle(model.provider)} data-model-id={model.id} data-flagship={model.flagship ? "true" : undefined}><Link href={`/models/${model.id}`}>{model.name}<ArrowUpRight size={15} aria-hidden /></Link></th>)}</tr></thead><tbody>{shownRows.map((row) => <tr key={row.label}><th scope="row">{row.label}</th>{row.cells.map((cell, i) => <td key={models[i].id} {...fieldProps(cell)}><FieldText field={cell} /></td>)}</tr>)}<tr><th scope="row">Sources</th>{models.map((model) => <td key={model.id} className="comparison-sources" style={getProviderStyle(model.provider)}>{model.sources.map((source) => <a key={source.url} href={source.url}>{source.label}<ArrowUpRight size={13} aria-hidden /></a>)}</td>)}</tr></tbody></table>
       </div>

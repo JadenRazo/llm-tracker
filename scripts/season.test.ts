@@ -117,8 +117,8 @@ test("90 days count the tool's releases once each and leave older ones out", () 
 
 test("each leaf opens when the growing stems reach it, by the easing the style sheet uses", () => {
   const sheet = css("src/components/season/season.css");
-  assert.ok(sheet.includes(`season-grow 2600ms cubic-bezier(${GROWTH.map((n) => String(n).replace(/^0/, "")).join(", ")}) 150ms backwards`));
-  assert.ok(sheet.includes("calc(150ms + var(--when) * 2600ms) backwards"));
+  assert.ok(sheet.includes(`season-grow var(--grow) cubic-bezier(${GROWTH.map((n) => String(n).replace(/^0/, "")).join(", ")}) var(--wait) backwards`));
+  assert.ok(sheet.includes("calc(var(--wait) + var(--when) * var(--grow)) backwards"));
   assert.deepEqual([growsAt(0), growsAt(1)], [0, 1]);
   assert.equal(growsAt(0.51875), 0.369); // the curve halfway, by hand: x 0.36875, y 0.51875
   for (let t = 0; t < 1; t += 0.05) assert.ok(growsAt(t + 0.05) >= growsAt(t));

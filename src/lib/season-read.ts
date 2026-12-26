@@ -45,14 +45,14 @@ async function readToolReleases(lineups: ProviderLineup[], now: Date): Promise<S
         isStableVersionSql,
         sql`coalesce(${events.publishedAt}, ${events.detectedAt}) >= ${new Date(now.getTime() - SEASON_DAYS * 86_400_000).toISOString()}`,
       ));
-    return season("days", PROVIDERS.map((provider) => ({
+    return { lineup: lineups.reduce((sum, one) => sum + one.entries.length, 0), ...season("days", PROVIDERS.map((provider) => ({
       provider, label: getProviderMeta(provider).toolName,
       steps: rows.filter((row) => row.provider === provider).map((row) => ({ name: row.version, at: new Date(row.at).toISOString() })),
       rings: (lineups.find((lineup) => lineup.provider === provider)?.entries ?? []).flatMap(({ model, profile, flagship }) => {
         const on = profile?.fields.availability?.value?.releasedOn;
         return on ? [{ id: model.id, name: model.name, on, flagship }] : [];
       }),
-    })), now);
+    })), now) };
   } catch {
     return null;
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Select } from "@/components/ui/controls";
+import { Input, Select } from "@/components/ui/controls";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, Search } from "lucide-react";
@@ -172,7 +172,7 @@ export function ModelTable({ models }: { models: readonly ListedModel[] }) {
           </label>
           <div className="search-field">
             <Search className="size-4 shrink-0" aria-hidden="true" />
-            <input
+            <Input
               id={`${id}-search`}
               type="search"
               value={query}

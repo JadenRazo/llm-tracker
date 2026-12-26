@@ -1142,12 +1142,13 @@ input[type="checkbox"] {
   cursor: default;
 }
 
-@media (min-width: 1024px) {
+/* In rem like the links it stands in for (lg:flex): with larger text in the browser both change at the same width. */
+@media (min-width: 64rem) {
   .header-inner > .icon-button {
     display: none;
   }
 }
-@media (max-width: 1023px) {
+@media (width < 64rem) {
   .header-inner {
     justify-content: space-between;
     min-height: 68px;
@@ -1417,7 +1418,15 @@ input[type="checkbox"] {
 .release { display: grid; grid-template-columns: 190px minmax(0, 1fr); }
 .release-version { padding: 26px 20px 26px 0; }
 .release-version h2 { font: 600 22px/1.3 var(--font-sans); letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.release-version time { font-size: 13.5px; }
+.release-version h2 small { display: block; font: 500 15px/1.5 var(--font-sans); letter-spacing: 0; color: var(--color-text-secondary); }
+.release-version time, .release-undated { font-size: 13.5px; color: var(--color-text-muted); }
+/* A choice that is part of the address: links in one row. */
+.choice-links { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 22px -1px; }
+.choice-links a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: 6px; font: 500 15px/1.4 var(--font-sans); color: var(--color-text-secondary); }
+.choice-links a[aria-current] { border-color: var(--color-border); background: var(--color-surface-raised); color: var(--color-text-primary); }
+.choice-links a > span { font-size: 13px; font-weight: 400; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.choice-links a:active { background: var(--color-surface); }
+@media (hover: hover) { .choice-links a:hover { color: var(--color-text-primary); } }
 .release-notes { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 28px 0 30px 34px; border-left: 1px solid var(--color-border); }
 .release-notes::before { content: ""; position: absolute; top: 35px; left: -6px; width: 11px; height: 11px; border: 2.5px solid var(--provider-accent); border-radius: 50%; background: var(--color-background); }
 .release + .release .release-version, .release + .release .release-notes { border-top: 1px solid var(--color-surface-raised); }
@@ -1439,6 +1448,7 @@ input[type="checkbox"] {
 .pager-step.is-off { visibility: hidden; }
 @media (hover: hover) { .pager a:hover { color: var(--color-text-primary); } }
 @media (max-width: 520px) { .pager .is-near { display: none; } }
+@media (max-width: 379px) { .pager-step { min-width: 44px; justify-content: center; } .pager-step > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 .history-ends { margin-top: 18px; font-size: 14px; line-height: 1.6; color: var(--color-text-muted); }
 .history-ends a { color: var(--color-leaf); text-decoration: underline; text-underline-offset: 3px; }
 

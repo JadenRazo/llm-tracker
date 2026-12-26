@@ -9,44 +9,47 @@
 
 .season-hero { padding: 8px 0 72px; }
 .season-hero-words { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 14px 40px; margin-bottom: 4px; }
-.season-hero h1 { grid-column: 1 / -1; font: 600 clamp(2.5rem, 1.4rem + 4.2vw, 4.5rem)/1.04 var(--font-display); letter-spacing: -.03em; text-wrap: balance; }
+.season-hero h1 { font: 600 clamp(2.5rem, 1.4rem + 4.2vw, 4.5rem)/1.04 var(--font-display); letter-spacing: -.03em; text-wrap: balance; }
 .season-hero-words > p { max-width: 58ch; color: var(--color-text-secondary); font-size: 17px; line-height: 1.6; }
-.season-hero-actions { display: flex; flex-direction: row-reverse; align-items: center; gap: 24px; }
+.season-hero-actions { grid-area: 1 / 2; display: flex; flex-direction: row-reverse; justify-content: flex-start; align-items: center; gap: 24px; padding-bottom: 6px; }
 
-/* The time span: three links in one frame, and what a stem means in the chosen one. */
-.season-spans { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 24px; margin: 22px 0 10px; }
-.season-spans nav { display: flex; padding: 3px; border: 1px solid var(--color-border); border-radius: 8px; }
+/* The time span: three links in one frame, above the right end of the drawing. */
+.season-spans { justify-self: end; display: flex; padding: 3px; border: 1px solid var(--color-border); border-radius: 8px; }
 .season-spans a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border-radius: 5px; font: 500 15px/1.4 var(--font-sans); color: var(--color-text-secondary); white-space: nowrap; }
 .season-spans a[aria-current] { background: var(--color-surface-raised); color: var(--color-text-primary); }
-.season-spans p { flex: 1 1 320px; max-width: 74ch; font-size: 14px; line-height: 1.55; color: var(--color-text-muted); text-wrap: pretty; }
+.season-spans a:active { background: var(--color-surface); }
 @media (hover: hover) { .season-spans a:hover { color: var(--color-text-primary); } }
+/* A press answers at once: the old drawing steps back until the new one is here. */
+.season { transition: opacity 120ms ease-out; }
+.season-hero:has([data-pending]) .season { opacity: .3; }
 /* motion-ok: only while the next drawing is on its way, and only when that takes a moment */
 @keyframes season-wait { 50% { opacity: .45; } }
 .season-spans [data-pending] { animation: season-wait 900ms ease-in-out 150ms infinite; }
 
-.season { --t: 1; position: relative; margin: 0; }
+.season { --t: 1; --grow: 2600ms; --wait: 150ms; position: relative; margin: 0; }
+[data-again] > .season { --grow: 800ms; --wait: 0ms; }
 /* A drag across the drawing used to select every name in it, each in a bright box that stayed until the next click. */
-.season-plot { position: relative; width: 100%; container-type: inline-size; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.season-plot { position: relative; width: 100%; container-type: inline-size; touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; }
 .season-plot.is-compact { display: none; }
 .season-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
 /* The stems are cut at today's place, so their tips move as they grow. The cut is
    the edge of a box, not a clip-path: that one is prepared for 75 ms on a first visit. */
 .season-stems { position: absolute; top: -8px; bottom: -8px; left: 0; width: calc(var(--x0) + var(--t) * (var(--x1) - var(--x0))); overflow: hidden; }
 /* motion-ok: the drawing itself, once, and nothing waits for it */
-.season-stems { animation: season-grow 2600ms cubic-bezier(.35, .05, .3, 1) 150ms backwards; }
+.season-stems { animation: season-grow var(--grow) cubic-bezier(.35, .05, .3, 1) var(--wait) backwards; }
 .season-stems svg { position: absolute; top: 8px; left: 0; width: 100cqw; height: calc(100% - 16px); }
 .is-all .season-stems path { stroke-width: 2; }
 .season-stems path { fill: none; stroke: var(--provider-accent); stroke-width: 2.4; stroke-linecap: round; }
 .season-parts { position: relative; }
 /* motion-ok: each part of the drawing once, as the stems reach it */
-.season-leaf, .season-bud, .season-lead, .season-parts text { transform-origin: 0 0; animation: season-open 260ms cubic-bezier(.2, .7, .3, 1) calc(150ms + var(--when) * 2600ms) backwards; }
+.season-leaf, .season-bud, .season-lead, .season-parts text { transform-origin: 0 0; animation: season-open 260ms cubic-bezier(.2, .7, .3, 1) calc(var(--wait) + var(--when) * var(--grow)) backwards; }
 .season-leaf { fill: var(--provider-accent); }
 .season-bud { fill: var(--color-background); stroke: var(--provider-accent); stroke-width: 2.6; }
 .season-lead { fill: none; stroke: var(--color-text-muted); stroke-width: 1; opacity: .55; animation-name: season-name; }
 .season-parts text { fill: var(--color-text-secondary); font: 500 12.5px/1 var(--font-sans); text-anchor: middle; paint-order: stroke; stroke: var(--color-background); stroke-width: 5px; stroke-linejoin: round; animation-name: season-name; }
 .season-parts text.is-flagship { fill: var(--color-text-primary); font-weight: 600; font-size: 13.5px; }
 /* Set by hand, nothing grows: what was released by the chosen day stands open, the rest is not there yet. */
-.season[data-held] :is(.season-stems, .season-leaf, .season-bud, .season-lead, text) { animation-name: none; }
+.season:is([data-held], [data-grown]) :is(.season-stems, .season-leaf, .season-bud, .season-lead, text) { animation-name: none; }
 .season[data-held] :is(.season-leaf, .season-bud) { scale: clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, 1); }
 .season[data-held] .season-lead { opacity: clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, .55); }
 .season[data-held] .season-parts text { opacity: clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, 1); }
@@ -69,8 +72,8 @@
 .season-day { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 20px; min-height: 48px; margin-top: 22px; }
 .season-steps { display: flex; margin-left: -10px; }
 .season-steps button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 6px; color: var(--color-text-secondary); cursor: pointer; }
-.season-steps button:disabled { color: var(--color-border); cursor: default; }
-@media (hover: hover) { .season-steps button:not(:disabled):hover { background: var(--color-surface-raised); color: var(--color-text-primary); } }
+.season-steps button[aria-disabled="true"] { color: var(--color-border); cursor: default; }
+@media (hover: hover) { .season-steps button[aria-disabled="false"]:hover { background: var(--color-surface-raised); color: var(--color-text-primary); } }
 .season-date { font: 600 22px/1.3 var(--font-display); font-variant-numeric: lining-nums; }
 .season-rest { font-size: 15px; color: var(--color-text-secondary); }
 .season-rest span { color: var(--color-text-muted); }
@@ -78,23 +81,39 @@
 .season-day li a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font: 500 15px/1.4 var(--font-sans); color: var(--provider-accent); }
 .season-last { display: inline-flex; align-items: center; font-size: 15px; color: var(--color-text-muted); }
 .season-day small { font-size: 13px; font-weight: 400; color: var(--color-text-muted); }
+.season figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 32px; }
+.season figcaption p { flex: 1 1 320px; max-width: 110ch; font-size: 14px; line-height: 1.6; color: var(--color-text-muted); text-wrap: pretty; }
 .season figcaption a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font: 500 15px/1.4 var(--font-sans); color: var(--color-leaf); }
 
+/* Beside the two buttons the headline stays on one line, so that the drawing starts high enough on a small laptop. */
+@media (min-width: 900px) { .season-hero h1 { font-size: min(4.35rem, (100vw - 410px) / 10.6); white-space: nowrap; } }
 @media (max-width: 899px) {
   .season-hero { padding-bottom: 48px; }
   .season-hero-words { grid-template-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 20px; }
-  .season-hero-actions { flex-direction: row; }
+  .season-hero-actions { grid-area: auto; flex-direction: row; padding: 0; }
+  .season-spans { justify-self: start; margin-top: 6px; }
   .season-plot.is-wide { display: none; }
   .season-plot.is-compact { display: block; }
   .season { max-width: 560px; margin-inline: auto; }
   .season-time { --x0: 2.5%; --x1: 78.5%; }
   .season-ends { inset-inline-start: calc(var(--x1) + 8px); }
-  .season-ends .season-count { padding-left: 16px; }
-  .season-day { align-content: flex-start; gap: 0 8px; min-height: 132px; }
-  .is-year .season-day, .is-all .season-day { min-height: 176px; }
+  .season-ends .season-count { padding-left: 0; font-size: 12px; }
+  /* The same height in every span, so that nothing below it moves when another one is chosen. */
+  .season-day { align-content: flex-start; gap: 0 8px; min-height: 144px; }
   .season-rest, .season-day ul { flex-basis: 100%; }
-  .season-day ul { flex-direction: column; }
+  .season-last { flex-basis: 100%; }
+  .season-day li small { display: none; }
+  .season figcaption p { min-height: 67px; }
   .season-parts text.is-flagship { font-size: 13px; }
+}
+
+/* The narrowest phones, and a laptop window at 400 percent. */
+@media (max-width: 379px) {
+  .season-spans a { padding: 0 11px; }
+  .season-ends { inset-inline-start: calc(var(--x1) + 5px); }
+  .season-ends a { gap: 0; padding: 0; }
+  .season-tool { gap: 5px; font-size: 12.5px; line-height: 1.2; }
+  .season-ends .season-count { line-height: 1.2; }
 }
 
 @media (scripting: none) { .season-rest span, .season-steps { display: none; } }

@@ -2,15 +2,17 @@
 .job-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
 .job-tabs button { min-height: 48px; padding: 0 20px; border: 1px solid var(--color-border); border-radius: 8px; font: 500 15.5px/1.3 var(--font-sans); color: var(--color-text-secondary); cursor: pointer; }
 .job-tabs button[aria-pressed="true"] { border-color: var(--color-cream); background: var(--color-cream); color: var(--color-night); }
-@media (hover: hover) { .job-tabs button[aria-pressed="false"]:hover { border-color: var(--color-text-muted); color: var(--color-text-primary); } }
+@media (hover: hover) { .job-tabs button[aria-pressed="false"]:hover { border-color: var(--color-text-muted); color: var(--color-text-primary); } .job-order button:hover, .job-table summary:hover { color: var(--color-leaf); } }
+.job-tabs button[aria-pressed="false"]:active { background: var(--color-surface-raised); }
 .job-answer { margin: 34px 0 30px; max-width: 30ch; font: 600 clamp(1.65rem, 1.2rem + 1.6vw, 2.35rem)/1.22 var(--font-display); font-variant-numeric: lining-nums; letter-spacing: -.015em; color: var(--color-text-secondary); text-wrap: balance; }
 .job-answer b { font-weight: 600; color: var(--color-text-primary); }
 
 .job-basis { display: none; margin: -16px 0 24px; font-size: 15px; line-height: 1.6; color: var(--color-text-secondary); }
 .job-note { max-width: 78ch; margin-top: 18px; font-size: 13.5px; line-height: 1.65; color: var(--color-text-muted); }
-.job-sizes { scroll-margin-top: 96px; }
+.job-basis button { min-height: 44px; margin: -12px 0; font: inherit; color: var(--color-leaf); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; cursor: pointer; }
 .job-body { display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: 32px 56px; align-items: start; }
-.job-chart { --job-columns: 176px minmax(0, 1fr) 92px; }
+.job-chart { --job-columns: 176px minmax(0, 1fr) 92px; grid-area: 1 / 1; }
+.job-sizes { grid-area: 1 / 2; }
 .job-head, .job-chart li { display: grid; grid-template-columns: var(--job-columns); column-gap: 16px; align-items: center; }
 .job-head { min-height: 44px; font-size: 13.5px; color: var(--color-text-muted); }
 .job-head > :last-child { text-align: right; }
@@ -26,9 +28,13 @@
 .job-track { --room: 86px; position: relative; display: block; height: 24px; container-type: inline-size; }
 .job-track > i { position: absolute; inset: 3px var(--room) 3px 0; overflow: hidden; }
 .job-track > i > i { position: absolute; inset: 0; border-radius: 0 4px 4px 0; background: var(--provider-accent); transform: translateX(calc((var(--share) - 1) * 100%)); }
+/* Where the bar of our example ends, once the sizes are moved. Its box is as wide as a full bar, so the mark moves by transform too. */
+.job-track > s { position: absolute; inset: 0 var(--room) 0 0; overflow: hidden; }
+.job-track > s > i { position: absolute; inset: 0; transform: translateX(calc(var(--was) * 100%)); }
+.job-track > s > i::before { content: ""; position: absolute; inset: 0 auto 0 -3px; width: 2px; background: var(--color-cream); box-shadow: 0 0 0 1px var(--color-background); }
 .job-track > b { position: absolute; top: 0; left: 10px; font: 600 16px/24px var(--font-sans); color: var(--color-text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; transform: translateX(calc(var(--share) * (100cqw - var(--room)))); }
 /* motion-ok: twelve bars and their amounts, once, when another job is chosen */
-.job-track > i > i, .job-track > b { transition: transform 380ms var(--ease-pop); }
+:is(.job-track > i, .job-track > s) > i, .job-track > b { transition: transform 380ms var(--ease-pop); }
 .job-other { text-align: right; font-size: 14.5px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 .is-none .job-track > b { font-weight: 400; font-size: 14px; color: var(--color-text-muted); left: 0; }
 
@@ -37,14 +43,15 @@
 .job-sizes h3 { font: 600 17px/1.4 var(--font-sans); }
 .job-sizes button { min-height: 44px; margin: -8px 0; font: 500 14px/1.4 var(--font-sans); color: var(--color-leaf); cursor: pointer; }
 .job-sizes p { font-size: 13.5px; line-height: 1.6; color: var(--color-text-secondary); }
-.job-sizes label { display: grid; grid-template-columns: 1fr auto; align-items: baseline; margin-top: 16px; font: 500 14.5px/1.5 var(--font-sans); }
-.job-sizes output { color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
-.job-sizes label .slider { grid-column: 1 / -1; margin-block: -4px -6px; }
+.job-size { display: grid; grid-template-columns: 1fr auto; align-items: baseline; margin-top: 16px; font: 500 14.5px/1.5 var(--font-sans); }
+.job-size b { font-weight: 500; color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+.job-size .slider { grid-column: 1 / -1; margin-block: -4px -6px; }
+.job-sizes .job-result { display: none; }
 .job-sizes .slider input::-webkit-slider-thumb { border-color: var(--color-surface); }
 .job-sizes .slider input::-moz-range-thumb { border-color: var(--color-surface); }
-.job-sizes label small { grid-column: 1 / -1; font-size: 13px; font-weight: 400; color: var(--color-text-muted); }
+.job-size small { grid-column: 1 / -1; font-size: 13px; font-weight: 400; color: var(--color-text-muted); }
 .job-sizes .job-tokens { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--color-border); font-size: 13px; color: var(--color-text-muted); }
-:is(.job-sizes, .job-basis) a { white-space: nowrap; color: var(--color-leaf); text-decoration: underline; text-underline-offset: 3px; }
+.job-sizes a { white-space: nowrap; color: var(--color-leaf); text-decoration: underline; text-underline-offset: 3px; }
 .job-sizes a svg { display: inline; margin-left: 2px; vertical-align: -1px; }
 
 .job-table { margin-top: 32px; border-block: 1px solid var(--color-border); }
@@ -63,8 +70,13 @@
 @media (max-width: 1099px) {
   .job-basis { display: block; }
   .job-body { grid-template-columns: minmax(0, 1fr); }
-  .job-sizes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+  .job-chart, .job-sizes { grid-area: auto; }
+  /* The sizes open between the answer and the bars, so that both stay near the line that is moved. */
+  .job-sizes { display: none; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 32px; }
+  .job-sizes.is-open { display: grid; }
   .job-sizes-head, .job-sizes > p { grid-column: 1 / -1; }
+  .job-sizes .job-result { position: sticky; top: 76px; z-index: 1; display: flex; align-items: baseline; justify-content: space-between; margin: 10px -24px -6px; padding: 8px 24px; background: var(--color-surface); }
+  .job-result b { font: 600 20px/1.3 var(--font-display); font-variant-numeric: lining-nums; color: var(--color-text-primary); }
 }
 @media (max-width: 767px) {
   .job-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -75,18 +87,23 @@
   .job-chart { --job-columns: minmax(0, 1fr) 76px 84px; }
   .job-head, .job-chart li { column-gap: 8px; }
   .job-unit { text-align: right; }
-  .job-chart li { position: relative; min-height: 58px; padding-bottom: 14px; }
+  .job-chart li { position: relative; min-height: 62px; padding-bottom: 18px; }
   .job-track { position: static; container-type: normal; height: auto; text-align: right; }
-  .job-track > i { inset: auto 0 4px 0; height: 8px; }
+  /* Six pixels under its own name and far from the next one; the ground behind it shows how long a bar can be. */
+  .job-track > i { inset: auto 0 13px 0; height: 8px; border-radius: 0 3px 3px 0; background: var(--color-surface); }
   .job-track > i > i { border-radius: 0 3px 3px 0; }
+  .job-track > s { inset: auto 0 10px 0; height: 14px; }
+  .is-none .job-track > i { display: none; }
   .job-track > b { position: static; line-height: 1.4; transform: none; }
   .is-none .job-track { grid-column: 2 / -1; }
   .is-none .job-other { display: none; }
   .job-sizes { grid-template-columns: minmax(0, 1fr); margin-inline: -4px; padding: 20px 18px; }
+  .job-sizes .job-result { margin-inline: -18px; padding-inline: 18px; }
   .job-table table { font-size: 13px; }
   .job-table :is(th, td) { padding-left: 6px; }
   .job-table tbody :is(th, td) { white-space: nowrap; }
   .job-table thead span { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { .job-track > i > i, .job-track > b { transition: none; } }
-@media (scripting: none) { .job-tabs, .job-basis a, .job-sizes .slider, .job-move { display: none; } .job-order { visibility: hidden; } }
+@media (max-width: 379px) { .job-table :is(th, td) { padding-left: 4px; } .job-table table { font-size: 12.5px; letter-spacing: -.01em; } .job-table thead small { font-size: 11.5px; } }
+@media (prefers-reduced-motion: reduce) { :is(.job-track > i, .job-track > s) > i, .job-track > b { transition: none; } }
+@media (scripting: none) { .job-tabs, .job-basis button, .job-size .slider, .job-move { display: none; } .job-sizes { display: grid; } .job-order { visibility: hidden; } }

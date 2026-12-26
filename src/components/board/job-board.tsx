@@ -1,9 +1,10 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { Slider } from "@/components/ui/controls";
+import { keep, readKept } from "@/lib/kept-state";
 import type { BoardRow } from "@/lib/lineup/board";
 import { getProviderStyle } from "@/lib/provider-meta";
 import { PROVIDERS, type Provider } from "@/lib/providers";
@@ -34,6 +35,18 @@ export function JobBoard({ rows, names }: { rows: JobRow[]; names: Record<Provid
   const list = useRef<HTMLOListElement>(null), before = useRef(new Map<string, number>());
 
   const priced = price(rows, job, size), costs = priced.filter(usable).map((one) => one.cost), most = Math.max(0, ...costs), least = Math.min(...costs);
+  // The bars keep the scale of our example while the sizes are moved, or every bar would stay as long as it was. When an
+  // amount outgrows it the scale follows, and the thin mark of the example shows by how much.
+  const changed = sizes[key] !== undefined && job.sliders.some((one) => size[one.key] !== job.size[one.key]);
+  const example = new Map((changed ? price(rows, job, job.size) : priced).filter(usable).map((one) => [one.row.id, one.cost])), full = Math.max(most, ...example.values());
+  const [open, setOpen] = useState(false);
+  useBrowserLayoutEffect(() => {
+    const kept = readKept<{ key: string; sizes: Record<string, JobSize>; byLab: boolean; open: boolean }>("jobs");
+    if (!kept || !JOBS.some((one) => one.key === kept.key)) return;
+    setKey(kept.key); setSizes(kept.sizes); setByLab(kept.byLab); setOpen(kept.open);
+  }, []);
+  const touched = useRef(false);
+  useEffect(() => { if (touched.current) keep("jobs", { key, sizes, byLab, open }); touched.current = true; }, [key, sizes, byLab, open]);
   // By lab, the rows keep the order of the lineups. Models without an amount always come last.
   const shown = byLab ? priced : [...priced].sort((a, b) => Number(usable(b)) - Number(usable(a)) || (a.cost ?? 0) - (b.cost ?? 0));
 
@@ -57,9 +70,10 @@ export function JobBoard({ rows, names }: { rows: JobRow[]; names: Record<Provid
         {JOBS.map((one) => <button key={one.key} type="button" aria-pressed={one.key === key} onClick={() => one.key !== key && change(() => setKey(one.key))}>{one.tab}</button>)}
       </div>
       <p className="job-answer" role="status">{costs.length ? <>{job.doing(size)} costs <b>{money(least)}</b>{most > least && <> to <b>{money(most)}</b></>}{most > least && ", depending on the model"}.</> : "No price could be read just now."}</p>
-      {/* Beside the sizes this would say everything twice; above them, on a narrow screen, it is needed. */}
-      <p className="job-basis">Assumes {basis(job, size)}. <a href="#job-sizes">Change this</a></p>
+      {/* Beside the sizes this would say everything twice; on a narrow screen, where they are folded away, it is needed. */}
+      <p className="job-basis">Assumes {basis(job, size)}. <button type="button" aria-expanded={open} aria-controls="job-sizes" onClick={() => setOpen(!open)}>{open ? "Close" : "Change this"}</button></p>
       <div className="job-body">
+        <Sizes key={key} job={job} size={size} open={open} changed={changed} result={costs.length ? `${money(least)}${most > least ? ` to ${money(most)}` : ""}` : null} set={(next) => change(() => setSizes({ ...sizes, [key]: next }))} />
         <div className="job-chart">
           <div className="job-head">
             <div className="job-order" role="group" aria-label="Order">
@@ -69,16 +83,15 @@ export function JobBoard({ rows, names }: { rows: JobRow[]; names: Record<Provid
           </div>
           <ol ref={list} aria-label={`${job.doing(size)}, cost per model`}>
             {shown.map((one) => (
-              <li key={one.row.id} data-job-row={one.row.id} className={usable(one) ? undefined : "is-none"} style={{ ...getProviderStyle(one.row.provider), "--share": usable(one) && most > 0 ? Math.max(0.003, one.cost / most) : 0 } as CSSProperties}>
+              <li key={one.row.id} data-job-row={one.row.id} className={usable(one) ? undefined : "is-none"} style={{ ...getProviderStyle(one.row.provider), "--share": usable(one) && full > 0 ? Math.max(0.003, one.cost / full) : 0, "--was": full > 0 ? (example.get(one.row.id) ?? 0) / full : 0 } as CSSProperties}>
                 <Link href={`/models/${one.row.id}`} prefetch={false}><span className="provider-dot" aria-hidden /><span className="sr-only">{names[one.row.provider]}: </span>{one.row.name}</Link>
-                <span className="job-track"><i aria-hidden><i /></i><b><span className="sr-only">{whole}: </span>{amount(one)}</b></span>
+                <span className="job-track"><i aria-hidden><i /></i>{changed && usable(one) && <s aria-hidden><i /></s>}<b><span className="sr-only">{whole}: </span>{amount(one)}</b></span>
                 <span className="job-other">{usable(one) && <><span className="sr-only">{other.name}: </span>{amount(one, other.share)}</>}</span>
               </li>
             ))}
           </ol>
           <p className="job-note">Estimated from the list prices below. Thinking is billed as writing, and a request longer than a lab’s limit at its higher price.{job.size.view > 0 && " Text that is read again counts as a tenth of new text; the labs charge 2.5 to 10 percent for it."} Batch discounts, searches, other tools and taxes are not counted.</p>
         </div>
-        <Sizes key={key} job={job} size={size} set={(next) => change(() => setSizes({ ...sizes, [key]: next }))} />
       </div>
       <JobTable rows={rows} />
     </div>
@@ -86,24 +99,25 @@ export function JobBoard({ rows, names }: { rows: JobRow[]; names: Record<Provid
 }
 
 /** The assumptions behind the amounts. They are examples, so each one says so and can be moved. */
-function Sizes({ job, size, set }: { job: Job; size: JobSize; set: (size: JobSize) => void }) {
-  const changed = job.sliders.some(({ key }) => size[key] !== job.size[key]);
+function Sizes({ job, size, open, changed, result, set }: { job: Job; size: JobSize; open: boolean; changed: boolean; result: string | null; set: (size: JobSize) => void }) {
   const unit = (key: SizeKey) => (key === "steps" || key === "times" ? "" : ` ${job.unit}`);
   // Tokens are said in words and words in tokens, so that both kinds of reader know the size.
   const inTokens = (provider: Provider) => { const { fresh, written } = jobTokens(size, "words", provider); return `${n(rounded(fresh))} read and ${n(rounded(written))} written`; };
   const inWords = (tokens: number) => n(rounded((tokens * WORDS_PER_MILLION.claude.words) / 1_000_000));
   return (
-    <section className="job-sizes" id="job-sizes" aria-label="What we assume">
-      <div className="job-sizes-head"><h3>What we assume</h3><button type="button" hidden={!changed} onClick={() => set(job.size)}>Reset</button></div>
-      <p>An example, not a measurement. <span className="job-move">Move a line to match your own work.</span></p>
+    <section className={`job-sizes${open ? " is-open" : ""}`} id="job-sizes" aria-label="What we assume">
+      <div className="job-sizes-head"><h3>What we assume</h3><button type="button" hidden={!changed} onClick={(event) => { event.currentTarget.closest("section")?.querySelector("input")?.focus({ preventScroll: true }); set(job.size); }}>Reset</button></div>
+      <p>An example, not a measurement. <span className="job-move">{changed ? "The thin marks show what our example costs." : "Move a line to match your own work."}</span></p>
+      {/* On a narrow screen the answer above and the bars below are out of sight while a line is moved. */}
+      {result && <p className="job-result" aria-hidden><span>{job.amounts[0]}</span> <b>{result}</b></p>}
       {job.sliders.map(({ key, label, about }) => {
         const list = stops(job.size[key]), value = `${n(size[key])}${unit(key)}`;
         return (
-          <label key={key}>
-            <span>{label}</span><output>{value}</output>
-            <Slider share={list.indexOf(size[key]) / (list.length - 1)} min={0} max={list.length - 1} step={1} value={list.indexOf(size[key])} aria-valuetext={value} onChange={(event) => set({ ...size, [key]: list[Number(event.target.value)] })} />
-            <small>{about}</small>
-          </label>
+          <div key={key} className="job-size">
+            <span aria-hidden>{label}</span><b aria-hidden>{value}</b>
+            <Slider aria-label={label} aria-describedby={`job-about-${key}`} share={list.indexOf(size[key]) / (list.length - 1)} min={0} max={list.length - 1} step={1} value={list.indexOf(size[key])} aria-valuetext={value} onChange={(event) => set({ ...size, [key]: list[Number(event.target.value)] })} />
+            <small id={`job-about-${key}`}>{about}</small>
+          </div>
         );
       })}
       <p className="job-tokens">{job.unit === "words"
