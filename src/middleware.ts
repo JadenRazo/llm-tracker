@@ -37,7 +37,7 @@ const STATIC_ARTICLE_ROUTES = new Set<string>(JSON.parse(process.env.STATIC_ARTI
 export function isUnknownPath(pathname: string, articleRoutes = STATIC_ARTICLE_ROUTES): boolean {
   // Source-owned pages and extensionless metadata routes.
   // The rewrite destination must pass through, including internal proxy hops.
-  if ([HARD_404_TARGET, "/opengraph-image", "/icon.svg", "/rss.xml", "/subscribe", "/compare"].includes(pathname))
+  if ([HARD_404_TARGET, "/opengraph-image", "/icon.svg", "/rss.xml", "/subscribe", "/compare", "/history"].includes(pathname))
     return false;
   const segments = pathname.split("/").filter(Boolean);
 

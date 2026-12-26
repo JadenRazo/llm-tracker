@@ -1,19 +1,43 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { getProviderMeta, getProviderStyle } from "@/lib/provider-meta";
-import { COMPACT, SEASON_DAYS, WIDE, seasonPlot, type PlotSize, type Season } from "@/lib/season";
+import { FIRST_YEAR } from "@/lib/model-timeline";
+import { COMPACT, SEASON_DAYS, SPANS, WIDE, seasonDays, seasonPlot, spanHref, type PlotSize, type Season, type SpanKey } from "@/lib/season";
 import { SeasonTime } from "./season-time";
+import { SpanName } from "./span-name";
 import "./season.css";
 
 const LEAF = "M0 0C2.5-4.6 9-5.6 14 0 9 2.6 3.4 2.8 0 0Z";
+const LEAF_SIZE: Record<SpanKey, string> = { days: "", year: " scale(.8)", all: " scale(.62)" };
 const at = (t: number) => ({ "--at": t }) as CSSProperties;
+
+const SPAN_NAMES: Record<SpanKey, string> = { days: `${SEASON_DAYS} days`, year: "1 year", all: `Since ${FIRST_YEAR}` };
+/** What the height of a stem means. It is not the same in every span, so it stands beside the choice. */
+const MEANING: Record<SpanKey, string> = {
+  days: "A stem rises by one for every release of the lab’s coding tool. Rings are the models of today’s lineups.",
+  year: "A stem rises by one for every model the lab released. Rings mark the first of a new number, and today’s flagships.",
+  all: "A stem rises by one for every model the lab released. Rings mark the first of a new number, and today’s flagships.",
+};
+
+/** The time span is part of the address, so each choice is a link that works without JavaScript. */
+export function SeasonSpans({ span }: { span: SpanKey }) {
+  return (
+    <div className="season-spans">
+      <nav aria-label="Time span of the chart">
+        {SPANS.map((key) => <Link key={key} href={spanHref(key)} scroll={false} prefetch={false} aria-current={key === span ? "true" : undefined}><SpanName>{SPAN_NAMES[key]}</SpanName></Link>)}
+      </nav>
+      <p>{MEANING[span]}</p>
+    </div>
+  );
+}
 
 /** One drawing. Its stems and leaves follow --t, the share of the season that has passed. */
 function Drawing({ season, size, name }: { season: Season; size: PlotSize; name: "wide" | "compact" }) {
-  const plot = seasonPlot(season, size), box = `0 0 ${plot.width} ${plot.height}`;
+  const plot = seasonPlot(season, size), box = `0 0 ${plot.width} ${plot.height}`, tools = season.span === "days";
   const share = (x: number) => `${(x / plot.width) * 100}%`;
   return (
-    <div className={`season-plot is-${name}`} style={{ "--x0": share(plot.left), "--x1": share(plot.right), aspectRatio: `${plot.width} / ${plot.height}` } as CSSProperties}>
+    <div className={`season-plot is-${name}`} data-season-plot style={{ "--x0": share(plot.left), "--x1": share(plot.right), aspectRatio: `${plot.width} / ${plot.height}` } as CSSProperties}>
       <div className="season-stems">
         <svg viewBox={box} aria-hidden="true">
           {plot.stems.map((stem) => <path key={stem.provider} d={stem.path} style={getProviderStyle(stem.provider)} />)}
@@ -22,7 +46,7 @@ function Drawing({ season, size, name }: { season: Season; size: PlotSize; name:
       <svg viewBox={box} className="season-parts" aria-hidden="true">
         {plot.stems.map((stem) => (
           <g key={stem.provider} style={getProviderStyle(stem.provider)}>
-            {stem.leaves.map((leaf, i) => <g key={i} transform={`translate(${leaf.x} ${leaf.y}) rotate(${leaf.turn})`}><path className="season-leaf" d={LEAF} style={at(leaf.at)} /></g>)}
+            {stem.leaves.map((leaf, i) => <g key={i} transform={`translate(${leaf.x} ${leaf.y}) rotate(${leaf.turn})${LEAF_SIZE[season.span]}`}><path className="season-leaf" d={LEAF} style={at(leaf.at)} /></g>)}
             {stem.buds.map((bud) => (
               <g key={bud.id} transform={`translate(${bud.x} ${bud.y})`}>
                 {bud.label && Math.abs(bud.label.y - bud.y) >= 20 && <path className="season-lead" d={`M0 ${bud.label.above ? -9 : 9}L${bud.label.x - bud.x > 30 ? 12 : bud.label.x - bud.x < -30 ? -12 : 0} ${bud.label.y - bud.y + (bud.label.above ? 9 : -10)}`} style={at(bud.at)} />}
@@ -36,26 +60,28 @@ function Drawing({ season, size, name }: { season: Season; size: PlotSize; name:
       <ul className="season-ends">
         {plot.stems.map((stem) => (
           <li key={stem.provider} style={{ ...getProviderStyle(stem.provider), top: `${(stem.labelY / plot.height) * 100}%` }}>
-            <Link href={`/${stem.provider}/releases`}>
-              <span className="season-tool"><span className="provider-dot" aria-hidden />{name === "wide" ? stem.tool : getProviderMeta(stem.provider).label}</span>
-              <span className="season-count"><b data-season-count={stem.provider}>{stem.count}</b>{name === "wide" ? " releases" : ""}</span>
+            <Link href={tools ? `/${stem.provider}/releases` : `/history?lab=${stem.provider}`} prefetch={tools ? undefined : false}>
+              <span className="season-tool"><span className="provider-dot" aria-hidden />{name === "wide" ? stem.label : getProviderMeta(stem.provider).label}</span>
+              <span className="season-count"><b data-season-count={stem.provider}>{stem.count}</b>{name === "wide" ? (tools ? " releases" : " models") : ""}</span>
             </Link>
           </li>
         ))}
       </ul>
-      <ol className="season-months" aria-hidden="true">{plot.months.map((month) => <li key={month.label} style={{ left: share(month.x) }}>{month.label}</li>)}</ol>
+      <ol className="season-months" aria-hidden="true">{plot.ticks.map((tick) => <li key={tick.label} className={tick.x - plot.left < 4 ? "is-first" : undefined} style={{ left: share(tick.x) }}>{tick.label}</li>)}</ol>
     </div>
   );
 }
 
 export function SeasonChart({ season }: { season: Season }) {
-  const releases = season.labs.reduce((sum, lab) => sum + lab.releases.length, 0), launches = season.labs.reduce((sum, lab) => sum + lab.launches.length, 0);
+  const steps = season.labs.reduce((sum, lab) => sum + lab.steps.length, 0), rings = season.labs.reduce((sum, lab) => sum + lab.rings.length, 0);
+  const rest = season.span === "days" ? `${steps} stable releases and ${rings} new models in ${SEASON_DAYS} days.` : `${steps} models ${season.span === "year" ? "in one year" : `since ${FIRST_YEAR}`}.`;
   return (
-    <figure className="season" data-season>
+    // A new span is a new drawing: it grows again from its own start.
+    <figure key={season.span} className={`season is-${season.span}`} data-season style={{ "--days": season.days } as CSSProperties}>
       <Drawing season={season} size={WIDE} name="wide" />
       <Drawing season={season} size={COMPACT} name="compact" />
-      <SeasonTime season={season} rest={`${releases} stable releases and ${launches} new models in ${SEASON_DAYS} days.`} />
-      <figcaption>Each leaf is a stable release of the lab’s coding tool, each ring a model of its current lineup. A stem rises by one for every release.</figcaption>
+      <SeasonTime season={seasonDays(season)} rest={rest} />
+      <figcaption><Link href="/history" prefetch={false}>Every model by date, as a list <ArrowRight size={16} aria-hidden /></Link></figcaption>
     </figure>
   );
 }

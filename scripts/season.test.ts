@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import type { ListedModel } from "@/lib/model-catalog";
+import { byYear, dayOf, landmarks, timeline } from "@/lib/model-timeline";
+import type { Provider } from "@/lib/providers";
+import { COMPACT, SPANS, WIDE, dayAt, openDays, season, seasonDays, seasonPlot, snap, spanFrom, spanHref } from "@/lib/season";
+import { modelLabs } from "@/lib/season-read";
 
 const css = (file: string) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 /** The declarations of the first rule with exactly this selector. */
@@ -22,4 +27,90 @@ test("selected text stays dark on every page and can be read", () => {
   const [, back, ink] = rule(css("src/app/globals.css"), "::selection").match(/background:\s*(#[0-9a-f]{6});\s*color:\s*(#[0-9a-f]{6})/)!;
   assert.ok(luminance(back) < .15, `the selection box ${back} is bright`);
   assert.ok(contrast(back, ink) >= 4.5, `${ink} on ${back} is ${contrast(back, ink).toFixed(2)}`);
+});
+
+const NOW = new Date("2026-12-26T09:30:00Z"), TODAY = "2026-12-26";
+const listed = (id: string, provider: Provider, displayName: string, releasedOn: string | null, status: string | null = null): ListedModel => ({ id, provider, displayName, releasedOn, status, capabilities: null, firstSeenAt: null, contextWindow: null, available: true, apiId: id });
+const LISTED = [
+  listed("one", "openai", "GPT-1", "2018-06-11"), listed("three", "openai", "GPT-3 (davinci)", "2020-06-11"), listed("four-32k", "openai", "GPT-4 32K", "2023-03-14"), listed("four", "openai", "GPT-4", "2023-03-14"),
+  listed("image", "openai", "GPT-Image-7", "2024-01-01"), listed("next", "openai", "GPT-Next", "2026-12-21", "Announced"), listed("four-1", "openai", "GPT-4.1", "2026-10-02"),
+  listed("opus", "claude", "Claude 3 Opus", "2024-03-04"), listed("opus-4", "claude", "Claude Opus 4", "2025-05-22", "Retired Jan 5, 2026"), listed("late", "claude", "Claude 9", "2027-01-01"),
+  listed("live", "gemini", "Gemini 3.5 Live", "2026-06"), listed("this-month", "gemini", "Gemini 4", "2026-12"), listed("twin-a", "gemini", "Twin", "2026-05-07"), listed("twin-b", "gemini", "Twin", "2026-03-03"), listed("no-date", "gemini", "Undated", null),
+];
+const KNOWN = timeline(LISTED, TODAY);
+const spanOf = (span: "year" | "all") => season(span, modelLabs(KNOWN, [], NOW), NOW);
+const lab = <T extends { provider: Provider }>(labs: T[], provider: Provider) => labs.find((one) => one.provider === provider)!;
+
+test("the list of models keeps what is missing apart and never dates the future", () => {
+  assert.deepEqual(KNOWN.undated.map((model) => model.id), ["no-date"]);
+  assert.equal(KNOWN.models.some((model) => model.id === "late"), false, "a planned date is not a release");
+  assert.deepEqual(KNOWN.models.slice(0, 2).map((model) => model.id), ["this-month", "next"], "newest first, and a month counts up to today");
+  assert.deepEqual(KNOWN.models.filter((model) => model.id.startsWith("twin")).map((model) => model.name), ["Twin (twin-a)", "Twin (twin-b)"], "two models with one name can be told apart");
+  assert.equal(dayOf("2026-06", TODAY), "2026-06-30");
+  assert.equal(dayOf("2026-12", TODAY), TODAY);
+});
+
+test("years run without a gap and count only what was released", () => {
+  const years = byYear(KNOWN.models, 2026);
+  assert.deepEqual(years.map((year) => year.year), [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018]);
+  assert.equal(years.find((year) => year.year === 2021)!.count, 0);
+  assert.equal(years[0].count, 5, "the announced model is listed, not counted");
+  assert.equal(years[0].days.flatMap((day) => day.models).length, 6);
+});
+
+test("landmarks are the first model of each number, found in the names", () => {
+  assert.deepEqual(landmarks(KNOWN.models.filter((model) => model.provider === "openai")).map((mark) => [mark.name, mark.id]), [["GPT-1", "one"], ["GPT-3", "three"], ["GPT-4", "four"]]);
+  assert.deepEqual(landmarks(KNOWN.models.filter((model) => model.provider === "claude")).map((mark) => mark.name), ["Claude 3", "Claude Opus 4"]);
+  assert.deepEqual(landmarks([]), []);
+});
+
+test("each time span has its own address and an unknown one is the 90 days", () => {
+  assert.deepEqual(SPANS.map(spanHref), ["/", "/?span=year", "/?span=all"]);
+  for (const span of SPANS) assert.equal(spanFrom(new URL(spanHref(span), "https://example.com").searchParams.get("span") ?? undefined), span);
+  assert.equal(spanFrom("forever"), "days");
+  assert.equal(spanFrom(["all", "year"]), "days");
+});
+
+test("a year holds 365 days up to today, and everything starts with the year of the first model", () => {
+  const year = spanOf("year"), all = spanOf("all");
+  assert.deepEqual([year.from, year.to, year.days], ["2025-12-27T00:00:00.000Z", "2026-12-27T00:00:00.000Z", 365]);
+  assert.equal(all.from, "2018-01-01T00:00:00.000Z");
+  assert.deepEqual(year.labs.map((one) => one.steps.length), [0, 1, 4]);
+  assert.deepEqual(all.labs.map((one) => one.steps.length), [2, 6, 4], "an announced and an undated model lift no stem");
+});
+
+test("the slider counts a model from its own day on, and the last day is today", () => {
+  const days = seasonDays(spanOf("all")), four = lab(days.labs, "openai").steps.find((step) => step.id === "four")!;
+  assert.equal(dayAt(days, four.v), "2023-03-14");
+  assert.equal(dayAt(days, days.days), TODAY);
+  assert.equal(lab(days.labs, "openai").steps.filter((step) => step.v <= four.v).length, 4);
+  assert.equal(lab(days.labs, "openai").steps.filter((step) => step.v <= four.v - 1).length, 2);
+  assert.equal(lab(days.labs, "gemini").steps.find((step) => step.id === "live")!.month, true);
+  const open = openDays(days);
+  assert.equal(new Set(open).size, open.length);
+  assert.equal(snap(four.v + 5, open, 7), four.v);
+  assert.equal(snap(four.v + 9, open, 7), four.v + 9);
+  assert.equal(snap(100, [], 7), 100);
+});
+
+test("a stem ends at its count, starts with its first release and draws one leaf for each", () => {
+  for (const size of [WIDE, COMPACT]) for (const span of ["year", "all"] as const) {
+    const plot = seasonPlot(spanOf(span), size), stem = lab(plot.stems, "openai");
+    for (const one of plot.stems) assert.equal(one.leaves.length, one.count);
+    const most = Math.max(...plot.stems.map((one) => one.count));
+    assert.equal(stem.end.y, Math.round((plot.ground - (stem.count / most) * (plot.ground - size.top)) * 10) / 10);
+    for (const bud of plot.stems.flatMap((one) => one.buds)) if (bud.label) assert.ok(bud.label.x > 0 && bud.label.x < size.width && bud.label.y > 0 && bud.label.y < plot.ground, `${bud.name} stands outside the drawing`);
+    assert.equal(new Set(plot.ticks.map((tick) => tick.label)).size, plot.ticks.length);
+  }
+  const plot = seasonPlot(spanOf("all"), WIDE), claude = Number(lab(plot.stems, "claude").path.match(/^M([\d.]+)/)![1]);
+  assert.ok(claude > plot.left + (plot.right - plot.left) * .6, "no stem before the first model of a lab");
+  assert.deepEqual(plot.ticks.map((tick) => tick.label), ["2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026"]);
+});
+
+test("90 days count the tool's releases once each and leave older ones out", () => {
+  const at = ["2026-12-26T09:00:00Z", "2026-12-26T09:00:00Z", "2026-09-28T00:00:00Z", "2026-09-27T23:59:00Z"].map((iso, i) => ({ name: ["2.0.1", "2.0.1", "1.0.1", "1.0.0"][i], at: new Date(iso).toISOString() }));
+  const days = season("days", [{ provider: "claude", label: "Tool", steps: at, rings: [{ id: "m", name: "M", on: TODAY, flagship: true }] }], NOW);
+  assert.deepEqual(days.labs[0].steps.map((step) => step.name), ["1.0.1", "2.0.1"]);
+  assert.deepEqual(seasonDays(days).labs[0].steps.map((step) => step.v), [1, 90]);
+  assert.deepEqual(seasonDays(days).labs[0].rings, [{ v: 90, name: "M", id: "m" }]);
 });

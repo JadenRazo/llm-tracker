@@ -6,6 +6,7 @@ export function Footer() {
       <div>
         <nav aria-label="More">
           <Link href="/compare">Compare models</Link>
+          <Link href="/history">Every model by date</Link>
           <Link href="/subscribe">Subscribe</Link>
           {/* /api/health is a route handler, not a page, so next/link does not
               apply. Labelled "Status JSON", not "API": it is a liveness probe,

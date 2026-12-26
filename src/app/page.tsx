@@ -21,7 +21,8 @@ import { LineupSourceNote } from "@/components/lineup/source-note";
 import { TaskGuide } from "@/components/lineup/task-guide";
 import { getLineup } from "@/lib/lineup/read";
 import { readSeason } from "@/lib/season-read";
-import { SeasonChart } from "@/components/season/season-chart";
+import { spanFrom, type SpanKey } from "@/lib/season";
+import { SeasonChart, SeasonSpans } from "@/components/season/season-chart";
 import { formatDay, lineupModels, lineupView, taskGuidance } from "@/lib/lineup/view";
 
 export const metadata: Metadata = {
@@ -93,7 +94,8 @@ async function loadCrossProviderFeed(): Promise<LoadResult<Event>> {
 
 // Sent whole, without Suspense or a loading.tsx: a placeholder is swapped by
 // script, so without JavaScript the page would stay empty.
-export default function HomePage() {
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ span?: string | string[] }> }) {
+  const span = spanFrom((await searchParams).span);
   const now = new Date();
   const asOf = now.toISOString().slice(0, 10);
   return (
@@ -104,7 +106,8 @@ export default function HomePage() {
           <p>Everything Claude, OpenAI and Gemini ship, read from their own sources. See what changed, then find the model that fits your work.</p>
           <div className="season-hero-actions"><Link href="/compare" className="frontier-button">Compare models <ArrowRight size={18} aria-hidden /></Link><a href="#latest-updates" className="frontier-secondary">Latest updates</a></div>
         </div>
-        <SeasonPanel />
+        <SeasonSpans span={span} />
+        <SeasonPanel span={span} />
       </section>
       <FrontierOpening asOf={asOf} />
       <div className="frontier-updates-heading" id="latest-updates"><h2 id="activity-heading">Latest updates</h2><Link href="/subscribe" className="intro-subscribe"><Rss size={16} aria-hidden />Follow the feed <ArrowUpRight size={16} aria-hidden /></Link></div>
@@ -113,8 +116,8 @@ export default function HomePage() {
   );
 }
 
-async function SeasonPanel() {
-  const season = await readSeason(await getLineup());
+async function SeasonPanel({ span }: { span: SpanKey }) {
+  const season = await readSeason(span, await getLineup());
   return season ? <SeasonChart season={season} /> : <DataUnavailable what="The release history" />;
 }
 

@@ -82,6 +82,21 @@ Left out on purpose:
   native-audio models;
 - models offered only to selected partners without a public page.
 
+## Where it is drawn
+
+`/history` lists every dated model by day (`src/lib/model-timeline.ts`). The home
+chart draws the same list over one year (`/?span=year`) and over everything on
+record (`/?span=all`): one leaf per model, and a stem that rises by one for each.
+Its first view, 90 days, counts something else: releases of the coding tools.
+
+- A model that was only announced is listed as such and never counted.
+- A date with only a month stands at the end of that month, because only then is
+  the model certain to be out, and the page says that the day was not published.
+- The named rings are the first model of every new number of a lab ("GPT-4",
+  "Claude 3") and today's flagships. A rule finds them in the names; there is no
+  list to maintain.
+- A model without a date is named at the end of `/history`, not placed.
+
 ## Changing it
 
 1. Read the provider's changelog and deprecation page:

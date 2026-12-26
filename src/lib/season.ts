@@ -1,24 +1,33 @@
-// The growing chart on the home page: every stable release of each lab's coding
-// tool and every model of its current lineup over the last 90 days. Pure: no
-// database and no React, so the drawing can be tested with plain values.
+// The growing chart on the home page. Pure: no database and no React, so the
+// drawing can be tested with plain values.
 //
-// The height of a stem is a count, not a judgement: it rises by one for every
-// stable release. Times run from left to right and all stems start at zero.
+// The height of a stem is a count, not a judgement. Over 90 days it rises by one
+// for every stable release of the lab's coding tool; over a year, or over
+// everything on record, by one for every model the lab released. Times run from
+// left to right and all stems start at zero.
 
 import type { Provider } from "@/lib/providers";
 
-export const SEASON_DAYS = 90;
-const DAY = 86_400_000;
+export const SPANS = ["days", "year", "all"] as const;
+export type SpanKey = (typeof SPANS)[number];
+export const spanFrom = (value: string | string[] | undefined): SpanKey => (value === "year" || value === "all" ? value : "days");
+export const spanHref = (span: SpanKey) => (span === "days" ? "/" : `/?span=${span}`);
 
-export interface SeasonRelease { version: string; at: string }
-export interface SeasonLaunch { id: string; name: string; on: string; flagship: boolean }
-export interface SeasonLab { provider: Provider; tool: string; releases: SeasonRelease[]; launches: SeasonLaunch[] }
-export interface Season { from: string; to: string; labs: SeasonLab[] }
+export const SEASON_DAYS = 90;
+const YEAR_DAYS = 365, DAY = 86_400_000;
+
+/** One thing that lifts a stem by one: a tool release, or a model when it has an ID. */
+export interface Step { name: string; at: string; id?: string; /** Only the month was published. */ month?: true }
+/** A model drawn as a ring, with its name where there is room. */
+export interface Ring { id: string; name: string; on: string; flagship: boolean }
+export interface SeasonLab { provider: Provider; label: string; steps: Step[]; rings: Ring[] }
+/** From midnight to midnight, UTC, so that day n of the slider ends at from + n days. */
+export interface Season { span: SpanKey; from: string; to: string; days: number; labs: SeasonLab[] }
 
 export interface Leaf { x: number; y: number; turn: number; at: number }
 export interface Bud { id: string; name: string; x: number; y: number; at: number; flagship: boolean; label: { x: number; y: number; above: boolean } | null }
-export interface Stem { provider: Provider; tool: string; path: string; leaves: Leaf[]; buds: Bud[]; end: { x: number; y: number }; labelY: number; count: number }
-export interface SeasonPlot { width: number; height: number; left: number; right: number; ground: number; stems: Stem[]; months: { x: number; label: string }[] }
+export interface Stem { provider: Provider; label: string; path: string; leaves: Leaf[]; buds: Bud[]; end: { x: number; y: number }; labelY: number; count: number }
+export interface SeasonPlot { width: number; height: number; left: number; right: number; ground: number; stems: Stem[]; ticks: { x: number; label: string }[] }
 export interface PlotSize { width: number; height: number; left: number; right: number; top: number; bottom: number; labels: "all" | "flagships"; letter: number; endGap: number }
 
 export const WIDE: PlotSize = { width: 1112, height: 392, left: 14, right: 168, top: 54, bottom: 14, labels: "all", letter: 7, endGap: 46 };
@@ -27,18 +36,51 @@ export const COMPACT: PlotSize = { width: 400, height: 318, left: 10, right: 86,
 const round = (n: number) => Math.round(n * 10) / 10;
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
 
-/** Keeps only what lies inside the window, oldest first, and one entry per version. */
-export function season(labs: SeasonLab[], now: Date): Season {
-  const to = now.getTime(), from = to - SEASON_DAYS * DAY;
-  const inside = (iso: string) => { const at = Date.parse(iso); return at >= from && at <= to; };
+/** Keeps only what lies inside the window, oldest first, and one entry per release. */
+export function season(span: SpanKey, labs: SeasonLab[], now: Date): Season {
+  const to = Date.parse(now.toISOString().slice(0, 10)) + DAY;
+  const first = Math.min(to, ...labs.flatMap((lab) => lab.steps.map((step) => Date.parse(step.at))));
+  const from = span === "all" ? Date.UTC(new Date(first).getUTCFullYear(), 0, 1) : to - (span === "days" ? SEASON_DAYS : YEAR_DAYS) * DAY;
+  const inside = (iso: string) => { const at = Date.parse(iso); return at >= from && at < to; };
   return {
-    from: new Date(from).toISOString(), to: now.toISOString(),
+    span, from: new Date(from).toISOString(), to: new Date(to).toISOString(), days: Math.round((to - from) / DAY),
     labs: labs.map((lab) => ({
       ...lab,
-      releases: [...new Map(lab.releases.filter((r) => inside(r.at)).sort((a, b) => b.at.localeCompare(a.at)).map((r) => [r.version, r])).values()].reverse(),
-      launches: lab.launches.filter((l) => inside(l.on)).sort((a, b) => a.on.localeCompare(b.on)),
+      steps: [...new Map(lab.steps.filter((step) => inside(step.at)).sort((a, b) => b.at.localeCompare(a.at)).map((step) => [step.id ?? step.name, step])).values()].reverse(),
+      rings: lab.rings.filter((ring) => inside(ring.on)).sort((a, b) => a.on.localeCompare(b.on)),
     })),
   };
+}
+
+/** What the slider needs: every step and ring at the slider's value for its day, 1 to `days`. */
+export interface SeasonDays { span: SpanKey; from: string; days: number; labs: { provider: Provider; label: string; steps: DayStep[]; rings: DayStep[] }[] }
+export interface DayStep { v: number; name: string; id?: string; month?: true }
+
+export function seasonDays({ span, from, days, labs }: Season): SeasonDays {
+  const v = (iso: string) => Math.floor((Date.parse(iso) - Date.parse(from)) / DAY) + 1;
+  return {
+    span, from, days,
+    labs: labs.map(({ provider, label, steps, rings }) => ({
+      provider, label, steps: steps.map((step) => ({ v: v(step.at), name: step.name, ...(step.id && { id: step.id }), ...(step.month && { month: step.month }) })),
+      // Over a longer span every ring is one of the steps already.
+      rings: span === "days" ? rings.map((ring) => ({ v: v(ring.on), name: ring.name, id: ring.id })) : [],
+    })),
+  };
+}
+
+/** The day a slider value stands for: value n is the end of the n-th day. */
+export const dayAt = ({ from }: Pick<SeasonDays, "from">, value: number) => new Date(Date.parse(from) + (Math.max(1, value) - 1) * DAY).toISOString().slice(0, 10);
+
+/** Where the list of every model shows that day. */
+export const dayAnchor = (day: string) => `/history#d-${day}`;
+
+/** The slider values on which something was released, in order. */
+export const openDays = ({ labs }: SeasonDays) => [...new Set(labs.flatMap((lab) => [...lab.steps, ...lab.rings].map((step) => step.v)))].sort((a, b) => a - b);
+
+/** `value` itself, or the nearest day with a release when one lies within `reach` days: on a long span one pixel is several days. */
+export function snap(value: number, open: readonly number[], reach: number): number {
+  const near = open.reduce((best, day) => (Math.abs(day - value) < Math.abs(best - value) ? day : best), Infinity);
+  return Math.abs(near - value) <= reach ? near : value;
 }
 
 /** A smooth curve that never falls between two counts (monotone cubic, Fritsch and Carlson). */
@@ -71,25 +113,37 @@ const monthName = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "
 type Box = { x: number; y: number; w: number; h: number };
 const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 
-export function seasonPlot({ from, to, labs }: Season, size: PlotSize): SeasonPlot {
-  const start = Date.parse(from), span = Date.parse(to) - start, x0 = size.left, x1 = size.width - size.right, ground = size.height - size.bottom;
-  const at = (iso: string) => clamp((Date.parse(iso) - start) / span, 0, 1), x = (t: number) => x0 + t * (x1 - x0);
-  const most = Math.max(1, ...labs.map((lab) => lab.releases.length));
-  const rise = (count: number) => ground - (count / most) * (ground - size.top);
-  const KNOTS = 15;
+/** How the drawing is cut for each span. A longer one has more counts, so its curve gets more points and its leaves are smaller. */
+const DRAWN = { days: { knots: 15, tightKnots: 15 }, year: { knots: 26, tightKnots: 26 }, all: { knots: 60, tightKnots: 36 } } as const;
+/** Leaves that open on the same day fan out from one point. */
+const FAN = [-48, 42, -84, 78, -20, 16];
+/** Above this, a name would cover something; its ring then stands alone. */
+const CROWDED = 190, CROWDED_TIGHT = 40;
 
-  const curves = labs.map((lab) => monotone(Array.from({ length: KNOTS + 1 }, (_, i) => {
-    const t = i / KNOTS;
-    return { x: x(t), y: rise(i === 0 ? 0 : lab.releases.filter((r) => at(r.at) <= t).length) };
-  })));
+export function seasonPlot({ span: kind, from, to, labs }: Season, size: PlotSize): SeasonPlot {
+  const start = Date.parse(from), span = Date.parse(to) - start, x0 = size.left, x1 = size.width - size.right, ground = size.height - size.bottom;
+  const at = (iso: string) => clamp((Date.parse(iso.length === 10 ? `${iso}T12:00:00Z` : iso) - start) / span, 0, 1), x = (t: number) => x0 + t * (x1 - x0);
+  const most = Math.max(1, ...labs.map((lab) => lab.steps.length));
+  const rise = (count: number) => ground - (count / most) * (ground - size.top);
+  const tight = size.labels === "flagships", KNOTS = DRAWN[kind][tight ? "tightKnots" : "knots"];
+
+  const curves = labs.map((lab) => {
+    const points = Array.from({ length: KNOTS + 1 }, (_, i) => {
+      const t = i / KNOTS;
+      return { x: x(t), y: rise(i === 0 ? 0 : lab.steps.filter((step) => at(step.at) <= t).length) };
+    });
+    // A lab that starts years later has no stem before that.
+    const sprout = Math.max(0, points.findIndex((point) => point.y < ground) - 1);
+    return monotone(points.slice(Math.min(sprout, KNOTS - 1)));
+  });
 
   // Names of new models: a free place near its ring, away from other names, stems, rings and lead lines.
-  const taken: Box[] = labs.flatMap((lab, i) => lab.launches.map((launch) => { const bx = x(at(launch.on)); return { x: bx - 9, y: curves[i].y(bx) - 9, w: 18, h: 18 }; }));
-  const place = (stem: number, bx: number, by: number, name: string): Bud["label"] => {
-    const w = name.length * size.letter + 6, tight = size.labels === "flagships", h = tight ? 12 : 18;
+  const taken: Box[] = labs.flatMap((lab, i) => lab.rings.map((ring) => { const bx = x(at(ring.on)); return { x: bx - 9, y: curves[i].y(bx) - 9, w: 18, h: 18 }; }));
+  const place = (stem: number, bx: number, by: number, name: string, flagship: boolean): Bud["label"] => {
+    const w = name.length * size.letter + 6, h = tight ? 12 : 18;
     // On a phone a name may sit right under its ring, between the lowest stem and the ground.
-    const options = [...(tight ? [16, -20] : []), -28, 30, -46, 48, -64, 66, -84, 86, -106, -130].flatMap((dy) => [0, -w * 0.25, w * 0.25, -w * 0.5, w * 0.5].map((dx) => {
-      const cx = clamp(bx + dx, x0 + w / 2 - 6, x1 - w / 2 + size.right * 0.3), box = { x: cx - w / 2, y: by + dy - h / 2, w, h };
+    const options = [...(tight ? [16, -20] : []), -28, 30, -46, 48, -64, 66, -84, 86, -106, -130, ...(kind === "all" && !tight ? [-152, -176, -200, -224] : [])].flatMap((dy) => [0, -w * 0.25, w * 0.25, -w * 0.5, w * 0.5].map((dx) => {
+      const cx = clamp(bx + dx, x0 + w / 2 - 6, x1 - w / 2 + (kind === "days" ? size.right * 0.3 : 0)), box = { x: cx - w / 2, y: by + dy - h / 2, w, h };
       const outside = box.y < 0 || box.y + h > ground - (tight ? 1 : 5);
       const onStems = curves.reduce((sum, curve, i) => sum + [0, 0.17, 0.33, 0.5, 0.67, 0.83, 1].filter((f) => {
         const y = curve.y(clamp(box.x + f * w, x0, x1));
@@ -97,39 +151,50 @@ export function seasonPlot({ from, to, labs }: Season, size: PlotSize): SeasonPl
       }).length, 0);
       // The line from the ring to the name, as small steps.
       const lean = clamp(cx - bx, -12, 12), steps = (Math.abs(dy) < 20 ? [] : [0.2, 0.4, 0.6, 0.8, 1]).map((f) => ({ x: bx + lean * f - 2, y: by + Math.sign(dy) * (11 + (Math.abs(dy) - 21) * f) - 2, w: 4, h: 4 }));
-      const crossed = steps.filter((step) => taken.some((other) => Math.abs(other.x + 9 - bx) > 0.5 && overlap(step, other) > 0)).length
+      const crossed = steps.filter((step) => taken.some((other) => !(Math.abs(other.x + 9 - bx) < 0.5 && Math.abs(other.y + 9 - by) < 0.5) && overlap(step, other) > 0)).length
         + curves.filter((curve, i) => i !== stem && (curve.y(bx) - by) * Math.sign(dy) > 0 && Math.abs(curve.y(bx) - by) < Math.abs(dy)).length;
       const cost = (outside ? 1e4 : 0) + taken.reduce((sum, other) => sum + overlap(box, other), 0) * 4 + onStems * 60 + crossed * 45 + Math.abs(dy) * 0.6 + Math.abs(dx) * 0.05;
       return { cost, box, steps, label: { x: round(cx), y: round(by + dy), above: dy < 0 } };
     }));
     const best = options.reduce((a, b) => (b.cost < a.cost ? b : a));
+    if (kind !== "days" && best.cost > (tight ? CROWDED_TIGHT : CROWDED) * (flagship ? 2 : 1)) return null;
     taken.push({ x: best.box.x - 5, y: best.box.y - 2, w: best.box.w + 10, h: best.box.h + 4 }, ...best.steps);
     return best.label;
   };
 
   const stems: Stem[] = labs.map((lab, i) => {
-    const curve = curves[i];
-    const leaves = lab.releases.map((release, n) => {
-      const t = at(release.at), lx = x(t), y = curve.y(lx), slope = Math.atan2(curve.y(Math.min(x1, lx + 3)) - curve.y(Math.max(x0, lx - 3)), 6) * 180 / Math.PI;
-      return { x: round(lx), y: round(y), turn: Math.round(slope + (n % 2 ? 42 : -48)), at: Math.round(t * 1000) / 1000 };
+    const curve = curves[i], onDay = new Map<string, number>();
+    const leaves = lab.steps.map((step, n) => {
+      const t = at(step.at), lx = x(t), y = curve.y(lx), slope = Math.atan2(curve.y(Math.min(x1, lx + 3)) - curve.y(Math.max(x0, lx - 3)), 6) * 180 / Math.PI;
+      const same = onDay.get(step.at) ?? 0;
+      onDay.set(step.at, same + 1);
+      return { x: round(lx), y: round(y), turn: Math.round(slope + (kind === "days" ? (n % 2 ? 42 : -48) : FAN[(same + onDay.size) % FAN.length])), at: Math.round(t * 1e4) / 1e4 };
     });
-    return { provider: lab.provider, tool: lab.tool, path: curve.path, leaves, buds: [], end: { x: round(x1), y: round(curve.y(x1)) }, labelY: 0, count: lab.releases.length };
+    return { provider: lab.provider, label: lab.label, path: curve.path, leaves, buds: [], end: { x: round(x1), y: round(curve.y(x1)) }, labelY: 0, count: lab.steps.length };
   });
-  labs.forEach((lab, i) => {
-    stems[i].buds = [...lab.launches].sort((a, b) => Number(b.flagship) - Number(a.flagship)).map((launch) => {
-      const t = at(launch.on), bx = x(t), by = curves[i].y(bx);
-      const label = size.labels === "all" || launch.flagship ? place(i, bx, by, launch.name) : null;
-      return { id: launch.id, name: launch.name, x: round(bx), y: round(by), at: Math.round(t * 1000) / 1000, flagship: launch.flagship, label };
+  // The tallest stem is named first: its names stand on free ground, and the others take what is left.
+  labs.map((lab, i) => ({ lab, i })).sort((a, b) => (kind === "days" ? 0 : stems[a.i].end.y - stems[b.i].end.y)).forEach(({ lab, i }) => {
+    stems[i].buds = [...lab.rings].sort((a, b) => Number(b.flagship) - Number(a.flagship)).map((ring) => {
+      const t = at(ring.on), bx = x(t), by = curves[i].y(bx);
+      const label = kind !== "days" || size.labels === "all" || ring.flagship ? place(i, bx, by, ring.name, ring.flagship) : null;
+      return { id: ring.id, name: ring.name, x: round(bx), y: round(by), at: Math.round(t * 1e4) / 1e4, flagship: ring.flagship, label };
     });
   });
   // The names at the right end keep a fixed distance, however close the stems end.
   [...stems].sort((a, b) => b.end.y - a.end.y).reduce((below, stem) => (stem.labelY = round(Math.min(stem.end.y, below - size.endGap))), ground + size.endGap - 20);
 
-  const months: SeasonPlot["months"] = [];
-  const first = new Date(start);
-  for (let m = 1; m <= 4; m++) {
-    const day = Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + m, 1);
-    if (day < start + span - 4 * DAY) months.push({ x: round(x((day - start) / span)), label: monthName.format(day) });
+  return { width: size.width, height: size.height, left: x0, right: x1, ground, stems, ticks: ticks(kind, start, span, tight).map((tick) => ({ x: round(x(tick.at)), label: tick.label })) };
+}
+
+/** The first day of each month, or of each year, with room between two names. */
+function ticks(kind: SpanKey, start: number, span: number, tight: boolean): { at: number; label: string }[] {
+  const first = new Date(start), year = first.getUTCFullYear(), found: { at: number; label: string }[] = [];
+  const add = (day: number, label: string) => { if (day >= start && day < start + span * (kind === "days" ? .955 : tight ? .97 : .985)) found.push({ at: (day - start) / span, label }); };
+  if (kind === "all") for (let y = year; Date.UTC(y, 0, 1) < start + span; y += tight ? 2 : 1) add(Date.UTC(y, 0, 1), String(y));
+  // January carries the year, so a reader knows where one ends.
+  else for (let m = 1; m <= 12; m++) {
+    const day = new Date(Date.UTC(year, first.getUTCMonth() + m, 1)), january = day.getUTCMonth() === 0;
+    if (kind === "days" || !tight || day.getUTCMonth() % 3 === 0) add(day.getTime(), kind === "year" && january ? String(day.getUTCFullYear()) : monthName.format(day));
   }
-  return { width: size.width, height: size.height, left: x0, right: x1, ground, stems, months };
+  return found;
 }

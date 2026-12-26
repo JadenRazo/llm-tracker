@@ -140,6 +140,7 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
             Models
           </Link>
           <Link href="/compare" aria-current={pathname === "/compare" ? "page" : undefined} className={clsx("overview-link", pathname === "/compare" && "is-current")}>Compare</Link>
+          <Link href="/history" aria-current={pathname === "/history" ? "page" : undefined} className={clsx("overview-link", pathname === "/history" && "is-current")}>History</Link>
           {providerLinks()}
         </div>
         <Link
@@ -220,6 +221,7 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
             Models
           </Link>
           <Link href="/compare" onClick={() => setOpen(false)} aria-current={pathname === "/compare" ? "page" : undefined} className="mobile-overview">Compare models</Link>
+          <Link href="/history" onClick={() => setOpen(false)} aria-current={pathname === "/history" ? "page" : undefined} className="mobile-overview">Every model by date</Link>
           {providerLinks(true)}
           <p className="mb-2 mt-6 text-ui-sm text-[var(--color-text-muted)]">
             Explore {getProviderMeta(linkProvider).label}
