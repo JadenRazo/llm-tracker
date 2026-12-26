@@ -1,6 +1,7 @@
 "use client";
 
 import { Select } from "@/components/ui/controls";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { UpdateDays } from "@/components/updates/update-days";
@@ -129,8 +130,17 @@ export function ActivityFeed({ items, today }: { items: ActivityItem[]; today: s
       ) : null}
       <p className="feed-footnote">
         A recent selection from each provider, newest first. Related CLI
-        releases are grouped. Open a provider’s changelog for more history.
+        releases are grouped.
       </p>
+      <nav className="feed-older" aria-label="Older updates">
+        <span>Everything older:</span>
+        {PROVIDERS.map((p) => (
+          <Link key={p} href={`/${p}/changelog`} prefetch={false} style={getProviderStyle(p)}>
+            <span className="provider-dot" aria-hidden />
+            {getProviderMeta(p).label} changelog
+          </Link>
+        ))}
+      </nav>
     </div>
   );
 }

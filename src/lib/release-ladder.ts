@@ -42,13 +42,12 @@ export interface GroupView {
   entries: EntryView[];
 }
 
-/** Version groups shown, and rows read from each source. Claude Code ships several releases a week, so 50 versions is
- * roughly the last two months; older releases are one click away on npm and GitHub. */
-export const MAX_VERSIONS = 50;
+/** Version groups on one page. All stored versions have a page; only the notes of the page shown are read. */
+export const VERSIONS_PER_PAGE = 15;
 /** Characters of each note that the page's query reads. */
 export const RELEASE_NOTE_CHARS = 6000;
 /**
- * Bytes that the page's stored text may add to the response, counted by pageCost. With the fixed markup of at most 150
+ * Bytes that the page's stored text may add to the response, counted by pageCost. With the fixed markup of its
  * entries this keeps the whole page near 2 MB at worst: a third of the limit, because the function's adapter may
  * encode the body again on the way out.
  */

@@ -1079,6 +1079,10 @@ input[type="checkbox"] {
   color: var(--color-text-muted);
   max-width: 66ch;
 }
+.feed-older { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; margin-top: 6px; font: 500 15px/1.4 var(--font-sans); }
+.feed-older > span { color: var(--color-text-muted); font-weight: 400; }
+.feed-older a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+@media (hover: hover) { .feed-older a:hover { color: var(--provider-accent); } }
 .overview-sidebar {
   min-width: 0;
 }
@@ -1425,7 +1429,18 @@ input[type="checkbox"] {
 .release-entry li { position: relative; padding-left: 18px; color: var(--color-text-primary); }
 .release-entry li::before { content: ""; position: absolute; left: 0; top: .72em; width: 7px; height: 2px; border-radius: 1px; background: var(--color-border); }
 .release-cut { font-size: 13.5px; }
-.release-more .load-more { margin-top: 28px; }
+/* Pages of a long list: newer, older and the numbers between. */
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--color-border); }
+.pager ol { display: flex; align-items: center; }
+.pager li > * { display: grid; place-items: center; min-width: 44px; height: 44px; border-radius: 6px; font: 500 15px/1 var(--font-sans); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.pager li > span { min-width: 24px; color: var(--color-text-muted); }
+.pager li > [aria-current] { background: var(--color-surface-raised); color: var(--color-text-primary); }
+.pager-step { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font: 600 15px/1.4 var(--font-sans); color: var(--color-leaf); }
+.pager-step.is-off { color: var(--color-border); }
+@media (hover: hover) { .pager a:hover { color: var(--color-text-primary); } }
+@media (max-width: 520px) { .pager .is-near { display: none; } }
+.history-ends { margin-top: 18px; font-size: 14px; line-height: 1.6; color: var(--color-text-muted); }
+.history-ends a { color: var(--color-leaf); text-decoration: underline; text-underline-offset: 3px; }
 
 .status-now { padding: 30px 0 32px; border-block: 1px solid var(--color-border); }
 .status-now h2 { display: flex; align-items: baseline; gap: 16px; font: 600 clamp(1.6rem, 1.2rem + 1.4vw, 2.25rem)/1.2 var(--font-display); letter-spacing: -.02em; }

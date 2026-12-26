@@ -4,6 +4,7 @@ import "./route-guard.test";
 import "./whats-new.test";
 import "./release-ladder.test";
 import "./season.test";
+import "./paging.test";
 import { isSectionActive, swapProviderInPath } from "@/lib/provider-route";
 import { PROVIDERS } from "@/lib/providers";
 import { stableCliVersion } from "@/lib/stable-cli";

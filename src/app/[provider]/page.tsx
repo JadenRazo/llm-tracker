@@ -67,8 +67,8 @@ async function loadFeed(provider: Provider): Promise<ProviderFeed | null> {
         .where(
           sql`${cliReference.provider} = ${provider} and ${cliReference.deprecatedAt} is null`,
         )
-        .orderBy(desc(cliReference.firstSeenAt))
-        .limit(500),
+        // All of them: a limit here dropped the oldest first, which are the ones everybody uses.
+        .orderBy(desc(cliReference.firstSeenAt)),
       db
         .select()
         .from(events)

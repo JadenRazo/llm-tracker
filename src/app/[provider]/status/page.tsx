@@ -1,7 +1,7 @@
 // /[provider]/status — provider service status + incident history. Reads the
 // provider's status source (anthropic_status / openai_status / gemini_status).
 
-import { and, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { MDXRemote } from "next-mdx-remote/rsc";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -16,6 +16,8 @@ import { SectionHeading } from "@/components/ui/section-heading";
 import { EmptyState } from "@/components/ui/empty-state";
 import { DataUnavailable } from "@/components/ui/data-unavailable";
 import { RelativeTime } from "@/components/ui/relative-time";
+import { Pager } from "@/components/ui/pager";
+import { pageSlice, parsePage, type PageSlice } from "@/lib/paging";
 import { UpdateDays } from "@/components/updates/update-days";
 import { buildActivity } from "@/lib/activity";
 import { PROVIDERS } from "@/lib/providers";
@@ -24,7 +26,11 @@ import { getProviderMeta } from "@/lib/provider-meta";
 
 interface PageProps {
   params: Promise<{ provider: string }>;
+  searchParams: Promise<{ page?: string | string[] }>;
 }
+
+/** Incidents on one page. Older ones are on the pages behind it. */
+const PAGE_INCIDENTS = 50;
 
 export function generateStaticParams() {
   return PROVIDERS.map((provider) => ({ provider }));
@@ -32,7 +38,7 @@ export function generateStaticParams() {
 
 export async function generateMetadata({
   params,
-}: PageProps): Promise<Metadata> {
+}: Pick<PageProps, "params">): Promise<Metadata> {
   const { provider } = await params;
   const p = parseProviderParam(provider);
   return { title: p ? `${getProviderMeta(p).label} status` : "Not found" };
@@ -80,10 +86,13 @@ function classifyStatus(title: string | null | undefined): StatusTone {
 
 async function loadStatus(
   source: string,
-): Promise<{ current: Event | null; incidents: Event[] } | null> {
+  wanted: number,
+): Promise<{ current: Event | null; incidents: Event[]; slice: PageSlice } | null> {
   const db = tryGetDb();
   if (!db) return null;
   try {
+    const past = and(eq(events.source, source), ne(events.externalId, "current"))!;
+    const slice = pageSlice(await db.$count(events, past), PAGE_INCIDENTS, wanted);
     const [currentRows, incidentRows] = await Promise.all([
       db
         .select()
@@ -93,23 +102,24 @@ async function loadStatus(
       db
         .select()
         .from(events)
-        .where(and(eq(events.source, source), ne(events.externalId, "current")))
-        .orderBy(eventRecencyDesc)
-        .limit(50),
+        .where(past)
+        .orderBy(eventRecencyDesc, desc(events.id))
+        .limit(PAGE_INCIDENTS)
+        .offset(slice.offset),
     ]);
-    return { current: currentRows[0] ?? null, incidents: incidentRows };
+    return { current: currentRows[0] ?? null, incidents: incidentRows, slice };
   } catch {
     return null;
   }
 }
 
-export default async function StatusPage({ params }: PageProps) {
+export default async function StatusPage({ params, searchParams }: PageProps) {
   const { provider: raw } = await params;
   const provider = parseProviderParam(raw);
   if (!provider) notFound();
 
   const meta = getProviderMeta(provider);
-  const status = await loadStatus(meta.statusSource);
+  const status = await loadStatus(meta.statusSource, parsePage((await searchParams).page));
   const current = status?.current ?? null;
   const incidents = status?.incidents ?? [];
   const tone = classifyStatus(current?.title);
@@ -154,7 +164,11 @@ export default async function StatusPage({ params }: PageProps) {
               hint="Checked every 10 minutes. Anything new shows up here first."
             />
           ) : (
-            <UpdateDays items={buildActivity(incidents)} today={new Date().toISOString().slice(0, 10)} provider={false} />
+            <>
+              <UpdateDays items={buildActivity(incidents)} today={new Date().toISOString().slice(0, 10)} provider={false} />
+              <Pager path={`/${provider}/status`} slice={status.slice} what="incidents" />
+              {status.slice.page === status.slice.pages && <p className="history-ends">This is the oldest incident this tracker has stored.</p>}
+            </>
           )}
         </section>
       </div>
