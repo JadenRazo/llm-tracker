@@ -5,13 +5,15 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ModelYears } from "@/components/history/model-years";
 import { SeasonChart } from "@/components/season/season-chart";
-import { parseEpochArchive, type BenchmarkRow } from "@/lib/benchmarks/feeds";
+import { benchmarkCell } from "@/lib/benchmarks/compare";
+import { parseArcPrize, parseEpochArchive, type BenchmarkRow } from "@/lib/benchmarks/feeds";
 import { readBenchmarks, type BenchmarkData, type BenchmarkSourceState } from "@/lib/benchmarks/read";
+import { trackedModels } from "@/lib/benchmarks/view";
 import type { Database } from "@/lib/db";
 import type { Model } from "@/lib/db/schema";
 import type { ProviderLineup } from "@/lib/lineup/read";
 import type { ListedModel } from "@/lib/model-catalog";
-import { catalogListing } from "@/lib/model-history";
+import { catalogListing, historyFor } from "@/lib/model-history";
 import { byYear, dayOf, landmarks, timeline } from "@/lib/model-timeline";
 import { PROVIDERS, type Provider } from "@/lib/providers";
 import { COMPACT, GROWTH, SPANS, WIDE, bestAt, dayAt, growsAt, openDays, records, season, seasonDays, seasonPlot, snap, spanFrom, spanHref, standing, valueOn, type Measured, type SeasonLab } from "@/lib/season";
@@ -161,7 +163,7 @@ test("height is the score: a line passes through every record and never falls", 
 
 /** The saved index and the saved catalog, as the live pages would match them on `today`. */
 const CATALOG = JSON.parse(readFileSync("scripts/fixtures/model-history/catalog-2026-12-25.json", "utf8")) as { id: string; name: string; provider: Provider }[];
-const INDEX = parseEpochArchive(new Uint8Array(readFileSync("scripts/fixtures/benchmarks/epoch-2026-11-17.zip"))).filter((row) => row.benchmark === "eci");
+const EPOCH = parseEpochArchive(new Uint8Array(readFileSync("scripts/fixtures/benchmarks/epoch-2026-11-17.zip"))), INDEX = EPOCH.filter((row) => row.benchmark === "eci");
 const onRecord = (stated = new Map<string, string>(), added: typeof CATALOG = []) => timeline(PROVIDERS.flatMap((provider) => catalogListing(provider, [...CATALOG, ...added].filter((model) => model.provider === provider).map((model) => ({ id: model.id, displayName: model.name, provider, contextWindow: null, firstSeenAt: null, capabilities: null }) as unknown as Model), stated, TODAY)), TODAY);
 const REAL = onRecord(), REAL_LABS = measuredLabs(REAL, INDEX, NOW);
 
@@ -272,6 +274,44 @@ test("a model whose day has not come is recognised on any day the index gives it
   for (const released of ["2026-12-21", "2026-12-26"]) assert.deepEqual(records(lab(measuredLabs(KNOWN, [result("GPT-Next", "OpenAI", released, 199)], NOW), "openai").models), [], released);
 });
 
+test("an exact ID and a name with an addition lead to a model that is not out yet, never to its preview", () => {
+  // The preview came out on the 24th under the name of the model that is planned for the 27th.
+  const nova = [listed("nova-preview", "openai", "Nova", "2026-12-24"), listed("nova", "openai", "Nova", "2026-12-27"), listed("ada", "openai", "GPT-Ada", "2026-12-21", "Announced")], known = timeline(nova, TODAY);
+  for (const label of ["nova", "Nova", "Nova (max)", "Nova (Dec 2026)", "GPT-Ada (preview)", "GPT-Ada (2026-12-21)", "ada (max) (preview)"]) for (const released of ["2026-12-21", "2026-12-25"]) {
+    const labs = measuredLabs(known, [result("GPT-Old", "OpenAI", "2026-01-01", 120), result(label, "OpenAI", released, 199)], NOW);
+    assert.deepEqual(records(lab(labs, "openai").models).map((model) => model.name), ["GPT-Old"], `${label}, ${released}`);
+    assert.equal(scoresById(labs).size, 0, `${label}, ${released}`);
+  }
+  // What is certainly the released one stays: its own ID, in any spelling, on its own day.
+  for (const label of ["nova-preview", "Nova (Preview)"]) assert.deepEqual([...scoresById(measuredLabs(known, [result(label, "OpenAI", "2026-12-24", 150)], NOW))], [["nova-preview", 150]], label);
+});
+
+const ARC = JSON.parse(readFileSync("scripts/fixtures/benchmarks/arcprize-2026-11-17.json", "utf8")) as { evaluations: unknown[]; models: unknown[] };
+const ALL_ROWS = [...EPOCH, ...parseArcPrize(JSON.stringify(ARC.evaluations), JSON.stringify(ARC.models))];
+const compared = (rows: BenchmarkRow[]) => trackedModels(CATALOG.map((model) => ({ ...model, firstSeenAt: "" })), null, rows, TODAY).byModel;
+
+test("Compare and the model pages give each model the index score the history gives it", () => {
+  const byModel = compared(ALL_ROWS), index = [...byModel].flatMap(([id]) => { const { primary, others } = benchmarkCell("eci", id, byModel.get(id)); assert.equal(others.length, 0, id); return primary ? [[id, Math.round(primary.score)] as const] : []; });
+  assert.deepEqual(index.sort(), [...scoresById(REAL_LABS)].sort());
+  assert.equal(byModel.get("gemini-3.1-flash-lite")!.some((row) => row.benchmark === "eci"), false, "the index dates it like the preview");
+  // The day a lineup states counts here too, so a preview never gets the score of the model that is planned under its name.
+  const lineup = [["nova-preview", "2026-12-24"], ["nova", "2026-12-27"]].map(([id, releasedOn]) => ({ id, name: "Nova", provider: "openai", values: { availability: { releasedOn } } }));
+  const planned = (released: string) => [...trackedModels([], [{ provider: "openai", flagship: lineup[0], others: [lineup[1]] }] as unknown as Parameters<typeof trackedModels>[1], [result("Nova", "OpenAI", released, 199)], TODAY).byModel.keys()];
+  assert.deepEqual([planned("2026-12-25"), planned("2026-11-02")], [["nova"], []]);
+  // A model whose day nobody recorded yet, and a result without a day, are matched by the name alone.
+  const [named, undated] = [compared([result("GPT-4o Transcribe Diarize", "OpenAI", "2026-01-01", 99)]), compared([result("GPT-5.5", "OpenAI", null, 160)])];
+  assert.deepEqual([[...named.keys()], [...undated.keys()]], [["gpt-4o-transcribe-diarize"], ["gpt-5.5"]]);
+});
+
+test("a tester's ID says the version by itself, whatever day stands beside it", () => {
+  const byModel = compared(ALL_ROWS), days = [...byModel].flatMap(([id, rows]) => rows.filter((row) => row.benchmark !== "eci" && row.released && Math.abs(Date.parse(row.released) - Date.parse(historyFor(id)!.released!)) > 3 * 86_400_000 && !id.endsWith(row.released.replaceAll("-", ""))).map((row) => `${row.benchmark} ${row.model} ${row.released}: ${id} ${historyFor(id)!.released}`));
+  // Epoch gives the day a model was first shown: its GPQA runs of this ID are from August, long after the preview was shut down. ARC Prize gives a later day.
+  assert.deepEqual([...new Set(days)].sort(), [
+    "arc_agi_2 opus-4-8 2026-06-01: claude-opus-4-8 2026-05-28", "arc_agi_3 gemini-3-1-pro-preview 2026-03-05: gemini-3.1-pro-preview 2026-02-19", "arc_agi_3 opus-4-8 2026-06-01: claude-opus-4-8 2026-05-28",
+    "critpt gemini-3.1-flash-lite 2026-03-03: gemini-3.1-flash-lite 2026-05-07", "gpqa_diamond gemini-3.1-flash-lite 2026-03-03: gemini-3.1-flash-lite 2026-05-07", "vending_bench_2 gpt-5.3-codex 2026-02-05: gpt-5.3-codex 2026-02-24",
+  ]);
+});
+
 /** What the tracker holds of the index, in one of its states. */
 const held = (values: Partial<BenchmarkSourceState> = {}, rows: BenchmarkRow[] = INDEX): BenchmarkData => ({ unavailable: false, rows, sources: [{ source: "benchmarks_epoch", rowCount: rows.length, verifiedAt: null, publishedAt: null, error: null, status: "current", ...values }, { source: "benchmarks_arcprize", rowCount: 1, verifiedAt: null, publishedAt: null, error: "down", status: "failed" }] });
 const GONE = "The performance scores are temporarily unavailable.", OLD = "Scores last checked 25 Dec 2026.";
@@ -303,7 +343,11 @@ test("the history explains only marks that are there", () => {
   assert.ok(words(null).rings < whole.rings);
   assert.match(words([all[0], { ...all[1], entries: [] }, all[2]]).text, /number, and today’s flagships of Claude and Gemini\. A/);
   assert.match(words([all[1]], undefined, REAL.models.filter((model) => model.provider === "openai")).text, /number, and today’s flagships\. A/, "one lab chosen");
-  assert.match(words([lineup("claude", "claude-fable-5-2", "2026-12-24T08:00:00Z"), all[1], all[2]]).text, /number, and the flagships on 24 Dec 2026\. A/);
+  // An older check says when it was made, not that these were the flagships then: one of them may be newer than the check of another lab.
+  const old = [lineup("claude", "claude-fable-5-2", "2026-12-24T08:00:00Z"), lineup("openai", "gpt-6.3-astra", "2026-12-24T09:00:00Z"), lineup("gemini", "gemini-4-carbon", "2026-12-24T09:00:00Z")];
+  assert.match(words(old).text, /number, and the flagships, last checked 24 Dec 2026\. A/);
+  assert.match(words([old[0], all[1], all[2]]).text, /number, and the flagships, last checked 24 Dec 2026 or later\. A/);
+  assert.match(words(old.slice(0, 2)).text, /number, and the flagships of Claude and OpenAI, last checked 24 Dec 2026\. A/);
   assert.deepEqual(words(all, { byId: new Map(), note: GONE }), { text: `A ring marks the first of a new number, and today’s flagships. ${GONE}`, rings: whole.rings, numbers: 0 });
   assert.ok(words(all, { byId: scoresById(REAL_LABS), note: OLD }).text.endsWith(` ${OLD}`));
 });
@@ -317,6 +361,13 @@ test("one bad stored row costs neither the page nor the other rows", async () =>
   for (const span of SPANS) assert.doesNotThrow(() => season(span, measuredLabs(REAL, dated.rows, NOW), NOW));
   const broken = await read([...INDEX, { benchmark: "eci", score: "high" }]);
   assert.deepEqual([broken.rows.length, broken.sources[0].status], [INDEX.length, "failed"]);
+  // What the feeds would refuse is refused here too: a score outside its benchmark's range, and an address that is no web address.
+  const [index, percent, dollars] = ["eci", "gpqa_diamond", "vending_bench_2"].map((key) => EPOCH.find((row) => row.benchmark === key)!);
+  for (const bad of [{ ...index, score: 1e12 }, { ...index, score: -1 }, { ...percent, score: 100.5 }, { ...dollars, score: 1e8 }, { ...index, url: "data:text/plain,example" }, { ...index, url: "javascript:alert(1)" }]) {
+    const { rows, sources } = await read([...EPOCH, bad]);
+    assert.deepEqual([rows.length, sources[0].status], [EPOCH.length, "failed"], `${bad.benchmark} ${bad.score} ${bad.url}`);
+    for (const span of SPANS) assert.doesNotThrow(() => seasonPlot(season(span, measuredLabs(REAL, rows, NOW), NOW), WIDE));
+  }
   for (const nothing of [null, {}, [{}]]) assert.deepEqual([(await read(nothing)).rows, (await read(nothing)).sources[0].status], [[], "missing"]);
 });
 
