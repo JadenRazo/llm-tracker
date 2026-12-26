@@ -40,7 +40,7 @@ export function trackedModels(directory: readonly DirectoryEntry[] | null, lineu
   const byModel = resultsByModel(rows, models.map((m) => ({ id: m.id, name: m.name, aliases: otherIds(m) })));
   const flagships = listed.filter((m) => m.flagship);
   const picks = new Set(flagships.map((m) => m.id));
-  const options: PickerOption[] = models.map((m) => ({ id: m.id, name: m.name, provider: m.provider, lab: LABS[m.provider], aliases: otherIds(m), ...coverage(m.id, byModel), pick: picks.has(m.id), ended: !picks.has(m.id) && ended(m) }));
+  const options: PickerOption[] = distinctNames(models).map((m) => ({ id: m.id, name: m.name, provider: m.provider, lab: LABS[m.provider], aliases: otherIds(m), ...coverage(m.id, byModel), pick: picks.has(m.id), ended: !picks.has(m.id) && ended(m) }));
   return { models, byModel, options, lineup, listed, flagships, directoryUnavailable: directory === null };
 }
 

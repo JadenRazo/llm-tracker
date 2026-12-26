@@ -165,9 +165,9 @@ export function lifecycle(entry: Pick<ModelHistory, "inApi" | "deprecated" | "re
   return { available: true, stage: "current", on: null };
 }
 
-/** What happened on the recorded date: a model whose lab has yet to publish an ID for it was only announced. */
-export const releaseWord = (entry: ModelHistory, polled: boolean, today: string): "Released" | "Announced" =>
-  (entry.inApi && !publishedId(entry.id, entry, polled) && lifecycle(entry, today).stage === "current" ? "Announced" : "Released");
+/** What happened on the recorded date: a model recorded without an ID was only announced. A polled ID does not make that day its release. */
+export const releaseWord = (entry: ModelHistory, today: string): "Released" | "Announced" =>
+  (entry.inApi && !entry.idPublished && lifecycle(entry, today).stage === "current" ? "Announced" : "Released");
 
 /** The lifecycle in a few words for a list; null when there is nothing to say. */
 export function lifecycleLabel({ stage, on }: Lifecycle): string | null {
@@ -223,7 +223,7 @@ const NOT_RECORDED: FieldView = { state: "pending", text: "Not recorded", verifi
  * limits, access and dates its own page shows. A value nobody recorded says so,
  * because "pending" would promise a check that never comes. The catalog's
  * capabilities are no full list of inputs, outputs or reasoning controls, so
- * those fields point to the page that names them.
+ * such a field points to the page when the page names one, and gives no value.
  */
 export function recordedView(own: { id: string; name: string; provider: Provider }, model: CatalogModel | null, entry: ModelHistory | null, today: string): ModelView {
   const field = (text: string | null | undefined, dated: string | null = null): FieldView => (text ? { ...NOT_RECORDED, state: "recorded", text, dated } : NOT_RECORDED);
@@ -232,17 +232,18 @@ export function recordedView(own: { id: string; name: string; provider: Provider
   const next = entry?.nextPrice && entry.nextPrice.from > today ? entry.nextPrice : null;
   const known = [price?.recorded && entry?.priceNote && `${entry.priceNote}.`, next && `From ${formatDay(next.from)}: ${usd(next.in)} input / ${usd(next.out)} output.`].filter(Boolean).join(" ");
   // The catalog holds two rates and no terms, which does not mean that there are none.
-  const conditions = price?.recorded ? known || NOT_RECORDED.text : `${known || "Not recorded."} Long prompts, audio or images can cost more.`;
+  const conditions = price?.recorded ? known || NOT_RECORDED.text : `${known || "Not recorded."} Check the official documentation for other rates.`;
   const pricing = field(price && `${side(price.input, "input", "Input not reported")} / ${side(price.output, "output", "output not reported")} per 1M tokens`, price && `Price ${price.when}${known ? ", with conditions" : ""}`);
-  const listed: FieldView = trueCapabilities(model?.capabilities ?? null).some((key) => key !== "documented") ? { ...NOT_RECORDED, text: "See the model’s page" } : NOT_RECORDED;
-  const access = entry && (!entry.inApi ? "Never in the API" : entry.access ?? (entry.idPublished ? null : "No published API ID"));
+  const capabilities = trueCapabilities(model?.capabilities ?? null);
+  const listed = (...keys: string[]): FieldView => (keys.some((key) => capabilities.includes(key)) ? { ...NOT_RECORDED, text: "See the model’s page" } : NOT_RECORDED);
+  const access = entry && (!entry.inApi ? "Never in the API" : entry.access ?? (publishedId(entry.id, entry, !!model) ? null : "No published API ID"));
   const state = entry && lifecycle(entry, today), stage = state && lifecycleLabel(state);
-  const word = entry && releaseWord(entry, !!model, today);
+  const word = entry && releaseWord(entry, today);
   const released = entry?.released && `${stage ? word!.toLowerCase() : word} ${formatRelease(entry.released)}${entry.independentDate ? ", as dated by Epoch AI" : ""}`;
   const earliest = state?.stage === "current" && entry?.earliestShutdown && `may shut down from ${formatDay(entry.earliestShutdown)}`;
   return {
     ...own, tagline: null, url: null, flagship: false,
-    fields: { inputs: listed, outputs: listed, context: field(context ? formatContext(context) : null), output: field(longest ? formatContext(longest) : null), reasoning: listed, pricing, access: field(access), availability: field([stage, released, earliest].filter(Boolean).join(" · ")) },
+    fields: { inputs: listed("vision", "audioInput", "pdfs"), outputs: listed("imageGeneration", "imageEditing", "audioGeneration"), context: field(context ? formatContext(context) : null), output: field(longest ? formatContext(longest) : null), reasoning: listed("reasoning", "thinking", "extendedThinking", "adaptiveThinking"), pricing, access: field(access), availability: field([stage, released, earliest].filter(Boolean).join(" · ")) },
     price: { ...pricing, input: price && price.input !== null ? usd(price.input) : null, output: price && price.output !== null ? usd(price.output) : null, conditions: price && conditions },
     values: {
       ...(context && { context: { tokens: context, kind: "context" as const } }), ...(longest && { output: { tokens: longest } }),
@@ -289,18 +290,20 @@ export function withRecordedEnd<T extends ProfileView>(view: T, today: string, e
  * and cover a new model before anyone records it.
  */
 export function catalogListing(provider: Provider, rows: readonly Model[], stated: ReadonlyMap<string, string>, today: string): ListedModel[] {
+  // The list has one date column, so a day that was only an announcement says so beside it.
+  const announced = (entry: ModelHistory) => (releaseWord(entry, today) === "Announced" ? "Announced" : null);
   const polled = rows.map((row): ListedModel => {
-    const entry = historyFor(row.id, provider), state = entry && lifecycle(entry, today);
+    const entry = historyFor(row.id, provider), state = entry && lifecycle(entry, today), releasedOn = stated.get(row.id);
     return {
       id: row.id, provider: row.provider, displayName: row.displayName, capabilities: row.capabilities, firstSeenAt: row.firstSeenAt,
       contextWindow: row.contextWindow ?? entry?.context ?? null,
-      releasedOn: stated.get(row.id) ?? entry?.released ?? null,
-      available: state?.available ?? true, apiId: publishedId(row.id, entry, true), status: state && lifecycleLabel(state),
+      releasedOn: releasedOn ?? entry?.released ?? null,
+      available: state?.available ?? true, apiId: publishedId(row.id, entry, true), status: state && (lifecycleLabel(state) ?? (releasedOn ? null : announced(entry))),
     };
   });
   const absent = absentModels(rows.map((row) => ({ id: row.id, name: row.displayName || row.id }))).filter((entry) => entry.provider === provider);
   return [...polled, ...absent.map((entry): ListedModel => {
-    const state = lifecycle(entry, today);
-    return { id: entry.id, provider, displayName: entry.name, capabilities: null, firstSeenAt: null, contextWindow: entry.context, releasedOn: entry.released, available: state.available, apiId: publishedId(entry.id, entry, false), status: lifecycleLabel(state) };
+    const state = lifecycle(entry, today), only = announced(entry);
+    return { id: entry.id, provider, displayName: entry.name, capabilities: null, firstSeenAt: null, contextWindow: entry.context, releasedOn: entry.released, available: state.available && !only, apiId: publishedId(entry.id, entry, false), status: lifecycleLabel(state) ?? only };
   })];
 }

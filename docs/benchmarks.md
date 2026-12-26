@@ -116,8 +116,9 @@ its model. A model without a lineup profile shows the price, limits, access and 
 of its page here (`recordedView` in `src/lib/model-history.ts`). Compare names these
 models as not checked regularly, the price says when it applied, and a value nobody
 recorded reads "Not recorded", not "Pending verification". The catalog's capabilities
-are no full list of inputs, outputs or reasoning controls, so those rows point to the
-model's page. Two selected models with one name get their IDs behind it.
+are no full list of inputs, outputs or reasoning controls, so such a row points to the
+model's page when that page names one. Two selected models with one name get their IDs
+behind it, and the picker shows the ID of every model that shares its name.
 
 ## Checks
 

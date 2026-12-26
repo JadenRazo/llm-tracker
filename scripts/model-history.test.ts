@@ -16,7 +16,7 @@ import { boardRow } from "@/lib/lineup/board";
 import { comparisonRows, differingRows, type ModelView } from "@/lib/lineup/view";
 import { selectModels } from "@/lib/model-catalog";
 import { CATALOG_MODEL_ID } from "@/lib/model-directory";
-import { HISTORY_FILES, MODEL_HISTORY, absentModels, catalogListing, formatRelease, historyFileSchema, historyFor, lifecycle, lifecycleLabel, loadHistory, pageIdFor, pagePrice, publishedId, recordedPrice, recordedSources, recordedView, withRecordedEnd, type ModelHistory, releaseWord } from "@/lib/model-history";
+import { HISTORY_FILES, MODEL_HISTORY, absentModels, catalogListing, formatRelease, historyFileSchema, historyFor, lifecycle, lifecycleLabel, loadHistory, pageIdFor, pagePrice, publishedId, recordedPrice, recordedSources, recordedView, releaseWord, withRecordedEnd, type ModelHistory } from "@/lib/model-history";
 import { PROVIDERS } from "@/lib/providers";
 
 // Every model the live catalog listed on the day the history was recorded.
@@ -215,7 +215,7 @@ test("the listing keeps polled values, fills only gaps, and prefers the lineup's
   // Nothing polled at all: the older models are still there, each with its own state.
   const alone = catalogListing("openai", [], new Map(), today);
   assert.deepEqual(alone.map((m) => m.id), MODEL_HISTORY.filter((m) => m.provider === "openai" && m.name).map((m) => m.id));
-  for (const m of alone) assert.equal(m.available, lifecycle(historyFor(m.id)!, today).available, m.id);
+  for (const m of alone) { const own = historyFor(m.id)!; assert.equal(m.available, lifecycle(own, today).available && releaseWord(own, today) === "Released", m.id); }
   const [unknown] = catalogListing("openai", [row({ id: "not-recorded" })], new Map(), today);
   assert.deepEqual([unknown.releasedOn, unknown.available, unknown.status], [null, true, null]);
   for (const provider of PROVIDERS) {
@@ -251,6 +251,13 @@ test("the ID shown and copied is the one the provider's API takes", () => {
   assert.deepEqual([publishedId("example", recorded({}), false), publishedId("example", null, true)], ["example", "example"]);
   const alone = MODEL_HISTORY.find((m) => m.name && !m.idPublished)!;
   assert.equal(catalogListing(alone.provider, [], new Map(), today).find((m) => m.id === alone.id)!.apiId, null);
+  // Only announced: the list says so beside the date, and does not offer the model as available.
+  const early = MODEL_HISTORY.find((m) => m.name && releaseWord(m, today) === "Announced")!;
+  const inList = (rows: Model[], stated = new Map<string, string>()) => { const found = catalogListing(early.provider, rows, stated, today).find((m) => m.id === early.id)!; return [found.status, found.available]; };
+  const listedRow = row({ id: early.id, provider: early.provider });
+  assert.deepEqual([inList([]), inList([listedRow]), inList([listedRow], new Map([[early.id, "2026-12-24"]]))], [["Announced", false], ["Announced", true], [null, true]]);
+  const table = renderToStaticMarkup(createElement(ModelTable, { models: catalogListing(early.provider, [], new Map(), today).filter((m) => m.id === early.id) }));
+  assert.ok(!table.includes("Released <time") && table.includes(">Announced<"));
 });
 
 test("Compare takes every ID a model page answers to, and selects the model once", () => {
@@ -282,6 +289,8 @@ test("two models with one name are told apart by their IDs", () => {
   const [a, b] = catalog.flatMap((m, i) => { const twin = catalog.slice(i + 1).find((o) => o.name === m.name); return twin ? [m, twin] : []; });
   assert.deepEqual(selectTracked(tracked, `${a.id},${b.id}`).selected.map((m) => m.name), [`${a.name} (${a.id})`, `${b.name} (${b.id})`]);
   assert.equal(selectTracked(tracked, a.id).selected[0].name, a.name);
+  // The picker lists both, so there each always carries its ID.
+  assert.equal(new Set(tracked.options.map((o) => o.name)).size, tracked.options.length);
 });
 
 test("the picker says what there is to compare, and counts results outside the main set", () => {
@@ -317,11 +326,14 @@ test("Compare shows what a recorded model's own page shows, and never calls it p
   const half = recordedView(own, polled({ pricingOut: "8.0000", contextWindow: 123 }), entry, today);
   assert.deepEqual([half.price.text, boardRow(half, today).price.parts, boardRow(half, today).rates, half.fields.context.text], ["Input not reported / $8 output per 1M tokens", null, null, "123 tokens"]);
   // The catalog holds two rates and no terms, so nothing here may read as "no conditions".
-  assert.equal(half.price.conditions, "Not recorded. Long prompts, audio or images can cost more.");
-  assert.equal(recordedView(own, polled({ pricingIn: "1", pricingOut: "2" }), next, today).price.conditions, "From 1 Jan 2027: $3 input / $4 output. Long prompts, audio or images can cost more.");
+  assert.equal(half.price.conditions, "Not recorded. Check the official documentation for other rates.");
+  assert.equal(recordedView(own, polled({ pricingIn: "1", pricingOut: "2" }), next, today).price.conditions, "From 1 Jan 2027: $3 input / $4 output. Check the official documentation for other rates.");
   // Capabilities on the model's page are not "not recorded", but they are no full list either.
-  const able = recordedView(own, polled({ capabilities: { documented: true, vision: true } }), entry, today);
-  assert.deepEqual([able.fields.inputs.text, able.fields.reasoning.text, recordedView(own, polled({ capabilities: { documented: true } }), entry, today).fields.inputs.text], ["See the model’s page", "See the model’s page", "Not recorded"]);
+  // Each row points there only when the page names something for that row.
+  const rowsWith = (...keys: string[]) => { const { inputs, outputs, reasoning } = recordedView(own, polled({ capabilities: Object.fromEntries(keys.map((key) => [key, true])) }), entry, today).fields; return [inputs.text, outputs.text, reasoning.text]; };
+  assert.deepEqual(rowsWith("documented", "batchApi"), ["Not recorded", "Not recorded", "Not recorded"]);
+  assert.deepEqual(rowsWith("vision"), ["See the model’s page", "Not recorded", "Not recorded"]);
+  assert.deepEqual(rowsWith("audioGeneration", "adaptiveThinking"), ["Not recorded", "See the model’s page", "See the model’s page"]);
   const bare = recordedView(own, polled({}), null, today);
   assert.deepEqual([boardRow(bare, today).price.text, boardRow(bare, today).context.text, bare.fields.availability.text, bare.price.conditions], ["Not recorded", "Not recorded", "Not recorded", null]);
   assert.ok(comparisonRows([view, half, bare]).every(({ cells: all }) => all.every((cell) => cell.text !== "Pending verification" && cell.state !== "verified")));
@@ -331,9 +343,11 @@ test("Compare shows what a recorded model's own page shows, and never calls it p
   const status = (values: Partial<ModelHistory>) => recordedView(own, null, recorded(values), today).fields.availability.text;
   assert.equal(status({ earliestShutdown: "2027-05-07" }), "Released 2 Jan 2024 · may shut down from 7 May 2027");
   assert.equal(status({ independentDate: true }), "Released 2 Jan 2024, as dated by Epoch AI");
-  // Without a published ID a model is only announced, until the ID is polled or the model has ended.
+  // Without a recorded ID the date is an announcement, also after the ID was polled, until the model has ended.
   assert.equal(status({ idPublished: false }), "Announced 2 Jan 2024");
-  assert.deepEqual([releaseWord(recorded({ idPublished: false }), true, today), releaseWord(recorded({ idPublished: false, undated: "ended" }), false, today), releaseWord(recorded({ inApi: false, idPublished: false }), false, today)], ["Released", "Released", "Released"]);
+  assert.deepEqual([{}, { idPublished: false, undated: "ended" as const }, { inApi: false, idPublished: false }].map((values) => releaseWord(recorded(values), today)), ["Released", "Released", "Released"]);
+  const appeared = recordedView(own, polled({}), recorded({ idPublished: false }), today).fields;
+  assert.deepEqual([appeared.access.text, appeared.availability.text], ["Not recorded", "Announced 2 Jan 2024"]);
   // The provider's own page is linked while there is one.
   assert.equal(recordedSources(polled({}), entry).official, true);
   assert.deepEqual(recordedSources(polled({}), { ...entry, pageGone: true }), { official: false, sources: entry.sources });
@@ -348,6 +362,10 @@ test("equal values are no difference, whether checked or recorded", () => {
   const differing = differingRows(comparisonRows([checked, older])).map((r) => r.label);
   assert.ok(!differing.includes("Context budget"));
   assert.ok(differing.includes("Standard price"), "the words beside a recorded price are a difference");
+  // A price without recorded terms and no price at all both read "Not recorded".
+  const priced = comparisonRows([older, recordedView(own, null, recorded({}), today)]);
+  assert.deepEqual(priced.find((r) => r.label === "Pricing conditions")!.cells.map((c) => c.text), ["Not recorded", "Not recorded"]);
+  assert.ok(!differingRows(priced).some((r) => r.label === "Pricing conditions"));
 });
 
 test("a price lane keeps the long-prompt rates and says what is not known about the context", () => {

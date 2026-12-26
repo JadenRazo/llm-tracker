@@ -9,7 +9,7 @@ import { BenchmarkLanes, LaneKey, otherSetup } from "@/components/benchmarks/lan
 import { PriceLanes } from "@/components/benchmarks/price-lanes";
 import { BenchmarkMethod } from "@/components/benchmarks/benchmark-method";
 import { loadComparison } from "@/lib/benchmarks/view";
-import { compareHref } from "@/lib/benchmarks/selection";
+import { compareHref, distinctNames } from "@/lib/benchmarks/selection";
 import { historyFor, recordedView, withRecordedEnd } from "@/lib/model-history";
 import { readCatalogModel } from "@/lib/model-directory";
 
@@ -36,8 +36,8 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
     const catalog = data && (await readCatalogModel(s.id));
     return catalog && !catalog.unavailable ? { model: recordedView(s, catalog.model, historyFor(s.id, s.provider), asOf), checked: false } : null;
   }));
-  const shown = looked.flatMap((one) => (one ? [one.model] : [])), profiles = looked.flatMap((one) => (one?.checked ? [one.model] : []));
-  const recorded = shown.filter((m) => !profiles.includes(m)), unread = selected.filter((_, i) => !looked[i]);
+  const shown = distinctNames(looked.flatMap((one) => (one ? [one.model] : []))), checked = new Set(looked.flatMap((one) => (one?.checked ? [one.model.id] : [])));
+  const profiles = shown.filter((m) => checked.has(m.id)), recorded = shown.filter((m) => !checked.has(m.id)), unread = selected.filter((_, i) => !looked[i]);
   const rows = comparisonRows(shown);
   const refreshed = benchmarks.sources.map((s) => s.verifiedAt).filter((v): v is string => !!v).sort()[0];
   const degraded = benchmarks.sources.filter((s) => s.status !== "current");

@@ -282,7 +282,7 @@ export function ModelTable({ models }: { models: readonly ListedModel[] }) {
                 </p>
                 <Capabilities model={model} />
                 <p className="text-sm text-[var(--color-text-muted)]">
-                  {model.releasedOn && "Released "}
+                  {model.releasedOn && model.status !== "Announced" && "Released "}
                   <ModelDates model={model} />
                 </p>
               </li>

@@ -40,7 +40,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     if (entry?.name && entry.released) {
       const limits = !!(entry.context || entry.maxOutput), price = !!recordedPrice(entry, today()), status = lifecycleLabel(lifecycle(entry, today()));
       const title = `${entry.name}: ${list(["release date", limits && "limits", price && "price", !limits && !price && "history"])}`;
-      const description = `${entry.name} by ${LABS[entry.provider]}. ${releaseWord(entry, false, today())} ${formatRelease(entry.released)}.${status ? ` ${status}.` : ""} ${limits || price ? `With its ${list([entry.context && "context window", entry.maxOutput && "output limit", price && "price"])}, and links` : "With links"} to the sources.`;
+      const description = `${entry.name} by ${LABS[entry.provider]}. ${releaseWord(entry, today())} ${formatRelease(entry.released)}.${status ? ` ${status}.` : ""} ${limits || price ? `With its ${list([entry.context && "context window", entry.maxOutput && "output limit", price && "price"])}, and links` : "With links"} to the sources.`;
       return { title, description, alternates: { canonical: `/models/${entry.id}` }, openGraph: { title, description, url: `/models/${entry.id}` } };
     }
     if (entry && (await recordedPage(id, entry)) === null) return UNAVAILABLE;
@@ -94,7 +94,7 @@ function CatalogProfile({ model, entry, pick, listed, storedUrl }: { model: Cata
   const price = pagePrice(model, entry, asOf);
   const context = model?.contextWindow ?? entry?.context ?? null, longest = model?.maxOutput ?? entry?.maxOutput ?? null;
   const next = entry?.nextPrice && entry.nextPrice.from > asOf ? entry.nextPrice : null;
-  const released = entry?.released ? formatRelease(entry.released) : null, word = entry ? releaseWord(entry, !!model, asOf) : "Released";
+  const released = entry?.released ? formatRelease(entry.released) : null, word = entry ? releaseWord(entry, asOf) : "Released";
   const { official, sources } = recordedSources(model, entry, storedUrl);
   const apiId = publishedId(own.id, entry, !!model), otherIds = entry ? [entry.id, ...entry.aliases].filter((id) => id !== own.id && id !== apiId) : [];
   const row = (label: string, value: string | false | null | undefined): [string, string][] => (value ? [[label, value]] : []);
@@ -103,6 +103,7 @@ function CatalogProfile({ model, entry, pick, listed, storedUrl }: { model: Cata
     ...row("Also called", otherIds.join(", ")),
     ["Context window", formatContext(context)],
     ["Maximum output", formatContext(longest)],
+    ...row("API access", entry?.access),
     ...row("Price conditions", price?.recorded && entry!.priceNote),
     ...row(next ? `Price from ${formatDay(next.from)}` : "", next && `${usd(next.in)} / ${usd(next.out)} per 1M tokens`),
     ...row("Documented capabilities", model && (capabilities.join(", ") || "None reported")),
