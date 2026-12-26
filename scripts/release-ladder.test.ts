@@ -324,6 +324,12 @@ test("release ladder: a version comes from the title, then the external id, and 
   assert.equal(v("1234567890.1.2"), null);
   assert.equal(v("0.1.2504301751"), null);                                         // a number too long is not cut to a shorter one
   assert.equal(v("0.1.250430175-beta.1"), "0.1.250430175-beta.1");
+  assert.deepEqual([v("1.0.0-rc-"), v("1.0.0--"), v("1.0.0- fixes"), v("1.0.0-rc.")], ["1.0.0-rc-", "1.0.0--", "1.0.0", "1.0.0-rc"]);
+});
+
+test("release ladder: test builds of one version stand in their order, the longer name above the one it begins with", () => {
+  const order = ["1.0.0", "1.0.0-rc.10", "1.0.0-rc.2", "1.0.0-rc", "1.0.0-beta.1.1", "1.0.0-beta.1", "1.0.0-beta", "1.0.0-2", "0.9.9"];
+  assert.deepEqual(groupByVersion([...order].sort().map((version) => row({ title: `v${version}` }))).map((group) => group.version), order);
 });
 
 test("release ladder: stored text is never markup, a link is a plain web address, and hostile notes are read quickly", () => {

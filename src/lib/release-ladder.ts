@@ -157,8 +157,8 @@ function compareVersionsDesc(a: string, b: string): number {
   for (let i = 0; i < Math.max(fa.length, fb.length); i++) {
     const x = fa[i];
     const y = fb[i];
-    if (x === undefined) return -1; // fewer fields sorts lower → later in desc
-    if (y === undefined) return 1;
+    if (x === undefined) return 1; // fewer fields sorts lower → later in desc
+    if (y === undefined) return -1;
     const nx = /^\d+$/.test(x) ? Number(x) : null;
     const ny = /^\d+$/.test(y) ? Number(y) : null;
     if (nx !== null && ny !== null) {
@@ -177,7 +177,7 @@ function compareVersionsDesc(a: string, b: string): number {
 // ---- Notes as plain text ------------------------------------------------------
 
 /** At most `max` characters of `text`, cut between characters and marked when cut. */
-function clip(text: string, max: number): { text: string; cut: boolean } {
+export function clip(text: string, max: number): { text: string; cut: boolean } {
   if (text.length <= max) return { text, cut: false };
   const chars = Array.from(text.slice(0, max * 2 + 2));
   if (chars.length <= max) return { text, cut: false };

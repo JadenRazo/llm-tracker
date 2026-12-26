@@ -6,7 +6,7 @@ const MAX_VERSION_CHARS = 80;
 
 // The part behind the hyphen is read whole ("1.2.3-rc-linux" is not "1.2.3-rc"), but for a mark that ends a sentence.
 // What follows a "+" names a build of the same version, not another one.
-const VERSION_RE = /(?<!\d)\d{1,9}\.\d{1,9}\.\d{1,9}(?!\d)(?:-[\w.-]*\w)?/;
+const VERSION_RE = /(?<!\d)\d{1,9}\.\d{1,9}\.\d{1,9}(?!\d)(?:-[\w.-]*[\w-])?/;
 
 /** The version a row is for: from its title, else from its external id. */
 export function extractVersion(row: Pick<Event, "title" | "externalId">): string | null {
