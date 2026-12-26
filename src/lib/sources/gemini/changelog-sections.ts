@@ -13,16 +13,16 @@ const HEADING = new RegExp(`^ {0,3}##\\s+((${MONTHS.join("|")})\\s+(\\d{1,2}),?\
 const ANY_HEADING = /^ {0,3}(?:(#(?=\s)|#{2,6})|<h([1-6])\b)/i;
 // A line of text with a line of "-" or "=" right under it is a heading too. Under a point of a list, that line is a rule.
 const UNDERLINE = /^ {0,3}(?:-+|=+)\s*$/, TEXT = /^ {0,3}(?!(?:[-*+]|\d+[.)])\s|[#>|])\S/;
-/** The marks that open or close a block of code, and what follows them. */
-const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
+/** The marks of a block of code, and what follows them. One may open on the line of a point or a quote, and closes on a line of its own. */
+const FENCE_OPENS = /^\s*(?:(?:[-*+>]|\d{1,9}[.)])\s*)*(`{3,}|~{3,})(.*)$/, FENCE_CLOSES = /^[\s>]*(`{3,}|~{3,})\s*$/;
 
 const DATE_WORD = new RegExp(`^(?:${MONTHS.map((month) => `${month}|${month.slice(0, 3)}`).join("|")}|sept|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|20\\d\\d|\\d{1,2}(?:st|nd|rd|th)?)$`, "i");
 
-/** "2026-02-28: changes", "28 Feb": a heading that begins with a day or is nothing but a date, which "2.0" is not. */
+/** "2026-02-28: changes", "12/16/26", "28 Feb": a heading that begins with a day or is nothing but a date, which "2.0" is not. */
 function startsWithDate(heading: string): boolean {
-  const words = heading.replace(/<[^>]*>|\{[^}]*\}/g, " ").match(/[\p{L}\p{N}]+/gu) ?? [], end = words.findIndex((word) => !DATE_WORD.test(word));
+  const text = heading.replace(/<[^>]*>|\{[^}]*\}/g, " "), words = text.match(/[\p{L}\p{N}]+/gu) ?? [], end = words.findIndex((word) => !DATE_WORD.test(word));
   const date = end < 0 ? words : words.slice(0, end);
-  return /[a-z]|20\d\d/i.test(date.join(" ")) && (end < 0 || (date.length > 1 && date.some((word) => /^\d{1,2}(?!\d)/.test(word))));
+  return /^[^\p{L}\p{N}]*\d{1,4}\/\d{1,2}\/\d{2,4}(?!\d)/u.test(text) || /[a-z]|20\d\d/i.test(date.join(" ")) && (end < 0 || (date.length > 1 && date.some((word) => /^\d{1,2}(?!\d)/.test(word))));
 }
 
 export interface ChangelogSection {
@@ -56,17 +56,19 @@ function titleOf(body: string, dateLabel: string): string {
 /**
  * The days of the page. It throws on a heading it cannot read, and nothing of the page is stored: read as text, such a
  * heading would put its news under the day above it. That is any other heading of the days' level or above, except the
- * title of the page, and a lower one that begins with a date. In a block of code nothing is a heading.
+ * title of the page, and a lower one that begins with a date. In a block of code nothing is a heading, but a day of the
+ * page there means that the end of the code was missed: every line that reads as a day begins one, or the page is refused.
  */
 export function parseChangelog(md: string): ChangelogSection[] {
   const found: Array<{ label: string; day: Date; anchor?: string; lines: string[] }> = [];
   let current: (typeof found)[number] | undefined, code: { marks: string; line: string } | null = null, above = "";
   for (const line of md.split(/\r?\n/)) {
-    const [, marks = "", rest = ""] = FENCE.exec(line) ?? [], under = above;
+    const [, marks = "", rest = ""] = FENCE_OPENS.exec(line) ?? [], under = above;
     above = line;
     if (code || (marks && !(marks[0] === "`" && rest.includes("`")))) {
       if (!code) code = { marks, line };
-      else if (marks.startsWith(code.marks) && !rest.trim()) code = null;
+      else if (HEADING.test(line)) throw unreadable(line, "tell from code the heading");
+      else if (FENCE_CLOSES.exec(line)?.[1].startsWith(code.marks)) code = null;
       above = "";
       current?.lines.push(line);
       continue;

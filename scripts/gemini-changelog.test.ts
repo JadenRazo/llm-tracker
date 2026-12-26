@@ -62,7 +62,7 @@ const page = (heading: string) => `# Release notes\n\n${heading}\n\n- First\n\n#
 test("a heading that cannot be read refuses the page, so that no day takes the news of another", () => {
   for (const heading of ["## 2026-02-28", "## Feb 28, 2026", "## February 28th, 2026", "## February 28, 2026 (updated)", "## February 28", "## Earlier", "##2026-02-28",
     "### February 28, 2026", "### 28 Feb 2026 {#02-28-2026}", "#### Sat, 2026-02-28", "<h2 id=\"02-28-2026\">February 28, 2026</h2>", "<h3>Feb 28, 2026</h3>",
-    "### 2026-02-28 — Changes", "### February 28: changes", "#### **28 Feb 2026** (late)", "###### Sat, February 28th and before", "<h3>Feb 28, 2026, part two</h3>"])
+    "### 2026-02-28 — Changes", "### 12/16/26 — Changes", "#### 2026/2/28", "<h3>2/28/2026</h3>", "### February 28: changes", "#### **28 Feb 2026** (late)", "###### Sat, February 28th and before", "<h3>Feb 28, 2026, part two</h3>"])
     assert.throws(() => parseChangelog(page(heading)), (error: Error) => error.message.includes("cannot read the heading") && error.message.includes(heading), heading);
   // After the first day, a heading of the page's own level ends that day's news.
   assert.throws(() => parseChangelog("## March 1, 2026\n\n- Second\n\n# Older releases\n\n- Third\n"), /cannot read the heading "# Older releases"/);
@@ -79,13 +79,21 @@ test("a day that does not exist is refused, not moved to another", () => {
 });
 
 test("headings within a day, and comments in its code, stay in its text", () => {
-  const body = ["### Shutdown on January 12, 2027", "- One\n---", "---", "#### Version 2.0", "### 2.0 Flash", "### 2026 prices", "### January 2027 shutdowns", "```sh\n# install\nnpm i\n```", "    # indented code\n    ## April 5, 2026", "#### Decision",
-    "```md\n## April 5, 2026\n### 2026-02-28\nFebruary 28, 2026\n---\n~~~\n```", "    ~~~~\n    ~~~\n## Earlier\n    ~~~~~"].join("\n\n");
+  const body = ["### Shutdown on January 12, 2027", "- One\n---", "---", "#### Version 2.0", "### 2.0 Flash", "### 2026 prices", "### January 2027 shutdowns", "### 24/7 support", "```sh\n# install\nnpm i\n```", "    # indented code\n    ## April 5, 2026", "#### Decision",
+    "```md\n### 2026-02-28\nFebruary 28, 2026\n---\n~~~\n- ```\n```", "*   ```python\n    # Setup\n    ```", "1. > ~~~\n   > ## Earlier\n   > ~~~", "    ~~~~\n    ~~~\n## Earlier\n    ~~~~~"].join("\n\n");
   assert.deepEqual(parseChangelog(`## March 1, 2026\n\n${body}\n\n## February 28, 2026\n\n- Two\n`).map((s) => [s.id, s.body]), [["2026-03-01", body], ["2026-02-28", "- Two"]]);
   // A line that is one piece of code opens no block.
   assert.throws(() => parseChangelog("## March 1, 2026\n\n```npm i``` installs it.\n\n## Earlier\n\n- Two\n"), /cannot read the heading "## Earlier"/);
+  // A day of the page within a block of code means that the end of the code was missed, here twice: the next day would go under the last one.
+  for (const [open, close] of [["```", "```js"], ["~~~~", "~~~"], ["````", "```"], ["```sh", "x ```"]]) assert.throws(() => parseChangelog(`## March 1, 2026\n\n${open}\nnpm i\n${close}\n\n## February 28, 2026\n\n- Two\n\n${open}\nnpm i\n${close}\n`), /cannot tell from code the heading "## February 28, 2026"/, open + close);
   // A block of code that is never closed would swallow the days behind it.
-  assert.throws(() => parseChangelog("## March 1, 2026\n\n```sh\nnpm i\n\n## February 28, 2026\n\n- Two\n"), /cannot find the end of the code/);
+  assert.throws(() => parseChangelog("## March 1, 2026\n\n```sh\nnpm i\n\n## February 28, 2026\n\n- Two\n"), /cannot tell from code the heading/);
+  assert.throws(() => parseChangelog("## March 1, 2026\n\n```sh\nnpm i\n\n- Two\n"), /cannot find the end of the code "```sh"/);
+});
+
+test("code in the points of two days leaves each day its own news", () => {
+  const code = "*   ```python\n    print(1)\n    ```", days = ["December 18", "December 16", "December 15"].map((day) => `## ${day}, 2026\n\n- ${day}\n\n${code}`).join("\n\n");
+  assert.deepEqual(parseChangelog(days).map((s) => [s.id, s.body.split("\n")[0]]), [["2026-12-18", "- December 18"], ["2026-12-16", "- December 16"], ["2026-12-15", "- December 15"]]);
 });
 
 test("a day that is on the page twice is one entry with all of its news", () => {
