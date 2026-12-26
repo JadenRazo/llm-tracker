@@ -141,7 +141,8 @@ hosting, and that Caddyfile is where the `claude.raizhost.com` → `llm.raizhost
 
 `/rss.xml` is the cross-provider feed; `/claude/rss.xml`, `/openai/rss.xml`, and
 `/gemini/rss.xml` are per-provider. All four are advertised in `<head>` for
-reader autodiscovery.
+reader autodiscovery. A feed that cannot be
+read answers 503 and is not cached.
 
 ## Health
 

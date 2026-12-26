@@ -9,11 +9,17 @@ import type { ActivityRow } from "@/lib/activity";
 import { tryGetDb } from "@/lib/db";
 import { getProviderMeta } from "@/lib/provider-meta";
 import type { Provider } from "@/lib/providers";
+import { clip } from "@/lib/release-ladder";
 import { newestRows, updateTime } from "@/lib/updates-read";
 import { webLink } from "@/lib/web-link";
 
 /** Feed length. Enough for a reader to catch up after a week away. */
 const FEED_LIMIT = 50;
+/**
+ * Characters of a title and of a text. The response of the function that renders the feed may not exceed 6 MB, and a
+ * character takes up to 6 bytes in XML: with these, 50 entries of any content stay under 3 MB.
+ */
+const TITLE_CHARS = 300, TEXT_CHARS = 5000;
 
 export function siteUrl(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL ?? "https://llm.raizhost.com").replace(/\/$/, "");
@@ -29,17 +35,21 @@ function xmlEscape(value: string): string {
     .replace(/'/g, "&apos;");
 }
 
-export async function loadFeedEvents(provider?: Provider): Promise<ActivityRow[]> {
+/** The answer at the address of a feed. One that could not be read is not empty: readers would believe it and the CDN would keep it. */
+export async function feedResponse(provider?: Provider): Promise<Response> {
   const db = tryGetDb();
-  if (!db) return [];
-  try {
-    return await newestRows(db, FEED_LIMIT, provider);
-  } catch {
-    return [];
-  }
+  // One character more than a text shows, which tells that it goes on.
+  const rows = db && await newestRows(db, FEED_LIMIT, provider, TEXT_CHARS + 1).catch(() => null);
+  if (!rows) return new Response("The feed cannot be read right now. Please try again in a few minutes.", { status: 503, headers: { "Cache-Control": "no-store" } });
+  return new Response(renderRss(rows, provider), {
+    headers: {
+      "Content-Type": "application/rss+xml; charset=utf-8",
+      "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
+    },
+  });
 }
 
-export function renderRss(rows: readonly ActivityRow[], provider?: Provider): string {
+function renderRss(rows: readonly ActivityRow[], provider?: Provider): string {
   const base = siteUrl();
   const label = provider ? getProviderMeta(provider).label : "Claude, OpenAI & Gemini";
   const title = provider ? `LLM Tracker: ${label}` : "LLM Tracker";
@@ -55,19 +65,19 @@ export function renderRss(rows: readonly ActivityRow[], provider?: Provider): st
   const items = rows
     .map((ev) => {
       const date = updateTime(ev);
-      const link = webLink(ev.url) ?? `${base}${provider ? `/${provider}` : ""}/changelog`;
+      const link = webLink(ev.url) ?? `${base}/${ev.provider}/changelog`;
       // Stable, globally unique guid — (source, external_id) is the table's own
       // uniqueness contract, so it survives re-scrapes and row-id changes.
       const guid = `${base}/e/${encodeURIComponent(ev.source)}/${encodeURIComponent(ev.externalId)}`;
       return [
         "    <item>",
-        `      <title>${xmlEscape(ev.title)}</title>`,
+        `      <title>${xmlEscape(clip(ev.title, TITLE_CHARS).text)}</title>`,
         `      <link>${xmlEscape(link)}</link>`,
         `      <guid isPermaLink="false">${xmlEscape(guid)}</guid>`,
         `      <pubDate>${date.toUTCString()}</pubDate>`,
         `      <category>${xmlEscape(ev.provider)}</category>`,
         `      <source url="${xmlEscape(`${base}${feedPath}`)}">${xmlEscape(ev.source)}</source>`,
-        ev.bodyMd ? `      <description>${xmlEscape(ev.bodyMd)}</description>` : "",
+        ev.bodyMd ? `      <description>${xmlEscape(clip(ev.bodyMd, TEXT_CHARS).text)}</description>` : "",
         "    </item>",
       ]
         .filter(Boolean)

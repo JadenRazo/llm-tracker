@@ -10,7 +10,10 @@ import ChangelogPage from "@/app/[provider]/changelog/page";
 import ReleasesPage from "@/app/[provider]/releases/page";
 import StatusPage from "@/app/[provider]/status/page";
 import type { Event, McpServer } from "@/lib/db/schema";
-import { loadFeedEvents, renderRss } from "@/lib/rss";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { GET as allFeed } from "@/app/rss.xml/route";
+import { GET as providerFeed } from "@/app/[provider]/rss.xml/route";
+import { eventRecencyDesc } from "@/lib/db/order";
 import { database, type Query } from "./fixtures/read-database";
 
 const DAY = 86_400_000, now = new Date(), ago = (days: number) => new Date(now.getTime() - days * DAY), day = (date: Date) => date.toISOString().slice(0, 10);
@@ -41,7 +44,10 @@ async function html(page: Promise<ReactNode> | ReactNode): Promise<string> {
   for await (const chunk of prelude) text += chunk;
   return text;
 }
-const props = (provider: string, search: Record<string, string> = {}) => ({ params: Promise.resolve({ provider }), searchParams: Promise.resolve(search) });
+const props = (provider: string, search: Record<string, string | readonly string[]> = {}) => ({ params: Promise.resolve({ provider }), searchParams: Promise.resolve(search) });
+
+const feed = async (provider?: string) => (provider ? providerFeed(new Request("https://example.com"), props(provider)) : allFeed());
+const xml = async (provider?: string) => (await feed(provider)).text();
 
 /** Where `name` stands on a page of updates: the day above each time it is a headline. */
 const days = (page: string, name: string) => [...page.matchAll(new RegExp(`>${name.replaceAll(".", "\\.")}<`, "g"))].map((hit) => page.slice(0, hit.index).match(/.*dateTime="(\d{4}-\d\d-\d\d)"/s)?.[1]);
@@ -66,10 +72,38 @@ test("a release has one day on the home page, its provider's pages and in the fe
     const ladder = await html(ReleasesPage(props("claude")));
     for (const [version, on] of Object.entries(right)) assert.equal(ladder.split(`<h2>${version}</h2>`)[1]?.match(/dateTime="(\d{4}-\d\d-\d\d)/)?.[1], on, version);
     for (const provider of [undefined, "claude"] as const) {
-      const feed = [...renderRss(await loadFeedEvents(provider), provider).matchAll(/<title>v([\d.]+)<\/title>[\s\S]*?<pubDate>(.*?)<\/pubDate>/g)].map(([, version, date]) => `${version} ${day(new Date(date!))}`);
-      assert.deepEqual(feed, shown ? [...Array(3).fill(`9.9.9 ${day(first)}`), "0.2.6 2025-02-24"] : []);
+      const items = [...(await xml(provider)).matchAll(/<title>v([\d.]+)<\/title>[\s\S]*?<pubDate>(.*?)<\/pubDate>/g)].map(([, version, date]) => `${version} ${day(new Date(date!))}`);
+      assert.deepEqual(items, shown ? [...Array(3).fill(`9.9.9 ${day(first)}`), "0.2.6 2025-02-24"] : []);
     }
   }
+});
+
+test("a feed that cannot be read says so and is not kept; one that can is", async () => {
+  store([row({ source: "anthropic_news", title: "News", publishedAt: now })]);
+  for (const provider of [undefined, "claude"]) {
+    const response = await feed(provider);
+    assert.deepEqual([response.status, response.headers.get("cache-control"), response.headers.get("content-type")], [200, "public, s-maxage=300, stale-while-revalidate=600", "application/rss+xml; charset=utf-8"]);
+  }
+  const fails = async () => { for (const provider of [undefined, "claude"]) { const response = await feed(provider); assert.deepEqual([response.status, response.headers.get("cache-control")], [503, "no-store"]); assert.doesNotMatch(await response.text(), /<rss/); } };
+  database.read = async () => { throw new Error("unavailable"); };
+  await fails();
+  database.available = false;
+  await fails();
+  assert.equal((await feed("unknown")).status, 404);
+});
+
+test("a feed of the worst stored texts stays far below the response limit, and says where it cut one", async () => {
+  const long = (start: string) => start + `"&🚀`.repeat(40_000);
+  store(Array.from({ length: 60 }, (_, i) => row({ source: "anthropic_news", externalId: `news-${i}`, title: long("Title "), url: `https://example.com/${"&".repeat(200_000)}`, bodyMd: long("Body "), publishedAt: ago(i) })));
+  const text = await xml();
+  assert.equal(text.split("<item>").length, 51);
+  assert.ok(Buffer.byteLength(text) < 3_000_000, String(Buffer.byteLength(text)));
+  assert.equal(text.match(/…<\/(?:title|description)>/g)?.length, 100);
+  assert.ok(!text.includes("\ufffd"));
+  store([row({ source: "anthropic_news", title: "Short", bodyMd: "All of it.", publishedAt: now })]);
+  assert.ok((await xml()).includes("<description>All of it.</description>"));
+  // Rows of one moment are cut in one order.
+  assert.match(new PgDialect().sqlToQuery(eventRecencyDesc).sql, /desc, "events"\."id" desc$/);
 });
 
 test("a page behind the last one leads to the address of the last one, and every other page keeps its own", async () => {
@@ -84,7 +118,7 @@ test("a page behind the last one leads to the address of the last one, and every
   for (const [name, Page, last, search] of [["changelog", ChangelogPage, 4, {}], ["releases", ReleasesPage, 2, {}], ["releases", ReleasesPage, 3, { pre: "1" }], ["status", StatusPage, 2, {}]] as const) {
     const plain = `/claude/${name}${"pre" in search ? "?pre=1" : ""}`, address = (page: number) => (page === 1 ? plain : `${plain}${plain.includes("?") ? "&" : "?"}page=${page}`);
     for (const page of [last + 1, 999_999]) assert.equal(await lead(Page(props("claude", { ...search, page: String(page) }))), address(last), `${name} ${page}`);
-    for (const page of [1, last]) assert.equal(await lead(Page(props("claude", { ...search, page: String(page) }))), null, `${name} ${page}`);
+    for (const page of [1, last]) assert.equal(await lead(Page(props("claude", page === 1 ? search : { ...search, page: String(page) }))), null, `${name} ${page}`);
   }
   // An empty list has one page, and a list that could not be read has no last one to lead to.
   store([]);
@@ -98,6 +132,7 @@ test("only a web address becomes a link, on the pages and in the feeds", async (
   store([
     ...bad.map((url, i) => row({ source: "anthropic_news", title: `Bad ${i}`, url, publishedAt: ago(i / 100) })),
     release("1.0.0", "npm_claude_code", ago(1), { url: "data:text/html,release" }),
+    row({ provider: "gemini", source: "gemini_news", title: "Gemini news", url: "data:text/html,news", publishedAt: now }),
     row({ source: "anthropic_news", title: "Good", url: "https://example.com/good?a=1&b=2", publishedAt: now }),
     row({ source: "anthropic_status", title: "Incident", url: "data:text/html,incident", publishedAt: now }),
     row({ source: "anthropic_status", externalId: "current", title: "Status: Degraded", bodyMd: "Indicator: **degraded**\n\n- [Notice](data:text/html,note) and [page](https://example.com/status)", publishedAt: now }),
@@ -110,8 +145,9 @@ test("only a web address becomes a link, on the pages and in the feeds", async (
   const status = await html(StatusPage(props("claude")));
   assert.ok(status.includes("Notice") && status.includes('href="https://example.com/status"'));
 
-  const links = [...renderRss(await loadFeedEvents()).matchAll(/<link>(.*?)<\/link>/g)].map((hit) => hit[1]);
+  const links = [...(await xml()).matchAll(/<link>(.*?)<\/link>/g)].map((hit) => hit[1]);
   assert.ok(links.includes("https://example.com/good?a=1&amp;b=2"));
+  assert.ok(links.includes("https://llm.raizhost.com/gemini/changelog"), "an entry without an address leads to its own provider");
   assert.ok(links.every((link) => /^https:\/\//.test(link!) && !link!.includes("example.com/a")), links.join(" "));
 });
 
