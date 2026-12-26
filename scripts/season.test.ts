@@ -7,7 +7,7 @@ import { ModelYears } from "@/components/history/model-years";
 import { SeasonChart } from "@/components/season/season-chart";
 import { benchmarkCell } from "@/lib/benchmarks/compare";
 import { parseArcPrize, parseEpochArchive, type BenchmarkRow } from "@/lib/benchmarks/feeds";
-import { readBenchmarks, type BenchmarkData, type BenchmarkSourceState } from "@/lib/benchmarks/read";
+import { readBenchmarks, staleNote, type BenchmarkData, type BenchmarkSourceState } from "@/lib/benchmarks/read";
 import { trackedModels } from "@/lib/benchmarks/view";
 import type { Database } from "@/lib/db";
 import type { Model } from "@/lib/db/schema";
@@ -15,6 +15,7 @@ import type { ProviderLineup } from "@/lib/lineup/read";
 import type { ListedModel } from "@/lib/model-catalog";
 import { catalogListing, historyFor } from "@/lib/model-history";
 import { byYear, dayOf, landmarks, timeline } from "@/lib/model-timeline";
+import { knownTimeline } from "@/lib/model-timeline-read";
 import { PROVIDERS, type Provider } from "@/lib/providers";
 import { COMPACT, GROWTH, SPANS, WIDE, bestAt, dayAt, growsAt, openDays, records, season, seasonDays, seasonPlot, snap, spanFrom, spanHref, standing, valueOn, type Measured, type SeasonLab } from "@/lib/season";
 import { measuredLabs, scoresById, scoresNote } from "@/lib/season-read";
@@ -277,7 +278,7 @@ test("a model whose day has not come is recognised on any day the index gives it
 test("an exact ID and a name with an addition lead to a model that is not out yet, never to its preview", () => {
   // The preview came out on the 24th under the name of the model that is planned for the 27th.
   const nova = [listed("nova-preview", "openai", "Nova", "2026-12-24"), listed("nova", "openai", "Nova", "2026-12-27"), listed("ada", "openai", "GPT-Ada", "2026-12-21", "Announced")], known = timeline(nova, TODAY);
-  for (const label of ["nova", "Nova", "Nova (max)", "Nova (Dec 2026)", "GPT-Ada (preview)", "GPT-Ada (2026-12-21)", "ada (max) (preview)"]) for (const released of ["2026-12-21", "2026-12-25"]) {
+  for (const label of ["nova", "Nova", "Nova (max)", "Nova (Dec 2026)", "GPT-Ada (preview)", "GPT-Ada (2026-12-21)", "ada (max) (preview)", "GPT-Ada (preview) ", "GPT-Ada [preview]"]) for (const released of ["2026-12-21", "2026-12-25"]) {
     const labs = measuredLabs(known, [result("GPT-Old", "OpenAI", "2026-01-01", 120), result(label, "OpenAI", released, 199)], NOW);
     assert.deepEqual(records(lab(labs, "openai").models).map((model) => model.name), ["GPT-Old"], `${label}, ${released}`);
     assert.equal(scoresById(labs).size, 0, `${label}, ${released}`);
@@ -289,6 +290,29 @@ test("an exact ID and a name with an addition lead to a model that is not out ye
 const ARC = JSON.parse(readFileSync("scripts/fixtures/benchmarks/arcprize-2026-11-17.json", "utf8")) as { evaluations: unknown[]; models: unknown[] };
 const ALL_ROWS = [...EPOCH, ...parseArcPrize(JSON.stringify(ARC.evaluations), JSON.stringify(ARC.models))];
 const compared = (rows: BenchmarkRow[]) => trackedModels(CATALOG.map((model) => ({ ...model, firstSeenAt: "" })), null, rows, TODAY).byModel;
+
+test("without a day, only a name that no other model carries gets the score, and a result with a day goes first", () => {
+  const without = (label: string) => INDEX.map((row) => (row.label === label ? { ...row, released: null } : row)), scores = (rows: BenchmarkRow[]) => [...compared(rows)].flatMap(([id, own]) => own.filter((row) => row.benchmark === "eci").map((row) => [id, Math.round(row.score)] as const)).sort();
+  const all = scores(INDEX);
+  // The preview and the stable model share this name, and the name is the ID of the stable one.
+  assert.deepEqual(scores(without("Gemini 3.1 Flash-Lite")), all);
+  assert.deepEqual(scores(without("GPT-5.5")), all, "nothing else is called GPT-5.5");
+  assert.deepEqual(scores(without("GPT-4 (Mar 2023)")), all.filter(([id]) => id !== "gpt-4"), "a version named by its month needs its day");
+  assert.deepEqual(scores([...INDEX, result("GPT-5.5", "OpenAI", null, 199)]), all, "the one with the day stands");
+  for (const rows of [without("Gemini 3.1 Flash-Lite"), without("GPT-5.5"), without("GPT-4 (Mar 2023)"), [...INDEX, result("GPT-5.5", "OpenAI", null, 199)]]) assert.deepEqual([...scoresById(measuredLabs(REAL, rows, NOW))].sort(), scores(rows), "the chart and the history say the same");
+});
+
+test("a model that so far only the lineup lists counts on every page", () => {
+  const view = (...models: [id: string, releasedOn: string][]) => [{ provider: "openai", flagship: null, others: [] }, ...models.map(([id, releasedOn]) => ({ provider: "openai", flagship: { id, name: "Nova", provider: "openai", values: { availability: { releasedOn } } }, others: [] }))] as unknown as Parameters<typeof trackedModels>[1];
+  const catalog = [{ id: "nova-preview", name: "Nova", provider: "openai" as const, firstSeenAt: "" }], lineup = view(["nova-preview", "2026-12-24"], ["nova", "2026-12-27"]);
+  const known = knownTimeline(catalog, lineup, TODAY);
+  assert.deepEqual([known.planned.map(({ id }) => id), known.models.some(({ id }) => id === "nova-preview")], [["nova"], true]);
+  for (const [label, released] of [["Nova", "2026-12-25"], ["Nova", "2026-12-21"], ["Nova", "2026-12-27"], ["nova-preview", "2026-12-24"], ["Nova", null]] as const) {
+    const rows = [result(label, "OpenAI", released, 199)], ids = [...trackedModels(catalog, lineup, rows, TODAY).byModel.keys()];
+    assert.deepEqual([...scoresById(measuredLabs(known, rows, NOW)).keys()], ids.filter((id) => id !== "nova"), `${label} ${released}`);
+    assert.deepEqual(ids, label === "nova-preview" ? ["nova-preview"] : released && released > "2026-12-24" ? ["nova"] : [], `${label} ${released}`);
+  }
+});
 
 test("Compare and the model pages give each model the index score the history gives it", () => {
   const byModel = compared(ALL_ROWS), index = [...byModel].flatMap(([id]) => { const { primary, others } = benchmarkCell("eci", id, byModel.get(id)); assert.equal(others.length, 0, id); return primary ? [[id, Math.round(primary.score)] as const] : []; });
@@ -368,7 +392,12 @@ test("one bad stored row costs neither the page nor the other rows", async () =>
     assert.deepEqual([rows.length, sources[0].status], [EPOCH.length, "failed"], `${bad.benchmark} ${bad.score} ${bad.url}`);
     for (const span of SPANS) assert.doesNotThrow(() => seasonPlot(season(span, measuredLabs(REAL, rows, NOW), NOW), WIDE));
   }
-  for (const nothing of [null, {}, [{}]]) assert.deepEqual([(await read(nothing)).rows, (await read(nothing)).sources[0].status], [[], "missing"]);
+  for (const nothing of [null, {}, []]) assert.deepEqual([(await read(nothing)).rows, (await read(nothing)).sources[0].status], [[], "missing"]);
+  // Results that are there but cannot be read are not "none yet".
+  const unread = await read([{}]);
+  assert.deepEqual([unread.rows, unread.sources[0].status, scoresNote(unread)], [[], "failed", GONE]);
+  assert.match(staleNote(unread.sources)!, /cannot be shown right now\.$/);
+  assert.match(staleNote((await read([])).sources)!, /No results from it have been accepted yet\.$/);
 });
 
 test("the way back leads to the day that was chosen, not to the same number of days", () => {

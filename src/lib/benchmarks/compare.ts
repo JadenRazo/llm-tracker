@@ -69,15 +69,15 @@ function withoutLeadingSegment(tracked: readonly TrackedModel[], match: (label: 
   };
 }
 
-/** Rows grouped by tracked model. Labels that match no tracked model are left out. */
-export function resultsByModel(rows: readonly BenchmarkRow[], tracked: readonly TrackedModel[]): Map<string, BenchmarkRow[]> {
+/**
+ * Rows grouped by tracked model. Labels that match no tracked model are left out. The index gives a name and a day but
+ * no ID, so its rows are matched by release, among all the models of `known`, as on the chart.
+ */
+export function resultsByModel(rows: readonly BenchmarkRow[], tracked: readonly TrackedModel[], known: readonly TrackedModel[] = tracked): Map<string, BenchmarkRow[]> {
   const match = modelMatcher(tracked), shortened = withoutLeadingSegment(tracked, match);
-  const grouped = new Map<string, BenchmarkRow[]>(), day = new Map(tracked.map(({ id, on }) => [id, on]));
-  const index = rows.filter((row) => row.benchmark === "eci"), releases = indexReleases(tracked, index), measured = new Map(index.map((row, i) => [row, releases[i]]));
+  const grouped = new Map<string, BenchmarkRow[]>(), index = rows.filter((row) => row.benchmark === "eci"), releases = indexReleases(known, index), measured = new Map(index.map((row, i) => [row, releases[i]?.id]));
   for (const row of rows) {
-    const named = match(row.model) ?? shortened(row.model);
-    // The index gives a name and a day: both have to fit. The name alone counts only where one of the two days is unknown.
-    const id = measured.get(row)?.id ?? (measured.has(row) && row.released && named && day.get(named) ? null : named);
+    const id = measured.has(row) ? measured.get(row) : match(row.model) ?? shortened(row.model);
     if (!id) continue;
     const list = grouped.get(id);
     if (list) list.push(row); else grouped.set(id, [row]);

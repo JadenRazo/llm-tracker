@@ -63,6 +63,9 @@ export function timeline(listings: readonly ListedModel[], today: string): Timel
   };
 }
 
+/** Every model a result may be about: also those that are not out yet, and those without a day. */
+export const releasable = ({ models, planned, undated }: Timeline): (Omit<TimelineModel, "on"> & { on?: string })[] => [...models, ...planned, ...undated].filter((model) => !model.alias);
+
 /** The day a date stands at. A month without a day stands at its last one: only then is the model certain to be out. */
 export function dayOf(on: string, today: string): string {
   if (on.length !== 7) return on;

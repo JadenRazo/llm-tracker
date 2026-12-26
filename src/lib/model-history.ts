@@ -293,20 +293,22 @@ export function withRecordedEnd<T extends ProfileView>(view: T, today: string, e
   return { ...view, fields: { ...view.fields, availability: { state: "verified", text: lifecycleLabel(state)!, verifiedAt: null, dated: null, sourceUrl: null, note: null } } };
 }
 
+type CatalogRow = Pick<Model, "id" | "provider" | "capabilities" | "contextWindow"> & { displayName: string | null; firstSeenAt: Date | null };
+
 /**
  * One provider's catalog as the table shows it: every polled row completed with
  * its recorded dates, then the recorded models no row covers. `stated` holds
  * the release dates read from the current lineup, which win over recorded ones
  * and cover a new model before anyone records it.
  */
-export function catalogListing(provider: Provider, rows: readonly Model[], stated: ReadonlyMap<string, string>, today: string): ListedModel[] {
+export function catalogListing(provider: Provider, rows: readonly CatalogRow[], stated: ReadonlyMap<string, string>, today: string): ListedModel[] {
   // The list has one date column, so a day that was only an announcement says so beside it.
   const announced = (entry: ModelHistory) => (releaseWord(entry, today) === "Announced" ? "Announced" : null);
   const named = (entry: ModelHistory | null, status: string | null) => (entry?.aliasOf ? { aliasOf: entry.aliasOf, status: aliasLabel(entry.aliasOf, status) } : { status });
   const polled = rows.map((row): ListedModel => {
     const entry = historyFor(row.id, provider), state = entry && lifecycle(entry, today), releasedOn = stated.get(row.id);
     return {
-      id: row.id, provider: row.provider, displayName: row.displayName, capabilities: row.capabilities, firstSeenAt: row.firstSeenAt,
+      id: row.id, provider: row.provider, displayName: row.displayName ?? row.id, capabilities: row.capabilities, firstSeenAt: row.firstSeenAt,
       contextWindow: row.contextWindow ?? entry?.context ?? null,
       releasedOn: releasedOn ?? entry?.released ?? null,
       available: state?.available ?? true, apiId: publishedId(row.id, entry, true), ...named(entry, state && (lifecycleLabel(state) ?? (releasedOn ? null : announced(entry)))),

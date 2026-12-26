@@ -116,8 +116,12 @@ The Epoch Capabilities Index is the one feed that gives a model's name and day, 
 not the ID that was measured. There the release day has to fit as well
 (`indexReleases` in `src/lib/benchmarks/identity.ts`, the rule in
 [model-history.md](model-history.md#where-it-is-drawn)), so Compare, the model pages,
-`/history` and the home chart give a model the same score. The name alone counts only
-where one of the two days is unknown. The other feeds state the tester's own ID, and
+`/history` and the home chart give a model the same score. All of them match against the
+same models: those of the catalog, the lineups and our records, also planned, announced
+and undated ones (`knownTimeline` and `releasable`). The name alone counts only where one
+of the two days is unknown and no other model carries that name. A file of the index
+whose day column is missing or mostly empty is refused, and the last accepted scores
+stay. The other feeds state the tester's own ID, and
 the day beside it decides nothing: Epoch gives the day a model was first shown (its
 GPQA runs of `gemini-3.1-flash-lite` are from August 2026, dated like the preview that
 was shut down in May), and ARC Prize sometimes a later one.

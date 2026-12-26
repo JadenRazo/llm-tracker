@@ -115,7 +115,7 @@ export function wilsonInterval(fraction: number, trials: number): { low: number;
 
 function need(row: Record<string, string>, column: string, file: string): string {
   if (!(column in row)) throw new Error(`${file} has no "${column}" column`);
-  return row[column];
+  return row[column].trim();
 }
 
 /** Rows for the tracked labs from Epoch AI's benchmark archive. */
@@ -138,8 +138,11 @@ export function parseEpochArchive(archive: Uint8Array): BenchmarkRow[] {
     const low = optional(need(row, "eci_ci_low", ECI_FILE)), high = optional(need(row, "eci_ci_high", ECI_FILE));
     if (!inRange("eci", score)) throw new Error(`${ECI_FILE} score out of range for ${label}`);
     const interval = eciInterval !== null && low !== null && high !== null && low <= score && score <= high;
-    rows.push({ benchmark: "eci", label, model: label, effort: null, harness: null, score: round(score, 2), low: interval ? round(low, 2) : null, high: interval ? round(high, 2) : null, interval: interval ? eciInterval : null, organization, released: date(row.date), note: null, url: "https://epoch.ai/eci" });
+    rows.push({ benchmark: "eci", label, model: label, effort: null, harness: null, score: round(score, 2), low: interval ? round(low, 2) : null, high: interval ? round(high, 2) : null, interval: interval ? eciInterval : null, organization, released: date(need(row, "date", ECI_FILE)), note: null, url: "https://epoch.ai/eci" });
   }
+  // The day says which release a score belongs to. A few may lack one; more mean that the column changed its form.
+  const undated = rows.filter((row) => !row.released).length;
+  if (undated > rows.length / 10) throw new Error(`${ECI_FILE} has no day for ${undated} of ${rows.length} rows`);
 
   for (const [name, spec] of Object.entries(EPOCH_FILES)) {
     const parsed = parseCsv(files.get(name)!);

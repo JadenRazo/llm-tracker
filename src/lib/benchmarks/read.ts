@@ -32,7 +32,7 @@ export async function readBenchmarks(db: Database | null = tryGetDb(), now = Dat
       const verifiedAt = snapshot.verifiedAt?.toISOString() ?? null;
       return {
         source: snapshot.source, rowCount: parsed.length, verifiedAt, publishedAt: snapshot.publishedAt?.toISOString() ?? null, error: snapshot.error,
-        status: !parsed.length || !snapshot.contentHash ? "missing" : snapshot.error || parsed.length < stored.length ? "failed" : !verifiedAt || now - Date.parse(verifiedAt) >= BENCHMARK_MAX_AGE_MS ? "stale" : "current",
+        status: !stored.length || !snapshot.contentHash ? "missing" : snapshot.error || parsed.length < stored.length ? "failed" : !verifiedAt || now - Date.parse(verifiedAt) >= BENCHMARK_MAX_AGE_MS ? "stale" : "current",
       };
     }).sort((a, b) => a.source.localeCompare(b.source));
     return { rows, sources, unavailable: false };
@@ -46,7 +46,7 @@ export const getBenchmarkData = cache(() => readBenchmarks());
 export function staleNote(sources: readonly BenchmarkSourceState[]): string | null {
   const behind = sources.filter((source) => source.status !== "current");
   if (!behind.length) return null;
-  return `Some results may be out of date: the latest refresh of ${behind.map(({ source }) => (source === "benchmarks_epoch" ? "Epoch AI’s data" : "ARC Prize’s data")).join(" and ")} did not complete. ${behind.some((source) => source.rowCount > 0) ? "Showing the last accepted results." : "No results from it have been accepted yet."}`;
+  return `Some results may be out of date: the latest refresh of ${behind.map(({ source }) => (source === "benchmarks_epoch" ? "Epoch AI’s data" : "ARC Prize’s data")).join(" and ")} did not complete. ${behind.some((source) => source.rowCount > 0) ? "Showing the last accepted results." : behind.every((source) => source.status === "missing") ? "No results from it have been accepted yet." : "Its results cannot be shown right now."}`;
 }
 
 /**
