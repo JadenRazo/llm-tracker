@@ -80,7 +80,7 @@ export function SeasonChart({ season }: { season: Season }) {
       <Drawing season={season} size={COMPACT} name="compact" />
       <SeasonTime season={seasonDays(season)} />
       <figcaption>
-        <p>One score made from many tests: the <a href="https://epoch.ai/eci" target="_blank" rel="noopener noreferrer">Epoch Capabilities Index</a> by Epoch AI (CC BY 4.0). A line follows the best model a lab had by then, and leaves are its other models. Scores are estimates, so a few points apart is no clear lead.{season.below > 0 && ` ${season.below === 1 ? "One small model" : `${season.below} small models`} under ${season.floor} ${season.below === 1 ? "is" : "are"} not drawn.`}</p>
+        <p>One score from many tests: the <a href="https://epoch.ai/eci" target="_blank" rel="noopener noreferrer">Epoch Capabilities Index</a> by Epoch AI (CC BY 4.0). Each line follows a lab’s best model so far, and leaves are its other models. A few points apart is no clear lead.{season.below > 0 && ` ${season.below === 1 ? "One small model" : `${season.below} small models`} under ${season.floor} ${season.below === 1 ? "is" : "are"} not drawn.`}</p>
         <Link href="/history" prefetch={false}>Every model by date, as a list <ArrowRight size={16} aria-hidden /></Link>
       </figcaption>
     </figure>

@@ -118,7 +118,9 @@
   .season-day { align-content: flex-start; gap: 0 8px; min-height: 184px; }
   .season-day ul { flex-basis: 100%; }
   .season-rest span { display: block; margin-top: 4px; }
-  .season figcaption p { min-height: 67px; }
+  /* On a phone the word is beside its ring in the drawing, right above. */
+  .season-day small span { display: none; }
+  .season figcaption p { min-height: 112px; }
 }
 
 /* The narrowest phones, and a laptop window at 400 percent. */
