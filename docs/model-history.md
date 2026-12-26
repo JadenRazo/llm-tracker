@@ -116,17 +116,30 @@ performance score beside each model that has one.
 The home chart shows performance, not the number of releases. Its height is the
 Epoch Capabilities Index, the one benchmark that covers every current model and
 reaches back to 2023 (see [benchmarks.md](benchmarks.md)). `src/lib/season-read.ts`
-gives each result our own release day and page where the model is ours, and
-`src/lib/season.ts` draws it over 90 days (`/?span=days`), one year (`/`) and
-everything since 2023 (`/?span=all`):
+finds the release each result is about, and `src/lib/season.ts` draws it over 90
+days (`/?span=days`), one year (`/`) and everything since 2023 (`/?span=all`):
 
-- A line is the best released model a lab had by then. It is flat until a better one
-  comes out and never falls. Every other model is on `/history` only: with all of
-  them the chart took longer to read than its answer is worth.
+- A score belongs to one release. The versions of a model share its name, so the name
+  only says which entries come into question, and the day decides: the index's day is
+  the entry's own, or at most three days from it (the index often has the day of the
+  announcement), or it is the day inside the ID. A name that is itself the ID of an
+  entry means no other entry. Only then does the result get our day and page, and
+  `/history` its score. Every other result stays in the chart under the index's own
+  name and day. `scripts/season.test.ts` holds the rule for every pair in the saved
+  index and names the results left without a page.
+- A model whose day has not come, or that was only announced, is known by its name on
+  any day the index gives it, and never raises a line.
+- A line is the best released model a lab had by then. It is level until the day a
+  better one comes out, goes straight up on that day and never falls. Every other
+  model is on `/history` only: with all of them the chart took longer to read than
+  its answer is worth.
 - A few names stand in the drawing: the models that took the lead by the largest
   steps. Today's best of each lab is named beside it, or below it on a phone.
 - The page states scores, not winners, and says that a few points apart is no clear
   lead: the published intervals overlap there.
+- When the scores are old, the chart and `/history` say so in the words Compare uses
+  (`staleNote` in `src/lib/benchmarks/read.ts`). Without scores, models or lineups
+  there is no chart, and `/history` explains only the marks it shows.
 
 - A model that was only announced is listed as such and never counted. Neither is
   an entry with `aliasOf`. `counts()` is the one rule for every total, bar
