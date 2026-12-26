@@ -21,4 +21,4 @@ export function pageNumbers(page: number, pages: number): (number | null)[] {
 }
 
 /** The first page is the plain address, which is the one the CDN and other sites know. */
-export const pageHref = (path: string, page: number) => (page === 1 ? path : `${path}?page=${page}`);
+export const pageHref = (path: string, page: number) => (page === 1 ? path : `${path}${path.includes("?") ? "&" : "?"}page=${page}`);

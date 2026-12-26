@@ -14,6 +14,7 @@ export type ReleaseRow = Pick<Event, "id" | "source" | "title" | "url" | "extern
 export interface ReleaseGroup {
   version: string;
   events: ReleaseRow[];
+  /** The first day a source states. null when none does: the day we first saw a version is not its release. */
   date: Date | null;
   latest: Date | null;
 }
@@ -99,27 +100,21 @@ export function groupByVersion(rows: ReleaseRow[]): ReleaseGroup[] {
     if (!version) continue;
 
     const existing = groups.get(version);
-    const published = ev.publishedAt ?? ev.detectedAt;
+    const published = ev.publishedAt, seen = published ?? ev.detectedAt;
 
     if (!existing) {
       groups.set(version, {
         version,
         events: [ev],
         date: published,
-        latest: published,
+        latest: seen,
       });
       continue;
     }
 
     existing.events.push(ev);
-    if (published) {
-      if (!existing.date || published.getTime() < existing.date.getTime()) {
-        existing.date = published;
-      }
-      if (!existing.latest || published.getTime() > existing.latest.getTime()) {
-        existing.latest = published;
-      }
-    }
+    if (published && (!existing.date || published.getTime() < existing.date.getTime())) existing.date = published;
+    if (seen && (!existing.latest || seen.getTime() > existing.latest.getTime())) existing.latest = seen;
   }
 
   for (const g of groups.values()) {
@@ -138,6 +133,9 @@ export function groupByVersion(rows: ReleaseRow[]): ReleaseGroup[] {
     return (b.latest?.getTime() ?? 0) - (a.latest?.getTime() ?? 0);
   });
 }
+
+/** "0.181.0-alpha.23": everything behind a hyphen is on its way to a release, not one. */
+export const isPrerelease = (version: string) => version.includes("-");
 
 /**
  * SemVer-ish descending comparison. Numeric segments compare numerically;

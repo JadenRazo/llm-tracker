@@ -69,15 +69,19 @@ export function plainTitle(title: string, sourceLabel: string): string {
 export const plainSummary = (text: string) =>
   text.replace(/^(?:what's changed|what’s changed|changelog)\b:?\s*/i, "").replace(/\s*-{3,}\s*(?:PyPI|npm)?:?\s*(?:https?:\/\/\S+)?\s*$/i, "").replace(/^(?:PyPI|npm):\s*https?:\/\/\S+$/i, "").trim();
 
+/** One update: a version of the provider's own tool with all its sources, or a single row. */
+export function activityKey(event: Pick<Event, "id" | "provider" | "source" | "title" | "externalId">): string {
+  const version = cliVersion(event);
+  return version ? `${event.provider}:cli:${version}` : `${event.provider}:${event.id}`;
+}
+
 /** Bounded previews and source links cross the server/client boundary, not raw bodies. */
 export function buildActivity(rows: readonly ActivityRow[]): ActivityItem[] {
   const grouped = new Map<string, ActivityItem>();
   for (const event of rows) {
     if (!isProvider(event.provider)) continue;
     const version = cliVersion(event);
-    const key = version
-      ? `${event.provider}:cli:${version}`
-      : `${event.provider}:${event.id}`;
+    const key = activityKey(event);
     const parsed =
       event.source === "anthropic_news" ? parseNewsRow(event) : null;
     const summary = activityCategory(event.source) === "status" ? incidentSummary(event.bodyMd) : plainSummary(cleanPreview(parsed?.summary || event.bodyMd));

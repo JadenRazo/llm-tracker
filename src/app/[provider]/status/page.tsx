@@ -17,7 +17,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { DataUnavailable } from "@/components/ui/data-unavailable";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { Pager } from "@/components/ui/pager";
-import { pageSlice, parsePage, type PageSlice } from "@/lib/paging";
+import { alternates } from "@/lib/alternates";
+import { pageHref, pageSlice, parsePage, type PageSlice } from "@/lib/paging";
 import { UpdateDays } from "@/components/updates/update-days";
 import { buildActivity } from "@/lib/activity";
 import { PROVIDERS } from "@/lib/providers";
@@ -36,12 +37,10 @@ export function generateStaticParams() {
   return PROVIDERS.map((provider) => ({ provider }));
 }
 
-export async function generateMetadata({
-  params,
-}: Pick<PageProps, "params">): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { provider } = await params;
   const p = parseProviderParam(provider);
-  return { title: p ? `${getProviderMeta(p).label} status` : "Not found" };
+  return p ? { title: `${getProviderMeta(p).label} status`, alternates: alternates(pageHref(`/${p}/status`, parsePage((await searchParams).page))) } : { title: "Not found" };
 }
 
 // ISR — the status source is polled every 10 minutes, but a fresh incident
