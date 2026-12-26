@@ -7,7 +7,7 @@
 
 import { benchmark as definition, BENCHMARKS, type BenchmarkDefinition, type BenchmarkKey } from "./registry";
 import { EFFORTS, EFFORT_NOT_STATED, isThinkingBudget, type BenchmarkRow } from "./feeds";
-import { canonicalModelKey, modelMatcher, type TrackedModel } from "./identity";
+import { canonicalModelKey, indexReleases, modelMatcher, type TrackedModel } from "./identity";
 import { REPORTED_SCORES, type ReportedScore } from "./provider-reported";
 
 export interface ComparedModel extends TrackedModel { provider: "claude" | "openai" | "gemini" }
@@ -72,9 +72,12 @@ function withoutLeadingSegment(tracked: readonly TrackedModel[], match: (label: 
 /** Rows grouped by tracked model. Labels that match no tracked model are left out. */
 export function resultsByModel(rows: readonly BenchmarkRow[], tracked: readonly TrackedModel[]): Map<string, BenchmarkRow[]> {
   const match = modelMatcher(tracked), shortened = withoutLeadingSegment(tracked, match);
-  const grouped = new Map<string, BenchmarkRow[]>();
+  const grouped = new Map<string, BenchmarkRow[]>(), day = new Map(tracked.map(({ id, on }) => [id, on]));
+  const index = rows.filter((row) => row.benchmark === "eci"), releases = indexReleases(tracked, index), measured = new Map(index.map((row, i) => [row, releases[i]]));
   for (const row of rows) {
-    const id = match(row.model) ?? shortened(row.model);
+    const named = match(row.model) ?? shortened(row.model);
+    // The index gives a name and a day: both have to fit. The name alone counts only where one of the two days is unknown.
+    const id = measured.get(row)?.id ?? (measured.has(row) && row.released && named && day.get(named) ? null : named);
     if (!id) continue;
     const list = grouped.get(id);
     if (list) list.push(row); else grouped.set(id, [row]);
