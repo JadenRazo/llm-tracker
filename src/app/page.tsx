@@ -103,8 +103,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 }
 
 async function SeasonPanel({ span }: { span: SpanKey }) {
-  const season = await readSeason(span, await getLineup());
-  return season ? <SeasonChart season={season} /> : <DataUnavailable what="The performance of the models" />;
+  const read = await readSeason(span, await getLineup());
+  return read ? <SeasonChart {...read} /> : <DataUnavailable what="The performance of the models" />;
 }
 
 async function FrontierOpening({ asOf }: { asOf: string }) {
