@@ -1,6 +1,8 @@
 // What an everyday job costs at the published list prices. Pure: plain numbers
 // in and out. A result is an estimate of the token bill only: batch and service
-// tiers, tools, storage and taxes are not part of it.
+// tiers, tools, storage and taxes are not part of it. Nor is the extra price
+// some labs ask for text that is written to the cache, so that reading it again
+// is cheap: usually 1.25 times the input price instead of 1.
 //
 // The sizes of the jobs are examples of ours, not measurements of any model.
 // Where each one comes from stands beside it, on the page as well as here.
@@ -11,9 +13,11 @@ export interface Rates {
   /** Dollars per 1M tokens, as in effect today. */
   input: number;
   output: number;
+  /** Text read again from the cache. Absent when the lab's page does not state it. */
+  cachedInput?: number;
   /** The published price is a floor ("starting at"). */
   startingAt?: boolean;
-  longContext?: { above: number; input?: number; output?: number; inputMultiplier?: number; outputMultiplier?: number };
+  longContext?: { above: number; input?: number; output?: number; cachedInput?: number; inputMultiplier?: number; outputMultiplier?: number; cachedInputMultiplier?: number };
 }
 export interface Limits { context: number | null; maxInput: number | null; maxOutput: number | null; shared: boolean }
 
@@ -35,8 +39,10 @@ export function wordRange(): string {
 
 /**
  * Text a model reads again at every step of a longer job is billed at a reduced
- * "cached" price: 2.5 to 10 percent of the input price on the labs' own price
- * pages in December 2026. The highest share is counted, for every model.
+ * "cached" price, which is counted as the lab states it for the model. Only when
+ * none could be read is this share of the input price counted instead, and
+ * `assumesReread` says so. The current models charge 2.5 to 10 percent (26
+ * December 2026); the highest is taken, so the stand-in is not too low for them.
  */
 export const REREAD_SHARE = 0.1;
 
@@ -71,7 +77,7 @@ export interface Job {
 const pagesOf = (words: number) => (words / 500).toLocaleString("en-US");
 const COSTS_GUIDE = "https://code.claude.com/docs/en/costs";
 const THINKS = { key: "thinks", label: "It thinks", about: "billed like writing, even when you never see it" } as const;
-const VIEW = { key: "view", label: "Text it keeps in view", about: "read again at every step, at a tenth of the price" } as const;
+const VIEW = { key: "view", label: "Text it keeps in view", about: "read again at every step, at a lower price" } as const;
 
 export const JOBS: readonly Job[] = [
   {
@@ -132,14 +138,25 @@ export function jobTokens({ reads, writes, thinks, view, steps, times }: JobSize
 /** What one request of the job sends on average. Price steps and limits apply to a request, not to the job. */
 const perRequest = ({ fresh, again, steps }: JobTokens) => (fresh + again) / steps;
 
-/** Dollars for the whole job. Requests above the stated threshold are billed at the long-context rates. */
-export function jobCost(rates: Rates, tokens: JobTokens): number {
-  const { fresh, again, written, times } = tokens;
-  const long = rates.longContext && perRequest(tokens) > rates.longContext.above ? rates.longContext : null;
-  const input = long ? long.input ?? rates.input * (long.inputMultiplier ?? 1) : rates.input;
-  const output = long ? long.output ?? rates.output * (long.outputMultiplier ?? 1) : rates.output;
-  return (((fresh + again * REREAD_SHARE) * input + written * output) / 1_000_000) * times;
+/** The prices the requests of a job are billed at. Requests above the stated threshold have the long-context rates. `again` is null when the lab states no price for text read again at that length: the price of a shorter request is not used for a longer one. */
+function billed(rates: Rates, tokens: JobTokens): { input: number; output: number; again: number | null } {
+  const { input, output, cachedInput, longContext: long } = rates;
+  if (!long || perRequest(tokens) <= long.above) return { input, output, again: cachedInput ?? null };
+  return {
+    input: long.input ?? input * (long.inputMultiplier ?? 1),
+    output: long.output ?? output * (long.outputMultiplier ?? 1),
+    again: long.cachedInput ?? (cachedInput !== undefined && long.cachedInputMultiplier !== undefined ? cachedInput * long.cachedInputMultiplier : null),
+  };
 }
+
+/** Dollars for the whole job. */
+export function jobCost(rates: Rates, tokens: JobTokens): number {
+  const { fresh, again, written, times } = tokens, price = billed(rates, tokens);
+  return ((fresh * price.input + again * (price.again ?? price.input * REREAD_SHARE) + written * price.output) / 1_000_000) * times;
+}
+
+/** Whether `jobCost` counted text read again at `REREAD_SHARE`, because the lab states no price for it. A page that shows the amount should say so. */
+export const assumesReread = (rates: Rates, tokens: JobTokens): boolean => tokens.again > 0 && billed(rates, tokens).again === null;
 
 /** Whether one request stays inside the documented limits. An unknown limit does not rule a model out. */
 export function fits({ context, maxInput, maxOutput, shared }: Limits, tokens: JobTokens): boolean {

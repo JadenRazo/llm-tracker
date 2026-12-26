@@ -230,7 +230,9 @@ workflow from the Actions tab.
      sentence. Do not loosen a pattern so that unknown wording passes. A note
      the code does not recognize must keep failing the pricing field;
    - a cached price that went missing: nothing fails and no alert opens,
-     because it is optional. To look for it, compare the stored
+     because it is optional. "What does it cost?" then counts text that is
+     read again at a tenth of the input price (`assumesReread` in
+     `src/lib/task-cost.ts` is true). To look for it, compare the stored
      `pricing.cachedInput` with the page;
    - new lifecycle or access wording: it must resolve to "unknown" (held) or
      to the stated status, never to "generally available".

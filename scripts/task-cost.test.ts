@@ -4,10 +4,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { JobBoard, type JobRow } from "@/components/board/job-board";
 import { boardRow } from "@/lib/lineup/board";
+import type { FieldValues } from "@/lib/lineup/types";
 import { PENDING_TEXT, type ModelView } from "@/lib/lineup/view";
 import { priceScale } from "@/lib/price-scale";
 import { PROVIDERS } from "@/lib/providers";
-import { JOBS, REREAD_SHARE, WORDS_PER_MILLION, fits, jobCost, jobTokens, money, rounded, stops, type JobSize, type Limits, type Rates } from "@/lib/task-cost";
+import { JOBS, REREAD_SHARE, WORDS_PER_MILLION, assumesReread, fits, jobCost, jobTokens, money, rounded, stops, type JobSize, type Limits, type Rates } from "@/lib/task-cost";
 
 // Amounts are worked out by hand here, never by the code under test.
 const near = (actual: number, expected: number, what?: string) => assert.ok(Math.abs(actual - expected) < 1e-9, `${what ?? "amount"}: ${actual}, expected ${expected}`);
@@ -16,11 +17,12 @@ const FLAT: Rates = { input: 2, output: 10 };
 const job = (key: string) => JOBS.find((one) => one.key === key)!;
 const cost = (rates: Rates, values: Partial<JobSize>) => jobCost(rates, jobTokens(size(values), "tokens", "openai"));
 
-test("a job costs its new text, a tenth for text read again, and its writing and thinking at the output price", () => {
+test("a job costs its new text, its text read again, and its writing and thinking at the output price", () => {
   near(cost(FLAT, { reads: 1_000_000 }), 2);
   near(cost(FLAT, { writes: 1_000_000 }), 10);
   near(cost(FLAT, { thinks: 1_000_000 }), 10, "thinking is billed as output");
-  // 10 steps x 100,000 tokens = 1M read again, at a tenth of $2.
+  // 10 steps x 100,000 tokens = 1M read again: at the stated $0.05, or at a tenth of $2 when no price is stated.
+  near(cost({ ...FLAT, cachedInput: 0.05 }, { view: 100_000, steps: 10 }), 0.05);
   near(cost(FLAT, { view: 100_000, steps: 10 }), 0.2);
   assert.equal(REREAD_SHARE, 0.1);
   near(cost(FLAT, { reads: 1_000, writes: 500, thinks: 500, times: 100 }), 1.2); // 100 x ($0.002 + $0.01)
@@ -39,6 +41,27 @@ test("a price step applies to a request above it, in dollars or as a multiplier,
   near(cost(times, { view: 300_000, steps: 20 }), 9.6); // 6M x $16 / 10
 });
 
+test("text read again in a longer request has the long-context price, never the one of a shorter request", () => {
+  const again = (rates: Rates, view: number) => { const tokens = jobTokens(size({ view, steps: 20 }), "tokens", "openai"); return [Number(jobCost(rates, tokens).toFixed(9)), assumesReread(rates, tokens)]; };
+  const dollars: Rates = { input: 8, output: 40, cachedInput: 0.4, longContext: { above: 272_000, input: 16, output: 60, cachedInput: 0.8 } };
+  assert.deepEqual(again(dollars, 272_000), [2.176, false], "at the limit"); // 5.44M x $0.40
+  assert.deepEqual(again(dollars, 300_000), [4.8, false]); // 6M x $0.80
+  const times: Rates = { input: 2, output: 10, cachedInput: 0.1, longContext: { above: 272_000, inputMultiplier: 2, outputMultiplier: 1.5, cachedInputMultiplier: 2 } };
+  assert.deepEqual(again(times, 300_000), [1.2, false]); // 6M x $0.10 x 2
+  // Stated for short requests only: a longer one counts a tenth of its own input price, and says so.
+  const short: Rates = { ...dollars, longContext: { above: 272_000, input: 16, output: 60 } };
+  assert.deepEqual(again(short, 200_000), [1.6, false]); // 4M x $0.40
+  assert.deepEqual(again(short, 300_000), [9.6, true]); // 6M x $16 / 10
+  // A multiplier with nothing to multiply is no price either.
+  assert.deepEqual(again({ ...times, cachedInput: undefined }, 300_000), [2.4, true]); // 6M x $4 / 10
+});
+
+test("a job says when no price for text read again was stated, and only when it reads some again", () => {
+  const tokens = (key: string) => jobTokens(job(key).size, job(key).unit, "claude");
+  assert.deepEqual(JOBS.map(({ key }) => assumesReread(FLAT, tokens(key))), [false, false, true, true]);
+  assert.deepEqual(JOBS.map(({ key }) => assumesReread({ ...FLAT, cachedInput: 0.2 }, tokens(key))), [false, false, false, false]);
+});
+
 test("words become tokens at the rate each lab states", () => {
   const written = (provider: (typeof PROVIDERS)[number]) => jobTokens(size({ writes: WORDS_PER_MILLION[provider].words }), "words", provider).written;
   for (const provider of PROVIDERS) near(written(provider), 1_000_000, provider);
@@ -54,8 +77,20 @@ test("the jobs at their first sizes, worked out by hand", () => {
   // The coding session: 51,200 new, 940,000 read again and 5,300 written, as in the documented example.
   const bug = jobTokens(job("bug").size, job("bug").unit, "claude");
   assert.deepEqual([bug.fresh, bug.again, bug.written], [51_200, 940_000, 5_300]);
-  near(jobCost(FLAT, bug), 0.3434); // $0.1024 + $0.188 + $0.053
+  near(jobCost(FLAT, bug), 0.3434); // no price for text read again: $0.1024 + $0.188 + $0.053
   near(jobCost(FLAT, jobTokens(job("day").size, job("day").unit, "claude")), 6.868); // 20 of them
+  // List prices of 26 December 2026: new text, text read again, writing.
+  for (const [input, cachedInput, output, dollars, shown, day] of [
+    [8, 0.2, 40, 0.8096, "$0.81", "$16.19"], // $0.4096 + $0.188 + $0.212: a share of 2.5 percent. A tenth would be $1.37.
+    [8, 0.4, 40, 0.9976, "$1.00", "$19.95"], // $0.4096 + $0.376 + $0.212: 5 percent
+    [4, 0.2, 20, 0.4988, "$0.50", "$9.98"], // $0.2048 + $0.188 + $0.106: 5 percent
+    [0.1, 0.01, 0.5, 0.01717, "$0.02", "$0.34"], // $0.00512 + $0.0094 + $0.00265: 10 percent, as was assumed
+  ] as const) {
+    const rates: Rates = { input, output, cachedInput };
+    near(jobCost(rates, bug), dollars);
+    assert.deepEqual([money(jobCost(rates, bug)), money(jobCost(rates, jobTokens(job("day").size, job("day").unit, "claude")))], [shown, day]);
+  }
+  near(jobCost({ input: 8, output: 40 }, bug), 1.3736);
   assert.equal(job("report").doing(job("report").size), "Summarizing a 50-page report");
 });
 
@@ -122,12 +157,26 @@ test("a model without a price, or too small for the job, is listed last and says
   assert.ok(page([row("unpriced", "claude", null)]).includes("No price could be read just now."));
 });
 
+/** The board row of a stored price. */
+function stored(pricing: Partial<FieldValues["pricing"]>, asOf = "2026-12-26") {
+  const field = { state: "verified", text: "", dated: null, note: null, verifiedAt: null, sourceUrl: null };
+  return boardRow({ id: "m", name: "M", provider: "openai", flagship: false, tagline: null, values: { pricing: { changes: [], note: "", ...pricing } }, price: { ...field, input: "$0.10", output: "$0.50" }, fields: { pricing: field, context: { ...field, state: "pending", text: PENDING_TEXT } } } as unknown as ModelView, asOf);
+}
+
+test("a stored price reaches the amount: with its cached price, without one, and after a change", () => {
+  const bug = jobTokens(job("bug").size, job("bug").unit, "openai");
+  const at = (pricing: Partial<FieldValues["pricing"]>, asOf?: string) => { const rates = stored(pricing, asOf).rates!; return [Number(jobCost(rates, bug).toFixed(9)), assumesReread(rates, bug)]; };
+  assert.deepEqual(at({ input: 8, output: 40, cachedInput: 0.2 }), [0.8096, false]);
+  assert.deepEqual(at({ input: 8, output: 40 }), [1.3736, true], "stored before the field existed");
+  // From $2 / $10 / $0.05 to $4 / $20 on January 1, with and without a cached price of its own.
+  const now = { input: 2, output: 10, cachedInput: 0.05 }, change = { effectiveAt: "2027-01-01", input: 4, output: 20 };
+  assert.deepEqual(at({ ...now, changes: [change] }), [0.2024, false]); // $0.1024 + $0.047 + $0.053
+  assert.deepEqual(at({ ...now, changes: [{ ...change, cachedInput: 0.2 }] }, "2027-01-01"), [0.4988, false]); // $0.2048 + $0.188 + $0.106
+  assert.deepEqual(at({ ...now, changes: [change] }, "2027-01-01"), [0.6868, true], "the old $0.05 is not used with the new $4"); // $0.2048 + $0.376 + $0.106
+});
+
 test("a list price says the price of a longer request in dollars, however the lab states it", () => {
-  const view = (longContext: Rates["longContext"]) => {
-    const pricing = { input: 0.1, output: 0.5, changes: [], note: "", longContext };
-    const field = { state: "verified", text: "", dated: null, note: null, verifiedAt: null, sourceUrl: null };
-    return boardRow({ id: "m", name: "M", provider: "openai", flagship: false, tagline: null, values: { pricing }, price: { ...field, input: "$0.10", output: "$0.50" }, fields: { pricing: field, context: { ...field, state: "pending", text: PENDING_TEXT } } } as unknown as ModelView, "2026-12-26");
-  };
+  const view = (longContext: Rates["longContext"]) => stored({ input: 0.1, output: 0.5, longContext });
   assert.equal(view({ above: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 }).longPrice, "Above 272K tokens: $0.20 sent, $0.75 written");
   assert.equal(view({ above: 100_000, input: 0.5, output: 2.5 }).longPrice, "Above 100K tokens: $0.50 sent, $2.50 written");
   assert.equal(view(undefined).longPrice, null);
