@@ -83,6 +83,7 @@ test("the slider counts a model from its own day on, and the last day is today",
   const days = seasonDays(spanOf("all")), four = lab(days.labs, "openai").steps.find((step) => step.id === "four")!;
   assert.equal(dayAt(days, four.v), "2023-03-14");
   assert.equal(dayAt(days, days.days), TODAY);
+  assert.deepEqual([dayAt(days, 1), dayAt(days, 0)], ["2018-01-01", "2017-12-31"], "the left end is the evening before, not the first day twice");
   assert.equal(lab(days.labs, "openai").steps.filter((step) => step.v <= four.v).length, 4);
   assert.equal(lab(days.labs, "openai").steps.filter((step) => step.v <= four.v - 1).length, 2);
   assert.equal(lab(days.labs, "gemini").steps.find((step) => step.id === "live")!.month, true);
@@ -105,6 +106,32 @@ test("a stem ends at its count, starts with its first release and draws one leaf
   const plot = seasonPlot(spanOf("all"), WIDE), claude = Number(lab(plot.stems, "claude").path.match(/^M([\d.]+)/)![1]);
   assert.ok(claude > plot.left + (plot.right - plot.left) * .6, "no stem before the first model of a lab");
   assert.deepEqual(plot.ticks.map((tick) => tick.label), ["2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026"]);
+});
+
+test("no name stands on a stem or on another name, however many models come at once", () => {
+  let seed = 7, named = 0, rings = 0; const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const names = ["Claude Opus 5.6", "GPT-6.3 Astra", "Gemini Hydrogen", "Claude Fable 5.2", "GPT-6", "Gemini 3.5 Flash-Lite"];
+  for (let run = 0; run < 40; run++) {
+    const at = () => new Date(Date.parse("2026-09-29T00:00:00Z") + random() * 88 * 86_400_000).toISOString();
+    const labs = (["claude", "openai", "gemini"] as const).map((provider, i) => ({ provider, label: provider, steps: Array.from({ length: 6 + Math.floor(random() * 70) }, (_, n) => ({ name: `${i}.${n}.0`, at: at() })).sort((a, b) => a.at.localeCompare(b.at)), rings: Array.from({ length: 1 + Math.floor(random() * 5) }, (_, n) => ({ id: `${provider}-${n}`, name: names[Math.floor(random() * names.length)], on: at().slice(0, 10), flagship: n === 0 })) }));
+    for (const size of [WIDE, COMPACT]) {
+      const plot = seasonPlot(season("days", labs, NOW), size), boxes = plot.stems.flatMap((stem) => stem.buds.flatMap((bud) => (bud.label ? [{ name: bud.name, x: bud.label.x, y: bud.label.y, half: bud.name.length * 3.1 }] : [])));
+      named += boxes.length; rings += plot.stems.flatMap((stem) => stem.buds).length;
+      for (const [i, a] of boxes.entries()) {
+        for (const b of boxes.slice(i + 1)) assert.ok(Math.abs(a.x - b.x) >= a.half + b.half - 1 || Math.abs(a.y - b.y) >= 10, `run ${run}: ${a.name} on ${b.name}`);
+        for (const stem of plot.stems) {
+          const n = [...stem.path.matchAll(/-?[\d.]+/g)].map(Number); let [x, y] = n;
+          for (let k = 2; k < n.length; k += 6) {
+            const [ax, ay, bx, by, ex, ey] = n.slice(k, k + 6);
+            for (let t = 0; t <= 1; t += .02) { const u = 1 - t, px = u ** 3 * x + 3 * u * u * t * ax + 3 * u * t * t * bx + t ** 3 * ex, py = u ** 3 * y + 3 * u * u * t * ay + 3 * u * t * t * by + t ** 3 * ey; assert.ok(Math.abs(px - a.x) > a.half - 2 || Math.abs(py - a.y) > 4.5, `run ${run}: ${a.name} on the stem of ${stem.provider}`); }
+            [x, y] = [ex, ey];
+          }
+        }
+      }
+    }
+  }
+  // Far more crowded than the real lists, where nearly every ring has its name. A name that finds no clear place is left out.
+  assert.ok(named / rings > .5, `only ${named} of ${rings} rings have their name`);
 });
 
 test("90 days count the tool's releases once each and leave older ones out", () => {

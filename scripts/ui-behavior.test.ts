@@ -5,6 +5,7 @@ import "./gemini-changelog.test";
 import "./whats-new.test";
 import "./release-ladder.test";
 import "./season.test";
+import "./controls.test";
 import "./paging.test";
 import "./task-cost.test";
 import { isSectionActive, swapProviderInPath } from "@/lib/provider-route";

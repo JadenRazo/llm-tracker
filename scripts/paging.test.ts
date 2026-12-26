@@ -24,4 +24,5 @@ test("page links name both ends and never skip a single page silently", () => {
   assert.deepEqual(pageNumbers(4, 7), [1, 2, 3, 4, 5, 6, 7]);
   assert.equal(pageHref("/claude/releases", 1), "/claude/releases");
   assert.equal(pageHref("/claude/releases", 2), "/claude/releases?page=2");
+  assert.equal(pageHref("/claude/releases?pre=1", 3), "/claude/releases?pre=1&page=3");
 });

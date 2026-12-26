@@ -8,7 +8,7 @@ import { keep, readKept } from "@/lib/kept-state";
 import type { BoardRow } from "@/lib/lineup/board";
 import { getProviderStyle } from "@/lib/provider-meta";
 import { PROVIDERS, type Provider } from "@/lib/providers";
-import { JOBS, WORDS_PER_MILLION, fits, jobCost, jobTokens, money, rounded, stops, type Job, type JobSize, type SizeKey } from "@/lib/task-cost";
+import { JOBS, WORDS_PER_MILLION, assumesReread, fits, jobCost, jobTokens, money, rounded, stops, type Job, type JobSize, type SizeKey } from "@/lib/task-cost";
 import "./job-board.css";
 
 const useBrowserLayoutEffect = typeof window === "undefined" ? () => {} : useLayoutEffect;
@@ -27,6 +27,13 @@ const amount = (one: Priced, share = 1) => (one.cost === null ? one.row.missing 
 const basis = ({ unit }: Job, { reads, writes, thinks, view, steps, times }: JobSize) => (unit === "words"
   ? `${n(reads)} words read, ${n(writes)} written and ${n(thinks)} of thinking${times > 1 ? " for each" : ""}`
   : `${times > 1 ? `${times} tasks, each with ` : ""}${n(reads)} tokens of new text, ${n(view)} in view for ${steps} steps and ${n(writes)} written`);
+
+/** At which price text that is read again was counted. Every lab states one; where it could not be read, the page says what stands in for it. */
+function reread(shown: Priced[], size: JobSize, job: Job): string {
+  const without = shown.filter(({ row }) => assumesReread(row.rates!, jobTokens(size, job.unit, row.provider)));
+  if (without.length && without.length === shown.length) return "Text that is read again is counted at a tenth of the price of new text, because the labs’ own prices for it could not be read just now.";
+  return `Text that is read again is counted at the lower price each lab states for it.${without.length ? ` For ${new Intl.ListFormat("en-US").format(without.map(({ row }) => row.name))} no such price could be read, so a tenth of the price of new text is counted.` : ""}`;
+}
 
 /** What a job of everyday life costs with each current model: plain bars from zero, and the sizes they rest on. */
 export function JobBoard({ rows, names }: { rows: JobRow[]; names: Record<Provider, string> }) {
@@ -90,7 +97,7 @@ export function JobBoard({ rows, names }: { rows: JobRow[]; names: Record<Provid
               </li>
             ))}
           </ol>
-          <p className="job-note">Estimated from the list prices below. Thinking is billed as writing, and a request longer than a lab’s limit at its higher price.{job.size.view > 0 && " Text that is read again counts as a tenth of new text; the labs charge 2.5 to 10 percent for it."} Batch discounts, searches, other tools and taxes are not counted.</p>
+          <p className="job-note">Estimated from the list prices below. Thinking is billed as writing, and a request longer than a lab’s limit at its higher price.{size.view > 0 && ` ${reread(priced.filter(usable), size, job)}`} Batch discounts, keeping text ready to be read again, searches, other tools and taxes are not counted.</p>
         </div>
       </div>
       <JobTable rows={rows} />

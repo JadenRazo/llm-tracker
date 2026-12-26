@@ -147,6 +147,13 @@ test("the first answer is complete without a script: a sentence, bars from cheap
   for (const { tab, amounts } of JOBS) assert.ok(html.includes(`<span>${tab}</span> <small>${amounts[0]}</small>`), tab);
 });
 
+test("the page says at which price text read again was counted", () => {
+  const rates = { input: 2, output: 10 }, note = (rows: JobRow[]) => page(rows).match(/<p class="job-note">(.*?)<\/p>/)![1];
+  // The first job reads nothing again, so it says nothing about it.
+  assert.doesNotMatch(note([row("a", "openai", rates)]), /read again is counted/);
+  assert.match(note([row("a", "openai", rates)]), /keeping text ready to be read again, searches, other tools and taxes are not counted\./);
+});
+
 test("a model without a price, or too small for the job, is listed last and says why", () => {
   const html = page([row("unpriced", "claude", null), row("small", "openai", FLAT, { context: 100 }), row("floor", "gemini", { ...FLAT, startingAt: true }), row("dear", "openai", { input: 8, output: 40 })]);
   assert.deepEqual(order(html).slice(0, 2), ["floor", "dear"]);
