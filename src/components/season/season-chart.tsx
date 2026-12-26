@@ -76,7 +76,7 @@ export function SeasonChart({ season, note }: { season: Season; note: string | n
       <Drawing season={season} size={COMPACT} name="compact" />
       <SeasonTime season={seasonDays(season)} />
       <figcaption>
-        <p>The best model of each lab so far, by the <a href="https://epoch.ai/eci" target="_blank" rel="noopener noreferrer">Epoch Capabilities Index</a> of Epoch AI (CC BY 4.0). A few points apart is no clear lead.{note && <strong> {note}</strong>}</p>
+        <p>The best model each lab has released, by the <a href="https://epoch.ai/eci" target="_blank" rel="noopener noreferrer">Epoch Capabilities Index</a> of Epoch AI (CC BY 4.0). A few points apart is no clear lead.{note && <strong> {note}</strong>}</p>
         <Link href="/history" prefetch={false}>Every model by date <ArrowRight size={16} aria-hidden /></Link>
       </figcaption>
     </figure>
