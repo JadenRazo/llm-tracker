@@ -156,7 +156,7 @@ export const settingLabel = (result: Pick<ModelResult, "effort" | "note">): stri
 export const harnessLabel = (harness: string | null): string | null => (harness === "provider-adapter" ? "Provider-adapter harness" : harness === "standard" ? "Standard harness" : harness ? `${harness} harness` : null);
 
 export function formatScore(value: number, unit: BenchmarkDefinition["unit"]): string {
-  if (unit === "usd") return `$${Math.round(value).toLocaleString("en-US")}`;
+  if (unit === "usd") return (Math.round(value) || 0).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }); // -$22, and never -$0
   if (unit === "percent") return `${value.toFixed(1)}%`;
   return value.toFixed(2).replace(/\.?0+$/, ""); // 174.17, 173.5, 96.06
 }

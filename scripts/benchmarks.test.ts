@@ -13,6 +13,7 @@ import { EFFORT_NOT_STATED, EPOCH_ARCHIVE_FILES, parseArcPrize, parseEpochArchiv
 import { canonicalModelKey, modelMatcher } from "@/lib/benchmarks/identity";
 import { benchmarkCell, compareBenchmark, comparison, coverage, formatInterval, formatScore, resultsByModel, settingLabel, type ComparedModel } from "@/lib/benchmarks/compare";
 import { BENCHMARKS, DEFAULT_BENCHMARKS, benchmark } from "@/lib/benchmarks/registry";
+import { laneScale } from "@/lib/benchmarks/scale";
 import { REPORTED_SCORES } from "@/lib/benchmarks/provider-reported";
 import { MAX_COMPARED, compareHref, requestedIds } from "@/lib/benchmarks/selection";
 import { migrateBenchmarks } from "@/lib/benchmarks/migration";
@@ -277,6 +278,37 @@ test("the default set stays compact, and every benchmark says how to read it", (
   assert.deepEqual([formatScore(174.17, "index"), formatScore(173.5, "index"), formatScore(170, "index"), formatScore(70.3061, "percent"), formatScore(16484.2067, "usd")], ["174.17", "173.5", "170", "70.3%", "$16,484"]);
   assert.equal(formatInterval(row("eci", "gpt-6.2-astra").cells[0].primary!, "index"), "90% interval 170.29 to 178.58");
   assert.equal(formatInterval(row("frontierswe", "claude-fable-5-2").cells[0].primary!, "percent"), "Runs ranged 62.0% to 79.2%");
+});
+
+const vendingScale = (...scores: number[]) => {
+  const [published] = rows.filter((r) => r.benchmark === "vending_bench_2");
+  return laneScale(benchmark("vending_bench_2"), scores.map((score, i) => benchmarkCell("vending_bench_2", `m${i}`, [{ ...published, score }])));
+};
+const labels = (...scores: number[]) => vendingScale(...scores).ticks.map((t) => t.label);
+
+test("a loss is drawn below zero, on a scale whose labels say where they stand", () => {
+  assert.deepEqual([formatScore(-21.532, "usd"), formatScore(-1234.5, "usd"), formatScore(-0.4, "usd")], ["-$22", "-$1,234", "$0"]);
+  assert.deepEqual(labels(-21.532), ["-$30", "-$15", "$0"]);
+  assert.equal(vendingScale(-21.532).at(0), 1); // no empty room above zero when nothing stands there
+  assert.deepEqual(labels(-8000, 5000), ["-$8,000", "-$4,000", "$0", "$4,000"]);
+  // Next to a large balance a small loss does not take a third of the drawing, and still stands left of zero.
+  assert.deepEqual(labels(-21.532, 16484.2), ["$0", "$10,000", "$20,000"]);
+  const mixed = vendingScale(-21.532, 16484.2);
+  assert.ok(mixed.at(-21.532) < mixed.at(0) && mixed.at(0) < .01);
+  // Without a loss the scale starts at zero.
+  assert.deepEqual([labels(16484.2), labels(458.9), labels(0.544), labels(0), labels(5)], [["$0", "$10,000", "$20,000"], ["$0", "$250", "$500"], ["$0", "$1", "$2"], ["$0", "$1", "$2"], ["$0", "$3", "$6"]]);
+});
+
+test("every published score stands inside its scale, between labels that differ and are exact", () => {
+  for (const spec of BENCHMARKS) {
+    const published = rows.filter((r) => r.benchmark === spec.key);
+    for (const [i, a] of published.entries()) for (const b of [a, published[(i * 7 + 3) % published.length], published[0], published[published.length - 1]]) {
+      const scale = laneScale(spec, [a, b].map((r) => benchmarkCell(spec.key, r.model, [r]))), of = `${spec.key} ${a.score} and ${b.score}`;
+      for (const { score } of [a, b]) assert.ok(score >= scale.low && score <= scale.high, `${of}: outside ${scale.low} to ${scale.high}`);
+      assert.equal(new Set(scale.ticks.map((t) => t.label)).size, scale.ticks.length, `${of}: a label is repeated`);
+      for (const tick of scale.ticks) assert.ok(Math.abs(scale.at(Number(tick.label.replace(/[$,%]/g, ""))) - tick.at) < 1e-9, `${of}: ${tick.label} is not where it says`);
+    }
+  }
 });
 
 test("a selection is read from the URL: bounded, deduplicated, and safe", () => {
