@@ -6,7 +6,7 @@ import { Slider } from "@/components/ui/controls";
 import Link from "next/link";
 import { getProviderStyle } from "@/lib/provider-meta";
 import { keep, readKept } from "@/lib/kept-state";
-import { bestAt, dayAnchor, dayAt, openDays, snap, standing, type SeasonDays } from "@/lib/season";
+import { bestAt, dayAt, openDays, snap, standing, type SeasonDays } from "@/lib/season";
 
 const dated = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 /** How near a pointer has to come to a release to be set on it. */
@@ -14,9 +14,6 @@ const REACH_PX = 7;
 const useBrowserLayoutEffect = typeof window === "undefined" ? () => {} : useLayoutEffect;
 /** The last marks open for this long after the stems have arrived (season.css). */
 const LAST_MARK_MS = 300;
-/** More models than this on one day become a link to the list, so the line keeps its height. */
-const SHOWN = 3;
-
 /** The ground line of the chart is a slider: dragging it back, or dragging across the drawing, lets the stems shrink to that day. */
 export function SeasonTime({ season }: { season: SeasonDays }) {
   const { days, labs, span } = season;
@@ -25,16 +22,13 @@ export function SeasonTime({ season }: { season: SeasonDays }) {
   /** The slider speaks for itself. The two buttons beside it do not, so what they changed is said here. */
   const [stepped, setStepped] = useState(false);
   const open = useMemo(() => openDays(season), [season]);
-  const today = day === days, key = dayAt(season, day), date = dated.format(new Date(`${key}T00:00:00Z`));
+  const today = day === days, date = dated.format(new Date(`${dayAt(season, day)}T00:00:00Z`));
 
-  // The best of the day first. A model that is only announced comes last.
-  const on = (value: number) => labs.flatMap((lab) => lab.models.filter((model) => model.v === value).map((model) => ({ provider: lab.provider, name: model.name, score: model.score, points: Math.round(model.score), href: model.id && `/models/${model.id}`, late: !!model.announced })))
-    .sort((a, b) => Number(a.late) - Number(b.late) || b.score - a.score);
-  const here = on(day), before = open.filter((value) => value < day).pop(), after = open.find((value) => value > day);
-  const some = today ? [] : here.length <= SHOWN ? here : here.slice(0, SHOWN - 1);
-  const names = here.map((event) => `${event.name} ${event.points}${event.late ? ", announced" : ""}`).join(", ");
-  const rest = standing(labs.flatMap((lab) => bestAt(lab, day) ?? []), !today) || "No model had a score yet.";
-  const spoken = today ? `Today. ${rest}` : `${date}. ${here.length ? `New: ${names}. ` : ""}${rest}`;
+  const here = labs.flatMap((lab) => lab.records.filter((model) => model.v === day).map((model) => ({ provider: lab.provider, ...model })));
+  const before = open.filter((value) => value < day).pop(), after = open.find((value) => value > day);
+  const best = labs.map((lab) => ({ provider: lab.provider, label: lab.label, model: bestAt(lab, day) })).sort((a, b) => (b.model?.score ?? 0) - (a.model?.score ?? 0));
+  const rest = standing(best.flatMap(({ model }) => model ?? []), !today) || "No model had a score yet.";
+  const spoken = today ? `Today. ${rest}` : `${date}. ${here.length ? `New best: ${here.map((model) => `${model.name} ${Math.round(model.score)}`).join(", ")}. ` : ""}${rest}`;
 
   function move(value: number, byButton = false) {
     setDay(value);
@@ -134,12 +128,14 @@ export function SeasonTime({ season }: { season: SeasonDays }) {
         </div>
         <p className="sr-only" role="status">{stepped && spoken}</p>
         <p className="season-date">{today ? "Today" : date}</p>
-        {some.length > 0 && <ul>
-          {some.map((event) => { const inside = <><span className="provider-dot" aria-hidden />{event.name} <small>{event.points}{event.late && <span>, announced</span>}</small></>; return <li key={event.name} style={getProviderStyle(event.provider)}>{event.href ? <Link href={event.href} prefetch={false}>{inside}</Link> : <span>{inside}</span>}</li>; })}
-          {some.length < here.length && <li><a href={dayAnchor(key)}>{here.length - some.length} more</a></li>}
-        </ul>}
-        <p className="season-rest">{rest}{today && <span> Drag the seed, or press anywhere on the chart, to go back in time.</span>}</p>
+        <p className="season-new">
+          {today ? "Drag across the chart to go back in time." : here.length === 0 ? "No new best model on this day."
+            : <>New best: {here.map((model) => { const inside = <><span className="provider-dot" aria-hidden />{model.name} <b>{Math.round(model.score)}</b></>; return model.id ? <Link key={model.name} href={`/models/${model.id}`} prefetch={false} style={getProviderStyle(model.provider)}>{inside}</Link> : <span key={model.name} style={getProviderStyle(model.provider)}>{inside}</span>; })}</>}
+        </p>
       </div>
+      <ol className="season-standing">
+        {best.map(({ provider, label, model }) => { const inside = <><span className="provider-dot" aria-hidden />{model?.name ?? `${label}: no model yet`} <b>{model && Math.round(model.score)}</b></>; return <li key={provider} style={getProviderStyle(provider)}>{model?.id ? <Link href={`/models/${model.id}`} prefetch={false}>{inside}</Link> : <span>{inside}</span>}</li>; })}
+      </ol>
     </div>
   );
 }

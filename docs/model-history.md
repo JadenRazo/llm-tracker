@@ -120,13 +120,13 @@ gives each result our own release day and page where the model is ours, and
 `src/lib/season.ts` draws it over 90 days (`/?span=days`), one year (`/`) and
 everything since 2023 (`/?span=all`):
 
-- The stem of a lab joins its best released model so far. It is flat between
-  records and never falls. Every other model is a leaf at its own score.
-- A model that is only announced is a dashed ring and lifts no stem.
-- One model far below all others is left out, and the caption says how many are.
-- The sentence below the chart states scores, not winners. Scores that round to
-  the same number are called level, and the caption says that a few points apart
-  is no clear lead: the published intervals overlap there.
+- A line is the best released model a lab had by then. It is flat until a better one
+  comes out and never falls. Every other model is on `/history` only: with all of
+  them the chart took longer to read than its answer is worth.
+- A few names stand in the drawing: the models that took the lead by the largest
+  steps. Today's best of each lab is named beside it, or below it on a phone.
+- The page states scores, not winners, and says that a few points apart is no clear
+  lead: the published intervals overlap there.
 
 - A model that was only announced is listed as such and never counted. Neither is
   an entry with `aliasOf`. `counts()` is the one rule for every total, bar

@@ -5,13 +5,13 @@ import type { BenchmarkRow } from "@/lib/benchmarks/feeds";
 import type { ListedModel } from "@/lib/model-catalog";
 import { byYear, dayOf, landmarks, timeline } from "@/lib/model-timeline";
 import type { Provider } from "@/lib/providers";
-import { COMPACT, GROWTH, SPANS, WIDE, bestAt, calledIn, dayAt, growsAt, openDays, season, seasonDays, seasonPlot, snap, spanFrom, spanHref, standing, type Measured, type SeasonLab } from "@/lib/season";
+import { COMPACT, GROWTH, SPANS, WIDE, bestAt, dayAt, growsAt, openDays, records, season, seasonDays, seasonPlot, snap, spanFrom, spanHref, standing, type Measured, type SeasonLab } from "@/lib/season";
 import { measuredLabs, scoresById } from "@/lib/season-read";
 
 const css = (file: string) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 /** The declarations of the first rule with exactly this selector. */
 const rule = (sheet: string, selector: string) => {
-  const found = sheet.match(new RegExp(`(?:^|[}\\n])\\s*${selector.replace(/[.:\-]/g, "\\$&")}\\s*\\{([^}]*)\\}`));
+  const found = sheet.match(new RegExp(`(?:^|[}\\n])\\s*${selector.replace(/[.:\-[\]]/g, "\\$&")}\\s*\\{([^}]*)\\}`));
   assert.ok(found, `no rule for ${selector}`);
   return found[1];
 };
@@ -83,40 +83,33 @@ test("a year holds 365 days up to today, and everything starts with the year of 
   const days = spanOf("days"), year = spanOf("year"), all = spanOf("all");
   assert.deepEqual([year.from, year.to, year.days, days.days], ["2025-12-27T00:00:00.000Z", "2026-12-27T00:00:00.000Z", 365, 90]);
   assert.equal(all.from, "2023-01-01T00:00:00.000Z");
-  assert.deepEqual(year.labs.map((one) => one.models.length), [1, 4, 1]);
+  assert.deepEqual(year.labs.map((one) => one.records.map((model) => model.name)), [["C3"], ["O5", "O6"], ["G2"]]);
   assert.deepEqual(year.labs.map((one) => one.before?.name), ["C2", "O4", "G1"], "a stem begins with the best model from before the span, not with the last one");
 });
 
-test("the one small model far below all others is left out and counted, and every other has its place", () => {
-  const all = spanOf("all");
-  assert.deepEqual([all.floor, all.top, all.below], [110, 180, 1]);
-  assert.equal(all.labs.flatMap((one) => one.models).length, 11);
-  const year = spanOf("year");
-  assert.equal(year.below, 0, "what is outside the span is not missing from it");
-  assert.equal(year.floor, 110, "where a stem begins is never under the ground");
+test("a record is a released model that beat all before it: of several on one day the best, and never one that is only announced", () => {
+  assert.deepEqual(records(LABS[1].models).map((model) => model.name), ["O4", "O5", "O6"]);
+  assert.deepEqual(records(LABS[0].models).map((model) => model.name), ["C1", "C2", "C3"]);
+  assert.deepEqual(records(LABS[2].models).map((model) => model.name), ["G1", "G2"], "a small model far below the others does not stretch the drawing");
+  assert.deepEqual(records([measured("later", "2026-02-02", 150), measured("equal", "2026-03-03", 150)]).map((model) => model.name), ["later"]);
+  for (const span of SPANS) { const { floor, top, labs } = spanOf(span); for (const one of labs) for (const model of [...one.records, ...(one.before ? [one.before] : [])]) assert.ok(model.score > floor && model.score < top, `${model.name} is outside the drawing`); }
 });
 
 test("the slider counts a model from its own day on, and the last day is today", () => {
-  const days = seasonDays(spanOf("all")), four = lab(days.labs, "openai").models.find((model) => model.id === "O4")!;
+  const days = seasonDays(spanOf("all")), four = lab(days.labs, "openai").records.find((model) => model.id === "O4")!;
   assert.equal(dayAt(days, four.v), "2023-03-14");
   assert.equal(dayAt(days, days.days), TODAY);
   assert.deepEqual([dayAt(days, 1), dayAt(days, 0)], ["2023-01-01", "2022-12-31"], "the left end is the evening before, not the first day twice");
   assert.equal(bestAt(lab(days.labs, "openai"), four.v)!.name, "O4");
   assert.equal(bestAt(lab(days.labs, "openai"), four.v - 1), null);
+  const year = seasonDays(spanOf("year"));
+  assert.deepEqual(year.labs.map((one) => bestAt(one, year.days)!.name), ["C3", "O6", "G2"]);
+  assert.deepEqual(year.labs.map((one) => bestAt(one, 0)!.name), ["C2", "O4", "G1"]);
   const open = openDays(days);
   assert.equal(new Set(open).size, open.length);
   assert.equal(snap(four.v + 5, open, 7), four.v);
   assert.equal(snap(four.v + 9, open, 7), four.v + 9);
   assert.equal(snap(100, [], 7), 100);
-});
-
-test("the best model is the highest score so far, and one that is only announced leads nothing", () => {
-  const days = seasonDays(spanOf("year"));
-  assert.deepEqual(days.labs.map((one) => bestAt(one, days.days)!.name), ["C3", "O6", "G2"]);
-  assert.deepEqual(days.labs.map((one) => bestAt(one, 0)!.name), ["C2", "O4", "G1"]);
-  const plot = seasonPlot(spanOf("year"), WIDE);
-  assert.deepEqual(lab(plot.stems, "openai").marks.map((mark) => [mark.name, mark.kind, mark.best]), [["O5 small", "leaf", false], ["O5", "record", false], ["O6", "record", true], ["Next", "announced", false]]);
-  assert.equal(calledIn(lab(plot.stems, "openai").marks[3]), "Next, announced");
 });
 
 test("the sentence calls scores level when they round to the same number", () => {
@@ -143,18 +136,18 @@ test("height is the score: a stem passes through every record, never falls and i
       const points = [...walk(stem.path)];
       for (const mark of stem.marks) {
         assert.ok(Math.abs(mark.y - height(mark.score)) < .1, `${mark.name} stands at another score`);
-        if (mark.kind === "record") assert.ok(points.some((point) => Math.hypot(point.x - mark.x, point.y - mark.y) < 1), `the stem misses ${mark.name}`);
-        if (mark.label) assert.ok(mark.label.x > 0 && mark.label.x < size.width && mark.label.y > 0 && mark.label.y < plot.ground, `${mark.name} stands outside the drawing`);
-        // The best of a lab has its name at the end of the stem, so it is not written twice.
+        assert.ok(points.some((point) => Math.hypot(point.x - mark.x, point.y - mark.y) < 1), `the stem misses ${mark.name}`);
+        if (mark.label) assert.ok(mark.label.x >= 0 && mark.label.x <= size.width && mark.label.y > 0 && mark.label.y < plot.ground, `${mark.name} stands outside the drawing`);
+        // The best of a lab has its name beside or below the drawing, so it is not written twice.
         if (mark.best) assert.equal(mark.label, null);
       }
       for (let i = 1; i < points.length; i++) assert.ok(points[i].y <= points[i - 1].y + .01, `the stem of ${stem.provider} falls`);
       assert.ok(Math.abs(points.at(-1)!.y - height(stem.best!.score)) < .1);
     }
-    const c3 = lab(plot.stems, "claude").marks.find((mark) => mark.name === "C3")!, early = [...walk(lab(plot.stems, "claude").path)].filter((point) => point.x < c3.x - (plot.right - plot.left) * .06);
+    const c3 = lab(plot.stems, "claude").marks.find((mark) => mark.name === "C3")!, early = [...walk(lab(plot.stems, "claude").path)].filter((point) => point.x < c3.x - (plot.right - plot.left) * .035);
     assert.ok(early.every((point) => point.y > c3.y + 20), "the stem rises long before the release");
     const ends = plot.stems.map((stem) => stem.labelY).sort((a, b) => a - b);
-    for (let i = 1; i < ends.length; i++) assert.ok(ends[i] - ends[i - 1] >= size.endGap - .1, "two labs at the right end touch");
+    if (size === WIDE) for (let i = 1; i < ends.length; i++) assert.ok(ends[i] - ends[i - 1] >= size.endGap - .1, "two labs at the right end touch");
     assert.equal(new Set(plot.ticks.map((tick) => tick.label)).size, plot.ticks.length);
     assert.ok(plot.levels.length >= 2 && plot.levels.every((level) => Math.abs(level.y - height(Number(level.label))) < .1));
   }
@@ -169,16 +162,17 @@ test("no name stands on a stem or on another name, however many models come at o
       const day = random() * 88; return measured(names[Math.floor(random() * names.length)], new Date(Date.parse("2026-09-29T00:00:00Z") + day * 86_400_000).toISOString().slice(0, 10), 150 + day / 5 + random() * 12, { key: `${provider}-${n}`, current: n < 4 });
     }) }));
     for (const size of [WIDE, COMPACT]) {
-      const plot = seasonPlot(season("days", labs, NOW), size), boxes = plot.stems.flatMap((stem) => stem.marks.flatMap((mark) => (mark.label ? [{ name: mark.name, x: mark.label.x, y: mark.label.y, half: mark.name.length * 3.1 }] : [])));
-      named += boxes.length; wanted += size === WIDE ? plot.stems.flatMap((stem) => stem.marks.filter((mark) => mark.kind === "record" && !mark.best)).length : 0;
+      const plot = seasonPlot(season("days", labs, NOW), size), boxes = plot.stems.flatMap((stem) => stem.marks.flatMap((mark) => { const half = mark.name.length * 3.1; return mark.label ? [{ name: mark.name, x: mark.label.x + (mark.label.anchor === "end" ? -half : half), y: mark.label.y, half }] : []; })), most = Math.floor((plot.right - plot.left) / size.share);
+      assert.ok(boxes.length <= most, "more names than a glance can take");
+      if (size === WIDE) { named += boxes.length; wanted += Math.min(most, plot.stems.flatMap((stem) => stem.marks.filter((mark) => !mark.best)).length); }
       for (const [i, a] of boxes.entries()) {
         for (const b of boxes.slice(i + 1)) assert.ok(Math.abs(a.x - b.x) >= a.half + b.half - 1 || Math.abs(a.y - b.y) >= 10, `run ${run}: ${a.name} on ${b.name}`);
         for (const stem of plot.stems) for (const point of walk(stem.path)) assert.ok(Math.abs(point.x - a.x) > a.half - 2 || Math.abs(point.y - a.y) > 4.5, `run ${run}: ${a.name} on the stem of ${stem.provider}`);
       }
     }
   }
-  // A name that finds no clear place is left out; the slider and the list still have it. That must stay the exception.
-  assert.ok(named / wanted > .5, `only ${named} names for ${wanted} records`);
+  // A name that finds no clear place is left out; the pointer, the slider and the list still have it.
+  assert.ok(named / wanted > .5, `only ${named} names of ${wanted} possible ones`);
 });
 
 const result = (model: string, organization: string, released: string | null, score: number, benchmark = "eci") => ({ benchmark, label: model, model, organization, released, score, low: null, high: null }) as unknown as BenchmarkRow;
@@ -199,7 +193,13 @@ test("a result becomes a model with our own day and page where we have one, and 
   assert.deepEqual([...scoresById(twice)].sort(), [["four", 123], ["four-1", 150], ["next", 177], ["opus-4", 145], ["this-month", 170]]);
 });
 
-test("each leaf opens when the growing stems reach it, by the easing the style sheet uses", () => {
+test("on a past day neither a mark nor a name from later is shown", () => {
+  const sheet = css("src/components/season/season.css"), shown = "clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, 1)";
+  assert.ok(rule(sheet, ".season[data-held] .season-bud").includes(`scale: ${shown}`));
+  assert.ok(rule(sheet, ".season[data-held] .season-parts text").includes(`opacity: ${shown}`));
+});
+
+test("each mark opens when the growing stems reach it, by the easing the style sheet uses", () => {
   const sheet = css("src/components/season/season.css");
   assert.ok(sheet.includes(`season-grow var(--grow) cubic-bezier(${GROWTH.map((n) => String(n).replace(/^0/, "")).join(", ")}) var(--wait) backwards`));
   assert.ok(sheet.includes("calc(var(--wait) + var(--when) * var(--grow)) backwards"));

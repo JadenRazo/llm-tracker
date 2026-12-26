@@ -1,6 +1,6 @@
 /* The growing chart. One number, --t, says how much of the season has passed: the
    slider sets it by hand for the whole drawing. The entrance animates it for the
-   stems alone, and every leaf and name opens by itself when they reach it (--when),
+   stems alone, and every mark and name opens by itself when they reach it (--when),
    so that a frame restyles a few marks and not all of them. Plain colours only. */
 @property --t { syntax: "<number>"; inherits: true; initial-value: 1; }
 @keyframes season-grow { from { --t: 0; } to { --t: 1; } }
@@ -47,17 +47,15 @@
 .season-stems path { fill: none; stroke: var(--provider-accent); stroke-width: 2.4; stroke-linecap: round; }
 .season-parts { position: relative; }
 /* motion-ok: each part of the drawing once, as the stems reach it */
-.season-leaf, .season-bud, .season-lead, .season-parts text { transform-origin: 0 0; animation: season-open 260ms cubic-bezier(.2, .7, .3, 1) calc(var(--wait) + var(--when) * var(--grow)) backwards; }
-.season-leaf { fill: var(--provider-accent); opacity: .72; }
-.season-bud { fill: var(--color-background); stroke: var(--provider-accent); stroke-width: 2.6; }
-.season-bud.is-announced { stroke-dasharray: 3 2.4; stroke-width: 1.8; }
+.season-bud, .season-parts text { transform-origin: 0 0; animation: season-open 260ms cubic-bezier(.2, .7, .3, 1) calc(var(--wait) + var(--when) * var(--grow)) backwards; }
+.season-bud { fill: var(--provider-accent); }
+/* Today's best of each lab. */
+.season-bud.is-best { fill: var(--color-background); stroke: var(--provider-accent); stroke-width: 3; }
 .season-reach { fill: transparent; }
-.season-lead { fill: none; stroke: var(--color-text-muted); stroke-width: 1; opacity: .55; animation-name: season-name; }
-.season-parts text { fill: var(--color-text-secondary); font: 500 12.5px/1 var(--font-sans); text-anchor: middle; paint-order: stroke; stroke: var(--color-background); stroke-width: 5px; stroke-linejoin: round; animation-name: season-name; }
+.season-parts text { fill: var(--color-text-secondary); font: 500 12.5px/1 var(--font-sans); paint-order: stroke; stroke: var(--color-background); stroke-width: 5px; stroke-linejoin: round; animation-name: season-name; }
 /* Set by hand, nothing grows: what was released by the chosen day stands open, the rest is not there yet. */
-.season:is([data-held], [data-grown]) :is(.season-stems, .season-leaf, .season-bud, .season-lead, text) { animation-name: none; }
-.season[data-held] :is(.season-leaf, .season-bud) { scale: clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, 1); }
-.season[data-held] .season-lead { opacity: clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, .55); }
+.season:is([data-held], [data-grown]) :is(.season-stems, .season-bud, text) { animation-name: none; }
+.season[data-held] .season-bud { scale: clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, 1); }
 .season[data-held] .season-parts text { opacity: clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, 1); }
 
 .season-tip { position: absolute; z-index: 2; display: grid; gap: 1px; margin: 0; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-surface-raised); translate: -50% calc(-100% - 4px); font: 400 13px/1.45 var(--font-sans); color: var(--color-text-secondary); white-space: nowrap; pointer-events: none; }
@@ -81,17 +79,17 @@
 /* The ground: a slider as wide as the season. */
 .season-time { --x0: 3.957%; --x1: 84.173%; position: relative; }
 .season-time .slider { width: calc(var(--x1) - var(--x0) + 22px); margin: -29px 0 0 calc(var(--x0) - 11px); }
-.season-day { display: flex; align-items: center; flex-wrap: wrap; gap: 0 20px; min-height: 68px; margin: 22px 0 8px; }
+.season-day { display: flex; align-items: center; flex-wrap: wrap; gap: 0 20px; min-height: 48px; margin: 22px 0 4px; }
 .season-steps { display: flex; margin-left: -10px; }
 .season-steps button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 6px; color: var(--color-text-secondary); cursor: pointer; }
 .season-steps button[aria-disabled="true"] { color: var(--color-border); cursor: default; }
 @media (hover: hover) { .season-steps button[aria-disabled="false"]:hover { background: var(--color-surface-raised); color: var(--color-text-primary); } }
 .season-date { font: 600 22px/1.3 var(--font-display); font-variant-numeric: lining-nums; }
-.season-rest { flex-basis: 100%; font-size: 15px; line-height: 1.6; color: var(--color-text-secondary); }
-.season-rest span { color: var(--color-text-muted); }
-.season-day ul { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 0; padding: 0; list-style: none; }
-.season-day li > :is(a, span) { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font: 500 15px/1.4 var(--font-sans); color: var(--provider-accent); }
-.season-day small { font-size: 15px; font-weight: 600; color: var(--color-text-primary); }
+.season-new { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; min-height: 44px; font: 400 15px/1.4 var(--font-sans); color: var(--color-text-muted); }
+.season-new > :is(a, span), .season-standing :is(a, li > span) { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 500; color: var(--provider-accent); }
+.season-day b, .season-standing b { font-weight: 600; color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+/* On a wide screen the same stands at the ends of the lines. */
+.season-standing { display: none; }
 .season figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 32px; }
 .season figcaption p { flex: 1 1 320px; max-width: 110ch; font-size: 14px; line-height: 1.6; color: var(--color-text-muted); text-wrap: pretty; }
 .season figcaption a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font: 500 15px/1.4 var(--font-sans); color: var(--color-leaf); }
@@ -108,34 +106,25 @@
   .season-plot.is-wide { display: none; }
   .season-plot.is-compact { display: block; }
   .season { max-width: 560px; margin-inline: auto; }
-  .season-time { --x0: 8%; --x1: 79.5%; }
-  .season-ends { inset-inline-start: calc(var(--x1) + 6px); }
-  .season-best { display: none; }
-  .season-ends a { gap: 0; }
-  .season-ends .season-tool { display: grid; grid-template-columns: auto 1fr; gap: 0 6px; }
-  .season-tool b { grid-column: 2; }
-  /* The same height in every span, so that nothing below it moves when another one is chosen. */
-  .season-day { align-content: flex-start; gap: 0 8px; min-height: 184px; }
-  .season-day ul { flex-basis: 100%; }
-  .season-rest span { display: block; margin-top: 4px; }
-  /* On a phone the word is beside its ring in the drawing, right above. */
-  .season-day small span { display: none; }
-  .season figcaption p { min-height: 112px; }
+  .season-time { --x0: 7.5%; --x1: 97%; }
+  .season-day { gap: 0 8px; min-height: 92px; margin-bottom: 0; }
+  .season-new { flex-basis: 100%; }
+  .season-standing { display: block; margin: 0 0 14px; padding: 0; border-top: 1px solid var(--color-surface-raised); list-style: none; }
+  .season-standing li { border-bottom: 1px solid var(--color-surface-raised); }
+  .season-standing :is(a, li > span) { display: flex; font-size: 16px; }
+  .season-standing b { margin-left: auto; font-size: 18px; }
 }
 
 /* The narrowest phones, and a laptop window at 400 percent. */
 @media (max-width: 379px) {
   .season-spans a { padding: 0 11px; }
-  .season-ends { inset-inline-start: calc(var(--x1) + 5px); }
-  .season-ends a { gap: 0; padding: 0; }
-  .season-tool { gap: 5px; font-size: 12.5px; line-height: 1.2; }
 }
 
-@media (scripting: none) { .season-rest span, .season-steps { display: none; } }
+@media (scripting: none) { .season-new, .season-steps { display: none; } }
 
 /* Without movement the finished picture fades in; dragging the slider still works. */
 @keyframes season-show { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .season { animation: season-show 200ms ease-out; }
-  .season :is(.season-stems, .season-leaf, .season-bud, .season-lead, text) { animation-name: none; }
+  .season :is(.season-stems, .season-bud, text) { animation-name: none; }
 }
