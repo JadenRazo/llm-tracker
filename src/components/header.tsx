@@ -164,6 +164,8 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
         >
           <Menu size={22} aria-hidden />
         </button>
+        {/* Without JavaScript this link stands in for the button: the same menu then opens in the page. */}
+        <a href="#mobile-nav" className="icon-button" aria-label="Open menu"><Menu size={22} aria-hidden /></a>
       </div>
       {provider ? (
         <div className="hidden border-t border-[var(--color-border)] lg:block">
