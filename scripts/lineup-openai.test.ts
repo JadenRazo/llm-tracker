@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { openaiAdapter as adapter, releaseDates } from "@/lib/lineup/providers/openai";
 import { buildLineup, assertUsableLineup, confirmModels, type PreviousLineup } from "@/lib/lineup/rules";
 import { enrichFields, fieldDisplay } from "@/lib/lineup/merge";
-import { FIELD_NAMES, type DetailContext, type DiscoveredModel, type FieldName, type ProfileFields } from "@/lib/lineup/types";
+import { FIELD_NAMES, type DetailContext, type DiscoveredModel, type FieldName, type FieldValues, type ProfileFields } from "@/lib/lineup/types";
 
 // Captured 2026-12-12 from developers.openai.com (complete Markdown bodies).
 const fixture = (name: string) => readFileSync(`scripts/fixtures/lineup/openai/${name}`, "utf8");
@@ -57,26 +57,26 @@ const EXPECTED: Record<string, Record<FieldName, unknown>> = {
   "gpt-6.3-astra": {
     inputs: ["text", "image", "audio", "pdf"], outputs: ["text"], context: { tokens: 1_050_000, kind: "total", maxInput: 922_000 }, output: { tokens: 128_000 },
     reasoning: { levels: ["low", "medium", "high", "xhigh", "max"], mode: "Reasoning supported", default: null },
-    pricing: { input: 8, output: 40, changes: [], longContext: { above: 272_000, input: 16, output: 60 }, note: `${NOTE} Caching, Batch and Fast mode have separate rates, as do tools.` },
+    pricing: { input: 8, output: 40, cachedInput: 0.4, changes: [], longContext: { above: 272_000, input: 16, output: 60, cachedInput: 0.8 }, note: `${NOTE} Caching, Batch and Fast mode have separate rates, as do tools.` },
     access: "OpenAI API: Chat Completions, Responses, Batch", availability: { status: "active", releasedOn: "2026-12-11", retiresOn: null },
   },
   "gpt-6.2-sol": {
     inputs: ["text", "image", "pdf"], outputs: ["text"], context: { tokens: 1_050_000, kind: "total", maxInput: 922_000 }, output: { tokens: 128_000 },
     // The page lists no effort levels (it only says "none" is rejected): levels are not stated, not guessed.
     reasoning: { levels: null, mode: "Reasoning supported", default: null },
-    pricing: { input: 2, output: 10, changes: [], longContext: { above: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 }, note: `${NOTE} Caching, Batch, Fast mode and Ultrafast have separate rates, as do tools.` },
+    pricing: { input: 2, output: 10, cachedInput: 0.1, changes: [], longContext: { above: 272_000, inputMultiplier: 2, outputMultiplier: 1.5, cachedInputMultiplier: 2 }, note: `${NOTE} Caching, Batch, Fast mode and Ultrafast have separate rates, as do tools.` },
     access: "OpenAI API: Chat Completions, Responses, Batch", availability: { status: "active", releasedOn: "2026-11-17", retiresOn: null },
   },
   "gpt-6.1-terra": {
     inputs: ["text", "image", "pdf"], outputs: ["text"], context: { tokens: 1_050_000, kind: "total", maxInput: 922_000 }, output: { tokens: 128_000 },
     reasoning: { levels: ["none", "low", "medium", "high", "xhigh", "max"], mode: "Reasoning supported", default: "medium" },
-    pricing: { input: 1, output: 5, changes: [], longContext: { above: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 }, note: `${NOTE} Caching, Batch, Flex and Fast mode have separate rates, as do tools. Regional processing adds a 10% premium where available.` },
+    pricing: { input: 1, output: 5, cachedInput: 0.05, changes: [], longContext: { above: 272_000, inputMultiplier: 2, outputMultiplier: 1.5, cachedInputMultiplier: 2 }, note: `${NOTE} Caching, Batch, Flex and Fast mode have separate rates, as do tools. Regional processing adds a 10% premium where available.` },
     access: "OpenAI API: Chat Completions, Responses, Batch", availability: { status: "active", releasedOn: "2026-10-26", retiresOn: null },
   },
   "gpt-6-luna": {
     inputs: ["text", "image", "pdf"], outputs: ["text"], context: { tokens: 1_050_000, kind: "total", maxInput: 922_000 }, output: { tokens: 128_000 },
     reasoning: { levels: ["none", "low", "medium", "high", "xhigh", "max"], mode: "Reasoning supported", default: "medium" },
-    pricing: { input: 0.1, output: 0.5, changes: [], longContext: { above: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 }, note: `${NOTE} Caching, Batch, Flex and Fast mode have separate rates, as do tools. Regional processing adds a 10% premium where available.` },
+    pricing: { input: 0.1, output: 0.5, cachedInput: 0.01, changes: [], longContext: { above: 272_000, inputMultiplier: 2, outputMultiplier: 1.5, cachedInputMultiplier: 2 }, note: `${NOTE} Caching, Batch, Flex and Fast mode have separate rates, as do tools. Regional processing adds a 10% premium where available.` },
     access: "OpenAI API: Chat Completions, Responses, Batch", availability: { status: "active", releasedOn: "2026-09-22", retiresOn: null },
   },
 };
@@ -136,7 +136,7 @@ test("invented family: listed first and stated generally available by its own pa
   assert.deepEqual(fields.context?.value, { tokens: 2_000_000, kind: "total", maxInput: 1_800_000 });
   assert.deepEqual(fields.output?.value, { tokens: 256_000 });
   assert.deepEqual(fields.reasoning?.value?.levels, ["low", "medium", "high", "max"]);
-  assert.deepEqual([fields.pricing?.value?.input, fields.pricing?.value?.output, fields.pricing?.value?.longContext], [12, 48, { above: 272_000, input: 24, output: 72 }]);
+  assert.deepEqual([fields.pricing?.value?.input, fields.pricing?.value?.output, fields.pricing?.value?.cachedInput, fields.pricing?.value?.longContext], [12, 48, 0.4, { above: 272_000, input: 24, output: 72, cachedInput: 1.2 }]);
   assert.deepEqual(fields.availability?.value, { status: "active", releasedOn: "2026-12-12", retiresOn: null });
   // Enrichment never accepts another model's page either.
   const swapped = enrich(nova, { ...docs, [page("gpt-7-nova")]: fixture("gpt-6.3-astra.md") });
@@ -471,6 +471,37 @@ test("leaked IDs are never lineup models; visible strays in the featured section
   assert.deepEqual(odd.watch.map((w) => [w.id, w.name]), [["gpt-6-luna", null], ["(no model link)", null]]);
   assert.equal(odd.watch[0].position, 3);
   assert.equal(odd.watch[0].reason.startsWith("Unrecognized featured entry: - [GPT-6 Luna]"), true);
+});
+
+test("a cached price that is gone, unreadable or contradictory is left out, and the rest of the price stands", () => {
+  const astraRow = "| Cached input | $0.4 | 1M tokens |\n", terraRow = "| Cached input | $0.05 | 1M tokens |\n", share = "- Cached input tokens are priced at 5% of the uncached input token rate.\n";
+  const cases: [string, string, string][] = [
+    ["gpt-6.3-astra", astraRow, ""],
+    ["gpt-6.3-astra", astraRow, "| Cached input | - | 1M tokens |\n"],
+    ["gpt-6.3-astra", astraRow, "| Cached input | From $0.4 | 1M tokens |\n"],
+    ["gpt-6.3-astra", astraRow, "| Cached input | $0.4 | 1K tokens |\n"],
+    ["gpt-6.3-astra", astraRow, "| Cached input | $0 | 1M tokens |\n"],
+    ["gpt-6.3-astra", astraRow, "| Cached input | $8.5 | 1M tokens |\n"],
+    ["gpt-6.3-astra", astraRow, `${astraRow}| Cached input | $0.8 | 1M tokens |\n`],
+    // The sentence and the row must say the same. The sentence alone is a share, not a price: it is not worked out.
+    ["gpt-6.1-terra", share, share.replace("5%", "10%")],
+    ["gpt-6.1-terra", terraRow, "| Cached input | $0.1 | 1M tokens |\n"],
+    ["gpt-6.1-terra", terraRow, ""],
+  ];
+  for (const [id, from, to] of cases) {
+    const model = lineupOf(today()).entries.find((m) => m.id === id)!, docs = { ...today(), [model.url]: replaced(fixture(`${id}.md`), from, to) };
+    const rest = structuredClone(EXPECTED[id].pricing) as FieldValues["pricing"];
+    delete rest.cachedInput;
+    const fresh = enrich(model, docs);
+    assert.deepEqual([fresh.errors, fresh.fields.pricing?.value], [[], rest], to);
+    // The last reading had one. The page no longer states it, so it goes: it is not kept beside today's price.
+    const next = enrich(model, docs, enrich(model, today()).fields, t2).fields.pricing;
+    assert.deepEqual([fieldDisplay(next), next?.verifiedAt, next?.value], ["verified", t2, rest], to);
+  }
+  // A long-context cached price above the price of new text was not read right: it alone is left out.
+  const astra = lineupOf(today()).entries[0];
+  const dear = enrich(astra, { ...today(), [astra.url]: replaced(fixture("gpt-6.3-astra.md"), "cached input costs $0.80,", "cached input costs $18,") });
+  assert.deepEqual([dear.errors, dear.fields.pricing?.value?.cachedInput, dear.fields.pricing?.value?.longContext], [[], 0.4, { above: 272_000, input: 16, output: 60 }]);
 });
 
 test("mangled pricing: the flagship stays, pricing alone is pending, an earlier price is kept with its date", () => {

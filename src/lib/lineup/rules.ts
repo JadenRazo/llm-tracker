@@ -21,6 +21,15 @@ export function publishable(evidence: readonly Evidence[], allowed: (url: string
   return firstPartyEvidence(evidence, allowed).length > 0;
 }
 
+/**
+ * CACHED PRICE RULE. The price of text read again from the cache is an extra: a page that does not
+ * state one, or states one that cannot be read for certain, leaves it out, and the price it belongs
+ * to stays. A free rate, or one above the price of new text, was not read right, so it is left out too.
+ */
+export const cachedPrice = (cached: number | undefined, input: number): { cachedInput?: number } => (cached !== undefined && cached > 0 && cached <= input ? { cachedInput: cached } : {});
+/** The same for a statement that may not parse: any failure to read it means that it is not stated. */
+export function readable<T>(read: () => T): T | undefined { try { return read(); } catch { return undefined; } }
+
 /** The lineup stored by the last successful discovery. */
 export interface PreviousLineup { entries: readonly DiscoveredModel[]; flagshipId: string | null }
 

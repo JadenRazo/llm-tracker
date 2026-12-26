@@ -7,6 +7,7 @@
 // sentence template); when Anthropic renames one, the named field or the whole
 // discovery fails loudly instead of publishing a guess.
 
+import { cachedPrice, readable } from "../rules";
 import type { Confirmation, DetailContext, DiscoveredModel, DiscoveryResult, FieldValues, Lifecycle, ModelClass, ProviderAdapter, WatchEntry } from "../types";
 
 const ORIGIN = "https://platform.claude.com";
@@ -85,7 +86,9 @@ const CALENDAR = /\b(?:January|February|March|April|May|June|July|August|Septemb
 
 // Model page anchors: "## Specifications", then one two-column table per subsection.
 const SPECIFICATIONS = "Specifications";
-const PRICE_ROWS = ["Input", "Output", "5m cache write", "1h cache write", "Cache read", "Batch API"];
+const PRICE_ROWS = ["Input", "Output", "5m cache write", "1h cache write", "Batch API"];
+/** The price of text read again. The only price row that may be missing or unreadable: the other prices stand without it. */
+const CACHE_READ = "Cache read";
 const PRICE_LIST_LINE = /^\[Full price list\]\([^)\s]+\)$/;
 const NUMBERS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 
@@ -436,8 +439,8 @@ function discover(doc: (url: string) => string | null, seenAt: string): Discover
 
 // ---- Model page -------------------------------------------------------------
 
-/** One two-column table under "## Specifications" > "### <title>", and the lines around it. */
-function specification(ctx: DetailContext, title: string, columns = "Feature|Value"): { rows: Map<string, string>; extra: string[] } {
+/** One two-column table under "## Specifications" > "### <title>", and the lines around it. A repeated row fails the table, except the optional one, which then states nothing. */
+function specification(ctx: DetailContext, title: string, columns = "Feature|Value", optional?: string): { rows: Map<string, string>; extra: string[] } {
   const body = visible(ctx.doc(md(ctx.model.url)));
   const block = required(required(body, 2, SPECIFICATIONS, "Model page"), 3, title, "Specifications");
   const found = tables(block);
@@ -447,8 +450,8 @@ function specification(ctx: DetailContext, title: string, columns = "Feature|Val
   for (const r of found[0].rows) {
     need(r.length === 2, `Unrecognized ${title} row: ${short(r.join(" | "))}`);
     const label = text(r[0]);
-    need(!rows.has(label), `${title} row repeated: ${short(label)}`);
-    rows.set(label, r[1]);
+    need(!rows.has(label) || label === optional, `${title} row repeated: ${short(label)}`);
+    rows.set(label, rows.has(label) ? "" : r[1]);
   }
   return { rows, extra: prose(block) };
 }
@@ -535,9 +538,9 @@ function rejectPriceConditions(lines: string[]) {
 }
 
 function pricing(ctx: DetailContext): FieldValues["pricing"] {
-  const spec = specification(ctx, "Pricing");
+  const spec = specification(ctx, "Pricing", undefined, CACHE_READ);
   only(spec, "Pricing", [PRICE_LIST_LINE]);
-  for (const label of spec.rows.keys()) need(PRICE_ROWS.includes(label), `Unrecognized pricing row: ${short(label)}`);
+  for (const label of spec.rows.keys()) need(PRICE_ROWS.includes(label) || label === CACHE_READ, `Unrecognized pricing row: ${short(label)}`);
   for (const label of PRICE_ROWS) value(spec, label);
   need(/^\d+% discount on input and output$/.test(text(value(spec, "Batch API"))), `Unrecognized batch pricing: ${short(value(spec, "Batch API"))}`);
   const rates = PRICE_ROWS.filter((l) => l !== "Batch API").map((l) => rate(l, value(spec, l)));
@@ -546,6 +549,8 @@ function pricing(ctx: DetailContext): FieldValues["pricing"] {
   const above = new Set(rates.map((r) => r.above));
   need(above.size === 1, "Pricing tiers disagree across rows");
   const tierAbove = input.above;
+  // Stated, readable and with the same tiers as the price of new text, or left out.
+  const read = readable(() => rate(CACHE_READ, value(spec, CACHE_READ))), cached = read && read.above === tierAbove ? read : undefined;
   // Model-page prose outside the tables must not qualify the rates.
   const page = visible(ctx.doc(md(ctx.model.url)));
   rejectPriceConditions(prose(page));
@@ -569,11 +574,11 @@ function pricing(ctx: DetailContext): FieldValues["pricing"] {
     need(m && Number(m[2]) === r.low && Boolean(m[1]) === (tierAbove !== undefined), `Summary and specification prices differ: ${short(s)}`);
   }
   const base = "Caching, batch processing, tools and cloud-platform rates are separate.";
-  if (tierAbove === undefined) return { input: input.low, output: output.low, changes: [], note: `Standard Claude API token rates. ${base}` };
+  if (tierAbove === undefined) return { input: input.low, output: output.low, ...cachedPrice(cached?.low, input.low), changes: [], note: `Standard Claude API token rates. ${base}` };
   const n = tierAbove.toLocaleString("en-US");
   return {
-    input: input.low, output: output.low, startingAt: true, changes: [],
-    longContext: { above: tierAbove, input: input.high!, output: output.high! },
+    input: input.low, output: output.low, ...cachedPrice(cached?.low, input.low), startingAt: true, changes: [],
+    longContext: { above: tierAbove, input: input.high!, output: output.high!, ...cachedPrice(cached?.high, input.high!) },
     note: `Standard Claude API token rates for prompts up to ${n} tokens; prompts over ${n} tokens are billed at the higher stated rates. ${base}`,
   };
 }

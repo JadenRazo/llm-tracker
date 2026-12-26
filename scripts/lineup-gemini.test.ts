@@ -5,7 +5,7 @@ import { assertUsableLineup, buildLineup, confirmModels, heldEntries, type Previ
 import { enrichFields, fieldDisplay } from "@/lib/lineup/merge";
 import { geminiAdapter as adapter } from "@/lib/lineup/providers/gemini";
 import { dropFences, taggedForm } from "@/lib/lineup/providers/rendered-markdown";
-import { FIELD_NAMES, type DiscoveredModel, type DiscoveryResult, type FieldName, type ProfileFields } from "@/lib/lineup/types";
+import { FIELD_NAMES, type DiscoveredModel, type DiscoveryResult, type FieldName, type FieldValues, type ProfileFields } from "@/lib/lineup/types";
 
 // Fixtures: official Gemini API docs captured 2026-12-12 (complete Markdown
 // bodies), plus invented "-invented" variants and an invented model page.
@@ -51,7 +51,7 @@ const CARBON_VALUES = {
   inputs: ["text", "image", "video", "audio", "pdf", "document"], outputs: ["text"],
   context: { tokens: 1_048_576, kind: "shared" }, output: { tokens: 65_536, extended: 1_048_576 },
   reasoning: { levels: ["low", "medium", "high"], mode: null, default: null },
-  pricing: { input: 4, output: 20, changes: [], note: "Standard paid API rates; output includes thinking tokens. Caching, batch, service tiers and grounding have separate rates. Every processed token is billed, including internal tool system instructions and function declarations when grounding. Google Search grounding is billed per individual search query." },
+  pricing: { input: 4, output: 20, cachedInput: 0.2, changes: [], note: "Standard paid API rates; output includes thinking tokens. Caching, batch, service tiers and grounding have separate rates. Every processed token is billed, including internal tool system instructions and function declarations when grounding. Google Search grounding is billed per individual search query." },
   access: "Paid API tier only; not on the free tier",
   availability: { status: "active", releasedOn: "2026-11-10", retiresOn: null },
 };
@@ -86,8 +86,8 @@ test("today's documents: every field of every lineup model is verified", () => {
   const docs = today(), lineup = lineupOf(docs);
   const expected: Record<string, Record<string, unknown>> = {
     "gemini-4-carbon": CARBON_VALUES,
-    "gemini-4-neon": { ...CARBON_VALUES, reasoning: { levels: ["low", "medium", "high", "xhigh"], mode: null, default: null }, pricing: { ...CARBON_VALUES.pricing, input: 3, output: 15 }, availability: { status: "active", releasedOn: "2026-11-18", retiresOn: null } },
-    "gemini-4-hydrogen": { ...CARBON_VALUES, reasoning: { levels: ["low", "medium", "high", "xhigh"], mode: null, default: null }, pricing: { ...CARBON_VALUES.pricing, input: 1.5, output: 7.5 }, access: "Free and paid API tiers", availability: { status: "active", releasedOn: "2026-11-12", retiresOn: null } },
+    "gemini-4-neon": { ...CARBON_VALUES, reasoning: { levels: ["low", "medium", "high", "xhigh"], mode: null, default: null }, pricing: { ...CARBON_VALUES.pricing, input: 3, output: 15, cachedInput: 0.15 }, availability: { status: "active", releasedOn: "2026-11-18", retiresOn: null } },
+    "gemini-4-hydrogen": { ...CARBON_VALUES, reasoning: { levels: ["low", "medium", "high", "xhigh"], mode: null, default: null }, pricing: { ...CARBON_VALUES.pricing, input: 1.5, output: 7.5, cachedInput: 0.075 }, access: "Free and paid API tiers", availability: { status: "active", releasedOn: "2026-11-12", retiresOn: null } },
   };
   for (const model of lineup.entries) {
     const result = enrich(model, docs);
@@ -220,7 +220,8 @@ test("unreviewed wording fails one field and names the line", () => {
   const scheduled = enrich(model, { ...today(),
     [model.url]: changeAfter(changeAfter(carbon, '{% tab title="Standard" %}', "  * $4.00\n", "  * $2.00 through November 30, 2026. $4.00 starting December 1, 2026.\n"), '{% tab title="Standard" %}', "  * $20.00\n", "  * $10.00 through November 30, 2026. $20.00 starting December 1, 2026.\n"),
     [PRICING]: changeAfter(changeAfter(pricing, '## Gemini 4 Carbon  {% id="gemini-4-carbon" %}', "  * Input price\n  * Not available\n  * $4.00\n", "  * Input price\n  * Not available\n  * $2.00 through November 30, 2026. $4.00 starting December 1, 2026.\n"), '## Gemini 4 Carbon  {% id="gemini-4-carbon" %}', "  * Output price (including thinking tokens)\n  * Not available\n  * $20.00\n", "  * Output price (including thinking tokens)\n  * Not available\n  * $10.00 through November 30, 2026. $20.00 starting December 1, 2026.\n") });
-  assert.deepEqual([scheduled.fields.pricing?.value?.input, scheduled.fields.pricing?.value?.changes], [2, [{ effectiveAt: "2026-12-01", input: 4, output: 20 }]]);
+  // The page gives one cached price and no date for it, so it is today's: the price from December carries none.
+  assert.deepEqual([scheduled.fields.pricing?.value?.input, scheduled.fields.pricing?.value?.cachedInput, scheduled.fields.pricing?.value?.changes], [2, 0.2, [{ effectiveAt: "2026-12-01", input: 4, output: 20 }]]);
   // A page for another model, or under another name, is not read at all.
   const other = enrich(model, { ...today(), [model.url]: change(carbon, "  * `gemini-4-carbon`\n", "  * `gemini-4-other`\n") });
   assert.match(other.identityError ?? "", /Model page is for "`gemini-4-other`"/);
@@ -863,11 +864,49 @@ test("a default output limit per request with a longer shared one is read in bot
   const helium = lineup.entries[2], body = docs[helium.url], stated = "65,536 (default per request) / up to 1,048,576 (shared across the unified 1M-token context window)";
   assert.deepEqual(enrich(helium, docs).fields.context?.value, { tokens: 1_048_576, kind: "shared" });
   const price = enrich(helium, docs).fields.pricing?.value;
-  assert.deepEqual([price?.input, price?.output, price?.changes], [1.5, 7.5, []]);
+  assert.deepEqual([price?.input, price?.output, price?.cachedInput, price?.changes], [1.5, 7.5, 0.075, []]);
   assert.deepEqual(enrich(helium, docs).fields.reasoning?.value?.levels, ["minimal", "low", "medium", "high", "xhigh"]);
   // Only the whole reviewed sentence passes: a condition added to it, or a limit left out, is not guessed at.
   for (const said of [stated + " on the paid tier", stated.replace("default per request", "default"), stated.replace("shared across", "outside"), "up to 1,048,576 (shared across the unified 1M-token context window)"])
     onlyFails(enrich(helium, { ...docs, [helium.url]: change(body, stated, said) }), { output: /Unrecognized output limit/ });
+});
+
+test("a cached price is read with its own schedule, and left out where it is unclear or the two pages differ", () => {
+  const docs = decemberDocs(), model = flagship(docs), CACHED = "$0.20   \nImplicit caching only (explicit caching is not supported).";
+  type Cells = Record<string, string>;
+  /** The price read when these cells of the Standard table say something else, on the model's page and on the shared one. */
+  const read = (own: Cells, shared = own, previous: ProfileFields = {}, now = t1) => {
+    const edit = (body: string, scope: string, cells: Cells) => Object.entries(cells).reduce((text, [from, to]) => changeAfter(text, scope, from, to), body);
+    const result = enrich(model, { ...docs, [model.url]: edit(docs[model.url], "\nStandard\n", own), [PRICING]: edit(docs[PRICING], "## Gemini Carbon {#gemini-4-carbon}", shared) }, previous, now);
+    onlyFails(result, {});
+    const price = structuredClone(result.fields.pricing!.value!) as Partial<FieldValues["pricing"]>;
+    delete price.note;
+    return price;
+  };
+  const flat = { input: 4, output: 20, changes: [] };
+  assert.deepEqual(read({}), { ...flat, cachedInput: 0.2 });
+  // The price of storing, and a discount that gives the stated amount, stand beside the price of reading.
+  for (const cell of ["$0.20", "$0.20   \n$4.50 / 1,000,000 tokens per hour (storage price)", CACHED.replace("only (", "only (95% discount; ")]) assert.deepEqual(read({ [CACHED]: cell }), { ...flat, cachedInput: 0.2 }, cell);
+
+  const dated = (now: string, then: string, start = "January 1, 2027", end = "December 31, 2026") => `$${now} through ${end}.   \n$${then} starting ${start}.`;
+  const change = { effectiveAt: "2027-01-01", input: 4, output: 20 }, raised = { "$4.00": dated("2.00", "4.00"), "$20.00": dated("10.00", "20.00") };
+  const storage = `   \n${dated("0.50 / 1,000,000 tokens per hour (storage price)", "1.00 / 1,000,000 tokens per hour (storage price)")}`;
+  assert.deepEqual(read({ ...raised, [CACHED]: dated("0.10", "0.20") + storage }), { input: 2, output: 10, cachedInput: 0.1, changes: [{ ...change, cachedInput: 0.2 }] });
+  // One cached price without a date is today's. The page does not say that it holds for the later input price.
+  assert.deepEqual(read(raised), { input: 2, output: 10, cachedInput: 0.2, changes: [change] });
+  // A cached price that changes on another day than the input price cannot be put beside either.
+  assert.deepEqual(read({ ...raised, [CACHED]: dated("0.10", "0.20", "February 1, 2027", "January 31, 2027") }), { input: 2, output: 10, changes: [change] });
+
+  for (const cell of ["Not available", "", "$4.50 / 1,000,000 tokens per hour (storage price)", "$0.20 (text / image / video)   \n$0.40 (audio)", "$0.20, prompts <= 200k tokens   \n$0.40, prompts > 200k", "From $0.20", "$0.00", "$4.50",
+    "$0.20   \nImplicit caching only for prompts of up to 200K tokens.", CACHED.replace("only (", "only (90% discount; "), dated("0.10", "0.20")]) assert.deepEqual(read({ [CACHED]: cell }), flat, cell);
+  // The row twice, and no such row.
+  const row = `<tr>\n<td>\n\nContext caching price\n\n</td>\n<td>\n\nNot available\n\n</td>\n<td>\n\n${CACHED}\n\n</td>\n</tr>\n`;
+  for (const rows of ["", row + row]) assert.deepEqual(read({ [row]: rows }), flat);
+  // The pages differ, or one is silent: neither is chosen. After an earlier reading that had one, it is gone, not kept.
+  const earlier = enrich(model, docs).fields;
+  assert.equal(earlier.pricing?.value?.cachedInput, 0.2);
+  for (const other of [CACHED.replace("$0.20", "$0.40"), "Not available"]) for (const [own, shared] of [[{ [CACHED]: other }, {}], [{}, { [CACHED]: other }]] as Cells[][]) assert.deepEqual(read(own, shared, earlier, t2), flat, other);
+  assert.deepEqual(read({ ...raised, [CACHED]: dated("0.10", "0.20") }, { ...raised, [CACHED]: dated("0.10", "0.30") }), { input: 2, output: 10, changes: [change] });
 });
 
 test("rendered docs: nothing of the page structure is left untranslated, and tagged pages are not rewritten", () => {

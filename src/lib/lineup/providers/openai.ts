@@ -6,7 +6,7 @@
 // changelog, and every other field from the model's own page, one field at a
 // time. Nothing here names a model, a family or a naming pattern.
 
-import { MODEL_ID } from "../rules";
+import { MODEL_ID, cachedPrice } from "../rules";
 import type { Confirmation, DetailContext, DiscoveredModel, DiscoveryResult, Evidence, FieldValues, Lifecycle, ProviderAdapter, WatchEntry } from "../types";
 
 const HOST = "developers.openai.com";
@@ -445,10 +445,12 @@ const PRICING_INTROS = [
   "Pricing is based on the number of tokens used, or other metrics based on the model type. For tool-specific models, like search and computer use, there's a fee per tool call. See details in the [pricing page](/api/docs/pricing).",
 ];
 const PRICE_ROW = /^\| (Input|Cached input|Cache writes|Output) \| \$(\d+(?:\.\d+)?) \| 1M tokens \|$/;
+/** The price of text read again. The only row that may be missing, unreadable or repeated: the other prices stand without it. */
+const CACHED_ROW = /^\| Cached input \|/;
 const TIERS = ["Batch", "Flex", "Fast mode", "Ultrafast"] as const;
 type Tier = (typeof TIERS)[number];
 type LongContext = NonNullable<FieldValues["pricing"]["longContext"]>;
-interface Note { pattern: RegExp; tiers?: Tier[]; long?: (m: RegExpMatchArray) => LongContext; says?: (m: RegExpMatchArray) => string }
+interface Note { pattern: RegExp; tiers?: Tier[]; cachedShare?: (m: RegExpMatchArray) => number; long?: (m: RegExpMatchArray) => LongContext; says?: (m: RegExpMatchArray) => string }
 /**
  * Every note under the text-token table must match one of these reviewed
  * sentences. Any other note may change what the standard rate means, so it
@@ -456,10 +458,10 @@ interface Note { pattern: RegExp; tiers?: Tier[]; long?: (m: RegExpMatchArray) =
  */
 const PRICING_NOTES: Note[] = [
   // Long context, stated as multipliers: stored as multipliers.
-  { pattern: /^- Prompts with more than ([\d,.]+[KM]?) input tokens are priced at ([\d.]+)x input and cache rates and ([\d.]+)x output for the full request\.$/, long: (m) => ({ above: count(m[1]), inputMultiplier: Number(m[2]), outputMultiplier: Number(m[3]) }) },
-  { pattern: /^- For requests with more than ([\d,.]+[KM]?) input tokens, input and cache rates double and output costs ([\d.]+) times the short-context rate for the full request\.$/, long: (m) => ({ above: count(m[1]), inputMultiplier: 2, outputMultiplier: Number(m[2]) }) },
+  { pattern: /^- Prompts with more than ([\d,.]+[KM]?) input tokens are priced at ([\d.]+)x input and cache rates and ([\d.]+)x output for the full request\.$/, long: (m) => ({ above: count(m[1]), inputMultiplier: Number(m[2]), outputMultiplier: Number(m[3]), cachedInputMultiplier: Number(m[2]) }) },
+  { pattern: /^- For requests with more than ([\d,.]+[KM]?) input tokens, input and cache rates double and output costs ([\d.]+) times the short-context rate for the full request\.$/, long: (m) => ({ above: count(m[1]), inputMultiplier: 2, outputMultiplier: Number(m[2]), cachedInputMultiplier: 2 }) },
   // Long context, stated in dollars: stored as dollars.
-  { pattern: /^- Above ([\d,]+) input tokens, long-context rates apply to the entire request\. Standard input costs \$(\d+(?:\.\d+)?), cached input costs \$\d+(?:\.\d+)?, and output costs \$(\d+(?:\.\d+)?) per million tokens\. Cache writes cost \$[\d.]+ for \d+ minutes or \$[\d.]+ for \d+ hours per million tokens\.$/, long: (m) => ({ above: count(m[1]), input: Number(m[2]), output: Number(m[3]) }) },
+  { pattern: /^- Above ([\d,]+) input tokens, long-context rates apply to the entire request\. Standard input costs \$(\d+(?:\.\d+)?), cached input costs \$(\d+(?:\.\d+)?), and output costs \$(\d+(?:\.\d+)?) per million tokens\. Cache writes cost \$[\d.]+ for \d+ minutes or \$[\d.]+ for \d+ hours per million tokens\.$/, long: (m) => ({ above: count(m[1]), input: Number(m[2]), output: Number(m[4]), ...cachedPrice(Number(m[3]), Number(m[2])) }) },
   // Processing tiers, each priced apart from Standard.
   { pattern: /^- Batch and Flex are priced at [\d.]+% of Standard rates\. Fast mode is priced at [\d.]+x the applicable rates\.$/, tiers: ["Batch", "Flex", "Fast mode"] },
   { pattern: /^- Batch costs (?:[\d.]+% of Standard rates|half the Standard rate)\. Fast mode costs (?:twice|[\d.]+ times) the Standard rate for the same context length\.$/, tiers: ["Batch", "Fast mode"] },
@@ -469,7 +471,7 @@ const PRICING_NOTES: Note[] = [
   // Caching.
   { pattern: /^- Cache writes are billed at [\d.]+x the uncached input token rate\.$/ },
   { pattern: /^- The cache write price (?:is for|covers) \d+ minutes of retention\. A \d+-hour cache write costs \$[\d.]+ per million tokens for short-context requests at Standard pricing\.$/ },
-  { pattern: /^- Cached input tokens are priced at [\d.]+% of the uncached input token rate\.$/ },
+  { pattern: /^- Cached input tokens are priced at ([\d.]+)% of the uncached input token rate\.$/, cachedShare: (m) => Number(m[1]) / 100 },
   { pattern: /^- Cache-write prices shown use \d+-minute retention\. Standard cache writes cost \$[\d.]+ per million tokens for \d+-minute retention and \$[\d.]+ for \d+-hour retention, before long-context adjustments\.$/ },
   // Regional processing: an opt-in premium. Repeated in the note as stated.
   { pattern: /^- Regional processing adds a (\d+(?:\.\d+)?)% premium where available\.(?: EU data residency is available with [A-Z][A-Za-z]*(?:, [A-Z][A-Za-z]*)*,? and [A-Z][A-Za-z]* processing\.)?$/, says: (m) => `Regional processing adds a ${m[1]}% premium where available.` },
@@ -505,11 +507,13 @@ function pricing(ctx: DetailContext): { value: FieldValues["pricing"]; sourceUrl
   const captioned = tables[0][0] === caption;
   if (captioned) tables[0].shift();
   const rates = new Map<string, number>(), tiers = new Set<Tier>(), stated: string[] = [];
+  const cachedRows: string[] = [], cachedShares: number[] = [];
   let longContext: LongContext | undefined;
   // A table row counts only under "Text tokens"; anywhere else it is read as a note, and fails.
   const read = (line: string, priced: boolean) => {
     if (priced && line.startsWith("|")) {
       if (line === "| Metric | Price | Unit |" || /^\|(?: *-+:? *\|){3}$/.test(line)) return;
+      if (CACHED_ROW.test(line)) { cachedRows.push(line); return; }
       const row = line.match(PRICE_ROW) ?? fail(`Unrecognized pricing row: ${quote(line)}`);
       if (rates.has(row[1])) fail(`Price for ${row[1]} is ambiguous`);
       rates.set(row[1], Number(row[2]));
@@ -521,6 +525,7 @@ function pricing(ctx: DetailContext): { value: FieldValues["pricing"]; sourceUrl
     if (note.long) { if (longContext) fail("Conflicting long-context prices"); longContext = note.long(m); }
     for (const tier of note.tiers ?? []) tiers.add(tier);
     if (note.says) stated.push(note.says(m));
+    if (note.cachedShare) cachedShares.push(note.cachedShare(m));
   };
   for (const line of tables[0]) read(line, true);
   for (const line of notes[0] ?? []) read(line, false);
@@ -528,10 +533,13 @@ function pricing(ctx: DetailContext): { value: FieldValues["pricing"]; sourceUrl
   if (captioned && !longContext) fail("Short-context rates are stated without a long-context rate");
   const input = rates.get("Input") ?? fail("Standard input price missing");
   const output = rates.get("Output") ?? fail("Standard output price missing");
+  // One readable row, and no sentence that states another share of the input price: otherwise it is not stated.
+  const cached = cachedRows.length === 1 ? Number(cachedRows[0].match(PRICE_ROW)?.[2] ?? NaN) : NaN;
+  const { cachedInput } = cachedShares.every((share) => Math.abs(cached - input * share) < 1e-9) ? cachedPrice(cached, input) : {};
   const separate = ["Caching", ...TIERS.filter((t) => tiers.has(t))];
   const priced = separate.length > 1 ? `${separate.slice(0, -1).join(", ")} and ${separate.at(-1)} have` : "Caching has";
   const note = [`Standard text-token rates. ${priced} separate rates, as do tools.`, ...stated].join(" ");
-  return { value: { input, output, changes: [], ...(longContext ? { longContext } : {}), note }, sourceUrl: ctx.model.url };
+  return { value: { input, output, ...(cachedInput !== undefined && { cachedInput }), changes: [], ...(longContext ? { longContext } : {}), note }, sourceUrl: ctx.model.url };
 }
 
 // ---- Availability ------------------------------------------------------------
