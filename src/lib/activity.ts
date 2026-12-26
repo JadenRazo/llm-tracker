@@ -4,6 +4,7 @@ import { incidentSummary } from "@/lib/incidents";
 import { getSource } from "@/components/sources";
 import { getProviderMeta } from "@/lib/provider-meta";
 import { isProvider, type Provider } from "@/lib/providers";
+import { webLink } from "@/lib/web-link";
 import { parseNewsRow } from "@/lib/whats-new";
 
 export type ActivityCategory = "releases" | "news" | "docs" | "status";
@@ -86,7 +87,7 @@ export function buildActivity(rows: readonly ActivityRow[]): ActivityItem[] {
       event.source === "anthropic_news" ? parseNewsRow(event) : null;
     const summary = activityCategory(event.source) === "status" ? incidentSummary(event.bodyMd) : plainSummary(cleanPreview(parsed?.summary || event.bodyMd));
     const existing = grouped.get(key);
-    const source = { label: getSource(event.source).longLabel, url: event.url };
+    const source = { label: getSource(event.source).longLabel, url: webLink(event.url) };
     const timestamp = (event.publishedAt ?? event.detectedAt).toISOString();
     if (existing) {
       if (

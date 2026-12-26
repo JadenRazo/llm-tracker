@@ -4,12 +4,14 @@
 import { and, desc, eq, ne } from "drizzle-orm";
 import { MDXRemote } from "next-mdx-remote/rsc";
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { tryGetDb } from "@/lib/db";
 import { events } from "@/lib/db/schema";
 import { eventRecencyDesc } from "@/lib/db/order";
 import type { Event } from "@/lib/db/schema";
 import { sanitizeMdx } from "@/lib/mdx-sanitize";
+import { webLink } from "@/lib/web-link";
 import { Container } from "@/components/ui/container";
 import { PageHeader } from "@/components/ui/page-header";
 import { SectionHeading } from "@/components/ui/section-heading";
@@ -55,6 +57,9 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
 // origin now always renders live DB data; the CDN owns caching via the explicit,
 // bounded Cache-Control set for this path in next.config.ts.
 export const dynamic = "force-dynamic";
+
+/** The note repeats what the provider's incident feed says: a link in it is as untrusted as a stored address. */
+const NoteLink = ({ href, children }: { href?: string; children?: ReactNode }) => (webLink(href) ? <a href={href}>{children}</a> : <>{children}</>);
 
 type StatusTone = "operational" | "degraded" | "outage" | "neutral";
 
@@ -138,7 +143,7 @@ export default async function StatusPage({ params, searchParams }: PageProps) {
           {current ? (
             <div className="status-now" style={{ ["--tone" as string]: toneMeta.color }}>
               <h2><span className={toneMeta.pulse ? "status-dot animate-pulse-dot" : "status-dot"} aria-hidden />{current.title.replace(/^Status:\s*/i, "")}</h2>
-              {note ? <div className="prose"><MDXRemote source={sanitizeMdx(note)} /></div> : null}
+              {note ? <div className="prose"><MDXRemote source={sanitizeMdx(note)} components={{ a: NoteLink }} /></div> : null}
               <p className="status-seen">First seen <RelativeTime date={current.publishedAt ?? current.detectedAt} className="inline" /></p>
             </div>
           ) : status === null ? (

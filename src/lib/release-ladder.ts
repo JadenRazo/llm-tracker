@@ -1,4 +1,5 @@
 import type { Event } from "@/lib/db/schema";
+import { webLink } from "@/lib/web-link";
 
 // The release ladder: which stored rows make a version, and what the page shows of each.
 //
@@ -390,7 +391,7 @@ export function ladderView(groups: ReleaseGroup[], budget: number = PAGE_BUDGET)
     date: g.date,
     sources: Array.from(new Set(g.events.map((e) => e.source))),
     entries: g.events.map((ev): EntryView => {
-      const url = ev.url && ev.url.length <= MAX_URL_CHARS && /^https?:\/\/[\x21-\x7e]+$/.test(ev.url) ? ev.url : null;
+      const link = webLink(ev.url), url = link && link.length <= MAX_URL_CHARS ? link : null;
       const title = clip(ev.title.replace(/[\s\p{Cc}]+/gu, " ").trim(), MAX_TITLE_CHARS).text;
       return {
         id: ev.id,

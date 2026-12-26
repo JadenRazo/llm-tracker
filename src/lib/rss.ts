@@ -11,6 +11,7 @@ import { events, type Event } from "@/lib/db/schema";
 import { eventRecencyDesc } from "@/lib/db/order";
 import { getProviderMeta } from "@/lib/provider-meta";
 import type { Provider } from "@/lib/providers";
+import { webLink } from "@/lib/web-link";
 
 /** Feed length. Enough for a reader to catch up after a week away. */
 const FEED_LIMIT = 50;
@@ -59,7 +60,7 @@ export function renderRss(rows: Event[], provider?: Provider): string {
   const items = rows
     .map((ev) => {
       const date = ev.publishedAt ?? ev.detectedAt;
-      const link = ev.url ?? `${base}${provider ? `/${provider}` : ""}/changelog`;
+      const link = webLink(ev.url) ?? `${base}${provider ? `/${provider}` : ""}/changelog`;
       // Stable, globally unique guid — (source, external_id) is the table's own
       // uniqueness contract, so it survives re-scrapes and row-id changes.
       const guid = `${base}/e/${encodeURIComponent(ev.source)}/${encodeURIComponent(ev.externalId)}`;
