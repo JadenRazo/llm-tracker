@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sha256Hex } from "@/lib/poller/conditional-fetch";
+import { runClaudeCodeChangelog } from "@/lib/sources/claude/claude_code_changelog";
+import { runGeminiCliChangelog } from "@/lib/sources/gemini/gemini_cli_changelog";
 import { runGeminiNews } from "@/lib/sources/gemini/gemini_news";
 import { runOpenaiNews } from "@/lib/sources/openai/openai_news";
 import { resetDatabase, state } from "./fixtures/catalog-database";
@@ -36,6 +38,16 @@ for (const [name, run, page, id] of [["gemini_news", runGeminiNews, GEMINI, "202
     assert.deepEqual(requests.map(conditional), [false, false, false]);
   });
 }
+
+test("changed notes of a release leave the day it was first seen, which is the day of one that nobody dated", async () => {
+  for (const [run, page] of [[runClaudeCodeChangelog, "# Changelog\n\n## 4.2.1\n\n- Edited notes\n"], [runGeminiCliChangelog, "# Changelog\n\n## Announcements: v4.2.1\n\n- Edited notes\n"]] as const) {
+    serve(page, {});
+    // The first read asks for stored validators, the second for the stored rows.
+    resetDatabase([[], [{ id: 7, externalId: "4.2.1", contentHash: "of the notes before" }]]);
+    assert.equal((await run()).updated, 1);
+    assert.deepEqual(changes(), [{ bodyMd: "- Edited notes", contentHash: sha256Hex("- Edited notes") }]);
+  }
+});
 
 test("gemini_news: only validators this reader stored are used; those of the version before it are not", async () => {
   for (const validators of [{ etag: '"v1"', "last-modified": "Fri, 25 Dec 2026 10:00:00 GMT" }, { "last-modified": "Fri, 25 Dec 2026 10:00:00 GMT" }]) {
