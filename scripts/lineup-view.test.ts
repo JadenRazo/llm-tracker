@@ -7,7 +7,8 @@ import { ADAPTERS } from "@/lib/lineup/providers";
 import type { LineupEntry, ModelPageData, ProviderLineup } from "@/lib/lineup/read";
 import { MODEL_ID, buildLineup, confirmModels } from "@/lib/lineup/rules";
 import { selectTracked, trackedModels } from "@/lib/benchmarks/view";
-import { FIELD_NAMES, type DiscoveredModel, type FieldValues, type ProfileFields } from "@/lib/lineup/types";
+import { boundedField } from "@/lib/lineup/health";
+import { FIELD_NAMES, fieldSchemas, type DiscoveredModel, type FieldValues, type ProfileFields } from "@/lib/lineup/types";
 import { KEPT_NOTE, PENDING_TEXT, comparisonRows, describe, differingRows, lineupModels, lineupView, listRow, profileView, taskGuidance, type ProviderView } from "@/lib/lineup/view";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -248,6 +249,28 @@ test("a published price schedule switches on its own date and is listed as state
   const after = withFields({ pricing: state(schedule) }, "2026-12-01").price;
   assert.equal(after.text, "$4 input / $20 output per 1M tokens");
   assert.match(after.conditions!, /Published schedule: \$2 input \/ \$10 output, then \$4 input \/ \$20 output from 1 Dec 2026\./);
+});
+
+test("a price stored without a cached price stays valid, and gaining one is neither a change nor an error", () => {
+  const schedule = [{ effectiveAt: "2027-01-01", input: 4, output: 20 }], multiplied = { above: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 }, dollars = { above: 100_000, input: 4, output: 20 };
+  // Each stored value, and the same one read again from a page that states the cached price too.
+  for (const [before, after] of [
+    [PRICE, { ...PRICE, cachedInput: 0.1 }],
+    [{ ...PRICE, changes: schedule }, { ...PRICE, cachedInput: 0.1, changes: [{ ...schedule[0], cachedInput: 0.2 }] }],
+    [{ ...PRICE, longContext: multiplied }, { ...PRICE, cachedInput: 0.1, longContext: { ...multiplied, cachedInputMultiplier: 2 } }],
+    [{ ...PRICE, longContext: dollars }, { ...PRICE, cachedInput: 0.1, longContext: { ...dollars, cachedInput: 0.2 } }],
+  ] as FieldValues["pricing"][][]) {
+    for (const value of [before, after]) {
+      assert.deepEqual(fieldSchemas.pricing.parse(value), value);
+      assert.deepEqual(boundedField("pricing", state(value)), state(value), "a value from the database is shown as stored");
+    }
+    const views = [before, after].map((value) => withFields({ pricing: state(value) }));
+    assert.deepEqual(views[1].price, views[0].price);
+    assert.deepEqual(differingRows(comparisonRows(views)), []);
+    assert.deepEqual([views[1].strengths, views[1].tradeoffs], [views[0].strengths, views[0].tradeoffs]);
+  }
+  // Free reading, or a long-context cached price in another form than its input price, is not a value.
+  for (const wrong of [{ cachedInput: 0 }, { longContext: { ...multiplied, cachedInput: 0.2 } }, { longContext: { ...dollars, cachedInputMultiplier: 2 } }]) assert.equal(fieldSchemas.pricing.safeParse({ ...PRICE, ...wrong }).success, false);
 });
 
 test("derived sentences use only verified or kept values and name nothing", () => {
