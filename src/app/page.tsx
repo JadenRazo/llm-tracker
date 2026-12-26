@@ -89,7 +89,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       <section className="season-hero" aria-labelledby="season-heading">
         <div className="season-hero-words">
           <h1 id="season-heading">Watch the frontier grow.</h1>
-          <p>Everything Claude, OpenAI and Gemini ship, read from their own sources. See what changed, then find the model that fits your work.</p>
+          <p>See how Claude, OpenAI and Gemini compare, and how fast that changes. Then find the model that fits your work.</p>
           <div className="season-hero-actions"><Link href="/compare" className="frontier-button">Compare models <ArrowRight size={18} aria-hidden /></Link><a href="#latest-updates" className="frontier-secondary">Latest updates</a></div>
           <SeasonSpans span={span} />
         </div>
@@ -104,7 +104,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 
 async function SeasonPanel({ span }: { span: SpanKey }) {
   const season = await readSeason(span, await getLineup());
-  return season ? <SeasonChart season={season} /> : <DataUnavailable what="The release history" />;
+  return season ? <SeasonChart season={season} /> : <DataUnavailable what="The performance of the models" />;
 }
 
 async function FrontierOpening({ asOf }: { asOf: string }) {

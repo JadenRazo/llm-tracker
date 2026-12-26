@@ -110,13 +110,26 @@ of 2021 is Codex, which opened in a private beta that August.
 
 ## Where it is drawn
 
-`/history` lists every dated model by day (`src/lib/model-timeline.ts`). The home
-chart draws the same list over one year (`/?span=year`) and over everything on
-record (`/?span=all`): one leaf per model, and a stem that rises by one for each.
-Its first view, 90 days, counts something else: releases of the coding tools.
+`/history` lists every dated model by day (`src/lib/model-timeline.ts`), with the
+performance score beside each model that has one.
+
+The home chart shows performance, not the number of releases. Its height is the
+Epoch Capabilities Index, the one benchmark that covers every current model and
+reaches back to 2023 (see [benchmarks.md](benchmarks.md)). `src/lib/season-read.ts`
+gives each result our own release day and page where the model is ours, and
+`src/lib/season.ts` draws it over 90 days (`/?span=days`), one year (`/`) and
+everything since 2023 (`/?span=all`):
+
+- The stem of a lab joins its best released model so far. It is flat between
+  records and never falls. Every other model is a leaf at its own score.
+- A model that is only announced is a dashed ring and lifts no stem.
+- One model far below all others is left out, and the caption says how many are.
+- The sentence below the chart states scores, not winners. Scores that round to
+  the same number are called level, and the caption says that a few points apart
+  is no clear lead: the published intervals overlap there.
 
 - A model that was only announced is listed as such and never counted. Neither is
-  an entry with `aliasOf`. `counts()` is the one rule for every total, bar, stem
+  an entry with `aliasOf`. `counts()` is the one rule for every total, bar
   and ring.
 - A date with only a month stands at the end of that month, because only then is
   the model certain to be out, and the page says that the day was not published.

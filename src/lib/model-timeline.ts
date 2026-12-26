@@ -22,7 +22,7 @@ export interface TimelineModel {
   alias: boolean;
 }
 
-/** One rule for every total, bar, stem and ring: what is not a released model of its own is not counted. */
+/** One rule for every total, bar and ring: what is not a released model of its own is not counted. */
 export const counts = ({ announced, alias }: Pick<TimelineModel, "announced" | "alias">): boolean => !announced && !alias;
 
 /**

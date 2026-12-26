@@ -32,34 +32,46 @@
 .season-plot { position: relative; width: 100%; container-type: inline-size; touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; }
 .season-plot.is-compact { display: none; }
 .season-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+/* The scale: one thin line for every ten or twenty points, with its number at the left end. */
+.season-scale { margin: 14px 0 -8px; font: 600 14px/1.4 var(--font-sans); color: var(--color-text-primary); }
+.season-scale span { margin-left: 6px; font-weight: 400; color: var(--color-text-muted); }
+.season-levels { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; }
+.season-levels li { position: absolute; left: 0; width: var(--x1); border-top: 1px solid var(--color-surface-raised); }
+.season-levels span { position: absolute; left: 0; bottom: 3px; font: 400 12px/1 var(--font-sans); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 /* The stems are cut at today's place, so their tips move as they grow. The cut is
    the edge of a box, not a clip-path: that one is prepared for 75 ms on a first visit. */
 .season-stems { position: absolute; top: -8px; bottom: -8px; left: 0; width: calc(var(--x0) + var(--t) * (var(--x1) - var(--x0))); overflow: hidden; }
 /* motion-ok: the drawing itself, once, and nothing waits for it */
 .season-stems { animation: season-grow var(--grow) cubic-bezier(.35, .05, .3, 1) var(--wait) backwards; }
 .season-stems svg { position: absolute; top: 8px; left: 0; width: 100cqw; height: calc(100% - 16px); }
-.is-all .season-stems path { stroke-width: 2; }
 .season-stems path { fill: none; stroke: var(--provider-accent); stroke-width: 2.4; stroke-linecap: round; }
 .season-parts { position: relative; }
 /* motion-ok: each part of the drawing once, as the stems reach it */
 .season-leaf, .season-bud, .season-lead, .season-parts text { transform-origin: 0 0; animation: season-open 260ms cubic-bezier(.2, .7, .3, 1) calc(var(--wait) + var(--when) * var(--grow)) backwards; }
-.season-leaf { fill: var(--provider-accent); }
+.season-leaf { fill: var(--provider-accent); opacity: .72; }
 .season-bud { fill: var(--color-background); stroke: var(--provider-accent); stroke-width: 2.6; }
+.season-bud.is-announced { stroke-dasharray: 3 2.4; stroke-width: 1.8; }
+.season-reach { fill: transparent; }
 .season-lead { fill: none; stroke: var(--color-text-muted); stroke-width: 1; opacity: .55; animation-name: season-name; }
 .season-parts text { fill: var(--color-text-secondary); font: 500 12.5px/1 var(--font-sans); text-anchor: middle; paint-order: stroke; stroke: var(--color-background); stroke-width: 5px; stroke-linejoin: round; animation-name: season-name; }
-.season-parts text.is-flagship { fill: var(--color-text-primary); font-weight: 600; font-size: 13.5px; }
 /* Set by hand, nothing grows: what was released by the chosen day stands open, the rest is not there yet. */
 .season:is([data-held], [data-grown]) :is(.season-stems, .season-leaf, .season-bud, .season-lead, text) { animation-name: none; }
 .season[data-held] :is(.season-leaf, .season-bud) { scale: clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, 1); }
 .season[data-held] .season-lead { opacity: clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, .55); }
 .season[data-held] .season-parts text { opacity: clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, 1); }
 
+.season-tip { position: absolute; z-index: 2; display: grid; gap: 1px; margin: 0; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-surface-raised); translate: -50% calc(-100% - 4px); font: 400 13px/1.45 var(--font-sans); color: var(--color-text-secondary); white-space: nowrap; pointer-events: none; }
+.season-tip[hidden] { display: none; }
+.season-tip b { font-weight: 600; font-size: 14px; color: var(--color-text-primary); }
+.season-tip[data-side="right"] { translate: -12px calc(-100% - 4px); }
+.season-tip[data-side="left"] { translate: calc(-100% + 12px) calc(-100% - 4px); }
+
 .season-ends { position: absolute; inset: 0 0 0 calc(var(--x1) + 14px); margin: 0; padding: 0; list-style: none; pointer-events: none; }
 .season-ends li { position: absolute; left: 0; translate: 0 -50%; }
 .season-ends a { display: grid; gap: 1px; padding: 4px 0; pointer-events: auto; white-space: nowrap; }
 .season-tool { display: inline-flex; align-items: center; gap: 8px; font: 600 14px/1.35 var(--font-sans); color: var(--color-text-primary); }
-.season-count { padding-left: 18px; font: 400 12.5px/1.4 var(--font-sans); color: var(--color-text-muted); }
-.season-count b { font-weight: 600; color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+.season-tool b { font: 600 18px/1.1 var(--font-sans); font-variant-numeric: tabular-nums; }
+.season-best { padding-left: 18px; font: 400 13px/1.4 var(--font-sans); color: var(--color-text-secondary); }
 @media (hover: hover) { .season-ends a:hover .season-tool { color: var(--provider-accent); } }
 
 .season-months { position: absolute; inset: 100% 0 auto; margin: 22px 0 0; padding: 0; list-style: none; }
@@ -67,23 +79,24 @@
 .season-months .is-first { translate: -8px 0; }
 
 /* The ground: a slider as wide as the season. */
-.season-time { --x0: 1.259%; --x1: 84.892%; position: relative; }
+.season-time { --x0: 3.957%; --x1: 84.173%; position: relative; }
 .season-time .slider { width: calc(var(--x1) - var(--x0) + 22px); margin: -29px 0 0 calc(var(--x0) - 11px); }
-.season-day { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 20px; min-height: 48px; margin-top: 22px; }
+.season-day { display: flex; align-items: center; flex-wrap: wrap; gap: 0 20px; min-height: 68px; margin: 22px 0 8px; }
 .season-steps { display: flex; margin-left: -10px; }
 .season-steps button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 6px; color: var(--color-text-secondary); cursor: pointer; }
 .season-steps button[aria-disabled="true"] { color: var(--color-border); cursor: default; }
 @media (hover: hover) { .season-steps button[aria-disabled="false"]:hover { background: var(--color-surface-raised); color: var(--color-text-primary); } }
 .season-date { font: 600 22px/1.3 var(--font-display); font-variant-numeric: lining-nums; }
-.season-rest { font-size: 15px; color: var(--color-text-secondary); }
+.season-rest { flex-basis: 100%; font-size: 15px; line-height: 1.6; color: var(--color-text-secondary); }
 .season-rest span { color: var(--color-text-muted); }
 .season-day ul { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 0; padding: 0; list-style: none; }
-.season-day li a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font: 500 15px/1.4 var(--font-sans); color: var(--provider-accent); }
-.season-last { display: inline-flex; align-items: center; font-size: 15px; color: var(--color-text-muted); }
-.season-day small { font-size: 13px; font-weight: 400; color: var(--color-text-muted); }
+.season-day li > :is(a, span) { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font: 500 15px/1.4 var(--font-sans); color: var(--provider-accent); }
+.season-day small { font-size: 15px; font-weight: 600; color: var(--color-text-primary); }
 .season figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 32px; }
 .season figcaption p { flex: 1 1 320px; max-width: 110ch; font-size: 14px; line-height: 1.6; color: var(--color-text-muted); text-wrap: pretty; }
 .season figcaption a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font: 500 15px/1.4 var(--font-sans); color: var(--color-leaf); }
+/* In the running text a link is as high as its line. */
+.season figcaption p a { display: inline; font: inherit; text-decoration: underline; text-underline-offset: 3px; }
 
 /* Beside the two buttons the headline stays on one line, so that the drawing starts high enough on a small laptop. */
 @media (min-width: 900px) { .season-hero h1 { font-size: min(4.35rem, (100vw - 410px) / 10.6); white-space: nowrap; } }
@@ -95,16 +108,17 @@
   .season-plot.is-wide { display: none; }
   .season-plot.is-compact { display: block; }
   .season { max-width: 560px; margin-inline: auto; }
-  .season-time { --x0: 2.5%; --x1: 78.5%; }
-  .season-ends { inset-inline-start: calc(var(--x1) + 8px); }
-  .season-ends .season-count { padding-left: 0; font-size: 12px; }
+  .season-time { --x0: 8%; --x1: 79.5%; }
+  .season-ends { inset-inline-start: calc(var(--x1) + 6px); }
+  .season-best { display: none; }
+  .season-ends a { gap: 0; }
+  .season-ends .season-tool { display: grid; grid-template-columns: auto 1fr; gap: 0 6px; }
+  .season-tool b { grid-column: 2; }
   /* The same height in every span, so that nothing below it moves when another one is chosen. */
-  .season-day { align-content: flex-start; gap: 0 8px; min-height: 144px; }
-  .season-rest, .season-day ul { flex-basis: 100%; }
-  .season-last { flex-basis: 100%; }
-  .season-day li small { display: none; }
+  .season-day { align-content: flex-start; gap: 0 8px; min-height: 184px; }
+  .season-day ul { flex-basis: 100%; }
+  .season-rest span { display: block; margin-top: 4px; }
   .season figcaption p { min-height: 67px; }
-  .season-parts text.is-flagship { font-size: 13px; }
 }
 
 /* The narrowest phones, and a laptop window at 400 percent. */
@@ -113,7 +127,6 @@
   .season-ends { inset-inline-start: calc(var(--x1) + 5px); }
   .season-ends a { gap: 0; padding: 0; }
   .season-tool { gap: 5px; font-size: 12.5px; line-height: 1.2; }
-  .season-ends .season-count { line-height: 1.2; }
 }
 
 @media (scripting: none) { .season-rest span, .season-steps { display: none; } }

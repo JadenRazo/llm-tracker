@@ -17,7 +17,8 @@
 .year-none i { background: var(--color-border); }
 @media (hover: hover) { .year-bars a:hover .year-name { color: var(--color-text-primary); text-decoration: underline; text-underline-offset: 4px; } }
 
-.history-rings { display: flex; align-items: center; gap: 10px; margin-top: 18px; font-size: 14px; line-height: 1.6; color: var(--color-text-muted); }
+.history-rings { display: flex; align-items: baseline; gap: 10px; max-width: 92ch; margin-top: 18px; font-size: 14px; line-height: 1.6; color: var(--color-text-muted); }
+.history-rings a { color: var(--color-leaf); text-decoration: underline; text-underline-offset: 3px; }
 .history-ring { flex-shrink: 0; width: 12px; height: 12px; margin-left: -2px; border: 2.5px solid var(--provider-accent, var(--color-text-secondary)); border-radius: 50%; }
 .history-year { padding-top: 36px; scroll-margin-top: 60px; }
 /* The year stays in sight while its days pass: the days name only their month. */
@@ -30,6 +31,7 @@
 .history-year ul li { display: inline-flex; align-items: center; flex-wrap: wrap; column-gap: 10px; min-width: 0; }
 .history-year ul a { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; font: 500 15.5px/1.4 var(--font-sans); color: var(--color-text-primary); overflow-wrap: anywhere; }
 .history-year .is-ringed a { font: 600 19px/1.3 var(--font-display); font-variant-numeric: lining-nums; letter-spacing: -.01em; }
+.history-score { font: 600 15px/1.4 var(--font-sans); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 .history-year ul small { font-size: 13px; color: var(--color-text-muted); }
 @media (hover: hover) { .history-year ul a:hover { color: var(--provider-accent); } }
 /* The day another page pointed to. */

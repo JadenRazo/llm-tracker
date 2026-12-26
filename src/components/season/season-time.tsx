@@ -6,41 +6,35 @@ import { Slider } from "@/components/ui/controls";
 import Link from "next/link";
 import { getProviderStyle } from "@/lib/provider-meta";
 import { keep, readKept } from "@/lib/kept-state";
-import { dayAnchor, dayAt, openDays, snap, type SeasonDays } from "@/lib/season";
+import { bestAt, dayAnchor, dayAt, openDays, snap, standing, type SeasonDays } from "@/lib/season";
 
-const long = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 const dated = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 /** How near a pointer has to come to a release to be set on it. */
 const REACH_PX = 7;
 const useBrowserLayoutEffect = typeof window === "undefined" ? () => {} : useLayoutEffect;
 /** The last marks open for this long after the stems have arrived (season.css). */
 const LAST_MARK_MS = 300;
-/** Google tells some models of one name apart by their ID. In the line of one day the name is enough. */
-const short = (name: string) => name.replace(/ \([a-z0-9][a-z0-9.-]+\)$/, "");
 /** More models than this on one day become a link to the list, so the line keeps its height. */
 const SHOWN = 3;
 
 /** The ground line of the chart is a slider: dragging it back, or dragging across the drawing, lets the stems shrink to that day. */
-export function SeasonTime({ season, rest }: { season: SeasonDays; rest: string }) {
-  const { days, labs, span } = season, tools = span === "days";
+export function SeasonTime({ season }: { season: SeasonDays }) {
+  const { days, labs, span } = season;
   const slider = useRef<HTMLInputElement>(null);
   const [day, setDay] = useState(days);
   /** The slider speaks for itself. The two buttons beside it do not, so what they changed is said here. */
   const [stepped, setStepped] = useState(false);
   const open = useMemo(() => openDays(season), [season]);
-  const today = day === days, key = dayAt(season, day), date = (tools ? long : dated).format(new Date(`${key}T00:00:00Z`));
+  const today = day === days, key = dayAt(season, day), date = dated.format(new Date(`${key}T00:00:00Z`));
 
-  const on = (value: number) => labs.flatMap((lab) => [
-    ...lab.rings.filter((ring) => ring.v === value).map((ring) => ({ provider: lab.provider, name: short(ring.name), note: "new model", href: `/models/${ring.id}` })),
-    ...(tools ? lab.steps.filter((step) => step.v === value).slice(-1).map((step) => ({ provider: lab.provider, name: `${lab.label} ${step.name}`, note: "", href: `/${lab.provider}/releases` }))
-      : lab.steps.filter((step) => step.v === value).map((step) => ({ provider: lab.provider, name: short(step.name), note: step.month ? "day not published" : "", href: `/models/${step.id}` }))),
-  ]);
+  // The best of the day first. A model that is only announced comes last.
+  const on = (value: number) => labs.flatMap((lab) => lab.models.filter((model) => model.v === value).map((model) => ({ provider: lab.provider, name: model.name, score: model.score, note: `${Math.round(model.score)}${model.announced ? ", announced" : ""}`, href: model.id && `/models/${model.id}`, late: !!model.announced })))
+    .sort((a, b) => Number(a.late) - Number(b.late) || b.score - a.score);
   const here = on(day), before = open.filter((value) => value < day).pop(), after = open.find((value) => value > day);
-  // Over years most days are empty, so an empty one names what was newest then.
-  const last = !tools && !today && !here.length && before ? on(before) : [], events = here.length ? here : last;
-  const some = tools || events.length <= SHOWN ? events : events.slice(0, SHOWN - 1);
-  const names = events.map((event) => event.name).join(", ");
-  const spoken = today ? `Today. ${rest}` : `${date}. ${here.length ? names : last.length ? `Newest by then: ${names}, ${dated.format(new Date(`${dayAt(season, before!)}T00:00:00Z`))}` : "No release on this day"}.`;
+  const some = today ? [] : here.length <= SHOWN ? here : here.slice(0, SHOWN - 1);
+  const names = here.map((event) => `${event.name} ${event.note}`).join(", ");
+  const rest = standing(labs.flatMap((lab) => bestAt(lab, day) ?? []), !today) || "No model had a score yet.";
+  const spoken = today ? `Today. ${rest}` : `${date}. ${here.length ? `New: ${names}. ` : ""}${rest}`;
 
   function move(value: number, byButton = false) {
     setDay(value);
@@ -51,11 +45,12 @@ export function SeasonTime({ season, rest }: { season: SeasonDays; rest: string 
     figure.dataset.held = "true";
     figure.style.setProperty("--t", String(value / days));
     for (const lab of labs) {
-      const count = String(lab.steps.filter((step) => step.v <= value).length);
-      figure.querySelectorAll(`[data-season-count="${lab.provider}"]`).forEach((el) => { el.textContent = count; });
+      const best = bestAt(lab, value);
+      figure.querySelectorAll(`[data-season-score="${lab.provider}"]`).forEach((el) => { el.textContent = best ? String(Math.round(best.score)) : ""; });
+      figure.querySelectorAll(`[data-season-best="${lab.provider}"]`).forEach((el) => { el.textContent = best ? best.name : "no model yet"; });
     }
   }
-  const near = (value: number, width: number) => (tools || value >= days ? value : snap(value, open, (REACH_PX / width) * days));
+  const near = (value: number, width: number) => (value >= days ? value : snap(value, open, (REACH_PX / width) * days));
 
   const back = useRef(move);
   // Once grown, the drawing stays: turning a tablet shows the other of the two drawings, which would grow again from nothing.
@@ -103,14 +98,26 @@ export function SeasonTime({ season, rest }: { season: SeasonDays; rest: string 
         set(event.clientX);
       }, { signal });
       plot.addEventListener("pointerup", (event) => { if (event.pointerId === from?.id) { if (!from.dragging) set(event.clientX); from = null; } }, { signal });
+      // A mouse resting on a mark is told which model it is.
+      const tip = plot.querySelector<HTMLElement>(".season-tip")!;
+      plot.addEventListener("pointerover", (event) => {
+        const mark = event.pointerType === "mouse" ? (event.target as Element).closest<SVGElement>("[data-tip]") : null;
+        tip.hidden = !mark;
+        if (!mark) return;
+        const at = mark.querySelector(".season-reach")!.getBoundingClientRect(), box = plot.getBoundingClientRect(), x = at.left + at.width / 2 - box.left, words = mark.dataset.tip!.split("|");
+        [...tip.children].forEach((el, i) => { el.textContent = words[i]; });
+        tip.style.left = `${x}px`; tip.style.top = `${at.top - box.top}px`;
+        tip.dataset.side = x < 110 ? "right" : x > box.width - 110 ? "left" : "";
+      }, { signal });
+      plot.addEventListener("pointerleave", () => { tip.hidden = true; }, { signal });
       plot.addEventListener("pointercancel", (event) => { if (event.pointerId === from?.id) undo(); }, { signal });
     }
     return () => stop.abort();
   }, [days]);
 
-  // One key press goes to the next release: over eight years a day at a time would take 3,000 of them.
+  // One key press goes to the next release: over some years a day at a time would take a thousand of them.
   function step(event: KeyboardEvent) {
-    const to = tools ? undefined : ["ArrowLeft", "ArrowDown"].includes(event.key) ? before : ["ArrowRight", "ArrowUp"].includes(event.key) ? after ?? days : undefined;
+    const to = ["ArrowLeft", "ArrowDown"].includes(event.key) ? before : ["ArrowRight", "ArrowUp"].includes(event.key) ? after ?? days : undefined;
     if (to === undefined) return;
     event.preventDefault();
     move(to);
@@ -127,13 +134,11 @@ export function SeasonTime({ season, rest }: { season: SeasonDays; rest: string 
         </div>
         <p className="sr-only" role="status">{stepped && spoken}</p>
         <p className="season-date">{today ? "Today" : date}</p>
-        {today ? <p className="season-rest">{rest} <span>{tools ? "Drag the seed to go back in time." : "Drag the seed, or press anywhere on the chart, to see which."}</span></p>
-          : events.length === 0 ? <p className="season-rest">No release on this day.</p>
-          : <ul>
-            {last.length > 0 && <li className="season-last">Newest by then:</li>}
-            {some.map((event) => <li key={event.href + event.name} style={getProviderStyle(event.provider)}><Link href={event.href} prefetch={false}><span className="provider-dot" aria-hidden />{event.name}{event.note && <small>{event.note}</small>}</Link></li>)}
-            {some.length < events.length && <li><a href={dayAnchor(dayAt(season, here.length ? day : before!))}>{events.length - some.length} more</a></li>}
-          </ul>}
+        {some.length > 0 && <ul>
+          {some.map((event) => { const inside = <><span className="provider-dot" aria-hidden />{event.name} <small>{event.note}</small></>; return <li key={event.name} style={getProviderStyle(event.provider)}>{event.href ? <Link href={event.href} prefetch={false}>{inside}</Link> : <span>{inside}</span>}</li>; })}
+          {some.length < here.length && <li><a href={dayAnchor(key)}>{here.length - some.length} more</a></li>}
+        </ul>}
+        <p className="season-rest">{rest}{today && <span> Drag the seed, or press anywhere on the chart, to go back in time.</span>}</p>
       </div>
     </div>
   );
