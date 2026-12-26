@@ -5,7 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { getLineup, getProfile } from "@/lib/lineup/read";
 import { formatDay, lineupModels, lineupView, profileView, usd, type ProfileView } from "@/lib/lineup/view";
-import { boardRow, shortTokens, type BoardRow } from "@/lib/lineup/board";
+import { boardRow, jobsAt, shortTokens } from "@/lib/lineup/board";
 import { compareHref } from "@/lib/benchmarks/selection";
 import { getProviderMeta, getProviderStyle } from "@/lib/provider-meta";
 import { FieldText, fieldProps } from "@/components/lineup/field-text";
@@ -17,19 +17,10 @@ import { LABS, readCatalogModel, type CatalogModel } from "@/lib/model-directory
 import { capabilityLabel, formatContext, formatTrackedDate, trueCapabilities } from "@/lib/model-catalog";
 import { formatRelease, historyFor, lifecycle, lifecycleLabel, pageIdFor, pagePrice, publishedId, recordedPrice, recordedSources, withRecordedEnd, type ModelHistory, releaseWord } from "@/lib/model-history";
 import type { Provider } from "@/lib/providers";
-import { JOBS, fits, jobCost, jobTokens, money } from "@/lib/task-cost";
 
 export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ model: string }> };
 const today = () => new Date().toISOString().slice(0, 10);
-/** "Answering 100 emails costs about $1.44, and a day of …": two jobs of the home page, at the sizes assumed there. */
-function jobsAt({ rates, limits, provider }: BoardRow): string | null {
-  const [small, large] = [JOBS[0], JOBS[JOBS.length - 1]].map((job) => {
-    const tokens = jobTokens(job.size, job.unit, provider);
-    return rates && fits(limits, tokens) ? { what: job.doing(job.size), cost: money(jobCost(rates, tokens)) } : null;
-  });
-  return small && large && `${small.what} costs about ${small.cost}, and ${large.what.charAt(0).toLowerCase()}${large.what.slice(1)} about ${large.cost}.`;
-}
 /** "release date, limits and price" from the parts that apply. */
 const list = (parts: unknown[]) => new Intl.ListFormat("en-GB").format(parts.filter((part): part is string => typeof part === "string"));
 

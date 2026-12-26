@@ -8,18 +8,18 @@ import { keep, readKept } from "@/lib/kept-state";
 import type { BoardRow } from "@/lib/lineup/board";
 import { getProviderStyle } from "@/lib/provider-meta";
 import { PROVIDERS, type Provider } from "@/lib/providers";
-import { JOBS, WORDS_PER_MILLION, assumesReread, fits, jobCost, jobTokens, money, rounded, stops, type Job, type JobSize, type SizeKey } from "@/lib/task-cost";
+import { JOBS, REREAD_ASSUMED, WORDS_PER_MILLION, assumesReread, fits, jobCost, jobTokens, money, rounded, stops, type Job, type JobSize, type SizeKey } from "@/lib/task-cost";
 import "./job-board.css";
 
 const useBrowserLayoutEffect = typeof window === "undefined" ? () => {} : useLayoutEffect;
 const n = (value: number) => value.toLocaleString("en-US");
 
 export type JobRow = Pick<BoardRow, "id" | "name" | "provider" | "rates" | "limits"> & { missing: string };
-type Priced = { row: JobRow; cost: number | null; fit: boolean };
+type Priced = { row: JobRow; cost: number | null; fit: boolean; assumed: boolean };
 
 const price = (rows: readonly JobRow[], job: Job, size: JobSize): Priced[] => rows.map((row) => {
   const tokens = jobTokens(size, job.unit, row.provider);
-  return { row, cost: row.rates && jobCost(row.rates, tokens), fit: fits(row.limits, tokens) };
+  return { row, cost: row.rates && jobCost(row.rates, tokens), fit: fits(row.limits, tokens), assumed: !!row.rates && assumesReread(row.rates, tokens) };
 });
 const usable = (one: Priced): one is Priced & { cost: number } => one.cost !== null && one.fit;
 const amount = (one: Priced, share = 1) => (one.cost === null ? one.row.missing : !one.fit ? "Too long for one request" : `${one.row.rates!.startingAt && !one.row.rates!.longContext ? "from " : ""}${money(one.cost * share)}`);
@@ -29,10 +29,10 @@ const basis = ({ unit }: Job, { reads, writes, thinks, view, steps, times }: Job
   : `${times > 1 ? `${times} tasks, each with ` : ""}${n(reads)} tokens of new text, ${n(view)} in view for ${steps} steps and ${n(writes)} written`);
 
 /** At which price text that is read again was counted. Every lab states one; where it could not be read, the page says what stands in for it. */
-function reread(shown: Priced[], size: JobSize, job: Job): string {
-  const without = shown.filter(({ row }) => assumesReread(row.rates!, jobTokens(size, job.unit, row.provider)));
-  if (without.length && without.length === shown.length) return "Text that is read again is counted at a tenth of the price of new text, because the labs’ own prices for it could not be read just now.";
-  return `Text that is read again is counted at the lower price each lab states for it.${without.length ? ` For ${new Intl.ListFormat("en-US").format(without.map(({ row }) => row.name))} no such price could be read, so a tenth of the price of new text is counted.` : ""}`;
+function reread(shown: Priced[]): string {
+  const without = shown.filter((one) => one.assumed);
+  if (without.length && without.length === shown.length) return REREAD_ASSUMED;
+  return `Text that is read again is counted at the lower price each lab states for it.${without.length ? ` For ${new Intl.ListFormat("en-US").format(new Set(without.map(({ row }) => row.name)))} no such price could be read, so a tenth of the price of new text is counted.` : ""}`;
 }
 
 /** What a job of everyday life costs with each current model: plain bars from zero, and the sizes they rest on. */
@@ -97,7 +97,7 @@ export function JobBoard({ rows, names }: { rows: JobRow[]; names: Record<Provid
               </li>
             ))}
           </ol>
-          <p className="job-note">Estimated from the list prices below. Thinking is billed as writing, and a request longer than a lab’s limit at its higher price.{size.view > 0 && ` ${reread(priced.filter(usable), size, job)}`} Batch discounts, keeping text ready to be read again, searches, other tools and taxes are not counted.</p>
+          <p className="job-note">Estimated from the list prices below. Thinking is billed as writing, and a request longer than a lab’s limit at its higher price.{size.view > 0 && ` ${reread(priced.filter(usable))}`} Batch discounts, keeping text ready to be read again, searches, other tools and taxes are not counted.</p>
         </div>
       </div>
       <JobTable rows={rows} />
@@ -137,6 +137,7 @@ function Sizes({ job, size, open, changed, result, set }: { job: Job; size: JobS
 
 /** Every job with every model, at the sizes we assume. Without JavaScript it is the way to the other jobs. */
 function JobTable({ rows }: { rows: JobRow[] }) {
+  const again = JOBS.filter((job) => job.size.view > 0).flatMap((job) => price(rows, job, job.size).filter(usable));
   return (
     <details className="job-table">
       <summary>All jobs in one table <span>{JOBS.length} jobs, {rows.length} models, at our example sizes</span></summary>
@@ -151,6 +152,7 @@ function JobTable({ rows }: { rows: JobRow[] }) {
           </tbody>
         </table>
       </div>
+      {again.length > 0 && <p className="job-note">{reread(again)}</p>}
     </details>
   );
 }

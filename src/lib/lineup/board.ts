@@ -2,7 +2,7 @@
 // every other page. Pure, and small enough to send to the browser.
 
 import type { Provider } from "@/lib/providers";
-import type { Limits, Rates } from "@/lib/task-cost";
+import { JOBS, REREAD_ASSUMED, assumesReread, fits, jobCost, jobTokens, money, type Limits, type Rates } from "@/lib/task-cost";
 import { listRow, ratesOn, usd, type FieldView, type ModelView, type ProviderView } from "./view";
 
 export interface BoardField { text: string; state: FieldView["state"]; title: string; caveat: string | null }
@@ -49,4 +49,13 @@ export function boardLabs(view: readonly ProviderView[], asOf: string): BoardLab
   return view.map(({ provider, flagship, others, discoveredAt, discoveryFailed }) => ({
     provider, checkedAt: discoveredAt, failed: discoveryFailed, rows: flagship ? [flagship, ...others].map((m) => boardRow(m, asOf)) : [],
   }));
+}
+
+/** "Answering 100 emails costs about $1.44, and a day of …": two jobs of the home page, at the sizes assumed there. */
+export function jobsAt({ rates, limits, provider }: Pick<BoardRow, "rates" | "limits" | "provider">): string | null {
+  const [small, large] = [JOBS[0], JOBS[JOBS.length - 1]].map((job) => {
+    const tokens = jobTokens(job.size, job.unit, provider);
+    return rates && fits(limits, tokens) ? { what: job.doing(job.size), cost: money(jobCost(rates, tokens)), assumed: assumesReread(rates, tokens) } : null;
+  });
+  return small && large && `${small.what} costs about ${small.cost}, and ${large.what.charAt(0).toLowerCase()}${large.what.slice(1)} about ${large.cost}.${large.assumed ? ` ${REREAD_ASSUMED}` : ""}`;
 }
