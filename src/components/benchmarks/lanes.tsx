@@ -25,7 +25,7 @@ export function LaneAxis({ ticks }: { ticks: LaneScale["ticks"] }) {
   return <p className="lane-axis" aria-hidden="true"><span>{ticks.map((tick) => <i key={tick.label} className={tick.at < .02 ? "is-first" : tick.at > .98 ? "is-last" : undefined} style={{ left: share(tick.at) }}>{tick.label}</i>)}</span></p>;
 }
 
-const MARKS = { dot: "lane-dot", open: "lane-dot is-open", small: "lane-other", ring: "lane-other is-ring", line: "lane-span", peer: "lane-other is-peer" };
+const MARKS = { dot: "lane-dot", open: "lane-dot is-open", small: "lane-other", ring: "lane-other is-ring", line: "lane-span", peer: "lane-other is-peer", sent: "lane-bar is-sent", written: "lane-bar is-written" };
 /** What each mark means, drawn with the marks themselves. */
 export function LaneKey({ items }: { items: readonly (readonly [keyof typeof MARKS, string])[] }) {
   return <ul className="lane-key">{items.map(([mark, text]) => <li key={mark}><span aria-hidden="true"><i className={MARKS[mark]} /></span>{text}</li>)}</ul>;

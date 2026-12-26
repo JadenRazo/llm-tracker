@@ -1,12 +1,9 @@
-// The shared scale of the price board. Apart from the rows, because the browser needs only this.
+// One scale for the prices of a few models, from zero, so that twice the length is twice the price.
 
-import type { BoardRow } from "@/lib/lineup/board";
-
-/** A shared logarithmic scale for all prices: the share of the width for a price, and its ticks. */
-export function priceScale(rows: readonly BoardRow[]) {
-  const prices = rows.flatMap((row) => (row.rates ? [row.rates.input, row.rates.output] : [])).filter((n) => n > 0);
-  const low = Math.log10(Math.min(0.1, ...prices)) - 0.12, high = Math.log10(Math.max(10, ...prices)) + 0.12;
-  const at = (price: number) => Math.max(0, (Math.log10(Math.max(price, 1e-6)) - low) / (high - low));
-  const ticks = Array.from({ length: Math.floor(high) - Math.ceil(low) + 1 }, (_, i) => 10 ** (Math.ceil(low) + i));
-  return { at, ticks: ticks.map((price) => ({ price, at: at(price) })) };
+/** The share of the width for a price, and its ticks at round numbers. */
+export function priceScale(prices: readonly number[]) {
+  const most = Math.max(0, ...prices) || 1, rough = most / 4, power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map((n) => n * power).find((n) => n >= rough * 0.999)!, end = Math.ceil(most / step - 1e-9) * step;
+  const at = (price: number) => Math.min(1, Math.max(0, price / end));
+  return { at, ticks: Array.from({ length: Math.round(end / step) + 1 }, (_, i) => ({ price: i * step, at: (i * step) / end })) };
 }

@@ -14,6 +14,7 @@ import { DataUnavailable } from "@/components/ui/data-unavailable";
 import type { LoadResult } from "@/lib/load-result";
 import { PROVIDERS } from "@/lib/providers";
 import { getProviderMeta, getProviderStyle } from "@/lib/provider-meta";
+import { JobBoard } from "@/components/board/job-board";
 import { PriceBoard } from "@/components/board/price-board";
 import { boardLabs } from "@/lib/lineup/board";
 import { LABS } from "@/lib/model-directory";
@@ -126,9 +127,15 @@ async function FrontierOpening({ asOf }: { asOf: string }) {
   const providers = lineupView(await getLineup(), asOf);
   const flagships = (providers ?? []).flatMap((p) => (p.flagship ? [p.flagship] : []));
   const models = lineupModels(providers), days = Object.fromEntries((providers ?? []).map((p) => [p.provider, p.discoveredAt ? formatDay(p.discoveredAt) : ""]));
-  return <><section className="board-section" aria-labelledby="frontier-heading">
-    <div className="board-heading"><h2 id="frontier-heading">{models.length ? `${models.length} models, one price line.` : "The current models."}</h2><p>Every model in the three current lineups, with the price its maker states. The first of each lab is its flagship.</p></div>
-    {providers === null ? <DataUnavailable what="The model lineup" /> : <><PriceBoard labs={boardLabs(providers, asOf)} names={LABS} day={days} />{flagships.length > 0 && <LineupSourceNote models={flagships} />}</>}
+  const labs = boardLabs(providers ?? [], asOf), jobRows = labs.flatMap((lab) => lab.rows).map(({ id, name, provider, rates, limits, price }) => ({ id, name, provider, rates, limits, missing: price.text }));
+  return <><section className="board-section" aria-labelledby="cost-heading">
+    <div className="board-heading"><h2 id="cost-heading">What does it cost?</h2><p>{models.length ? `Pick a job and see what it costs with each of the ${models.length} current models, at the prices their makers publish.` : "What the current models cost, at the prices their makers publish."}</p></div>
+    {providers === null ? <DataUnavailable what="The model lineup" /> : <>
+      {jobRows.length > 0 && <JobBoard rows={jobRows} names={LABS} />}
+      <div className="board-heading is-second"><h2 id="price-heading">The list prices</h2></div>
+      <PriceBoard labs={labs} names={LABS} day={days} />
+      {flagships.length > 0 && <LineupSourceNote models={flagships} />}
+    </>}
   </section>{flagships.length > 0 && <TaskGuide tasks={taskGuidance(flagships, asOf)} />}</>;
 }
 

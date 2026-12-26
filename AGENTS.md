@@ -19,6 +19,7 @@ show in sparse checkouts before declaring files missing.
 | Source/ingestion behavior | src/lib/sources/registry.ts, provider adapters, src/lib/poller/ |
 | Model lineups, flagships and profiles | docs/model-discovery-runbook.md, src/lib/lineup/, src/components/lineup/ |
 | Release and retirement dates, models from before the catalog, /history and the home chart's longer spans | docs/model-history.md, content/model-history/, src/lib/model-history.ts, src/lib/model-timeline.ts, src/lib/season.ts |
+| List prices and what everyday jobs cost: sizes, sources and arithmetic | src/lib/task-cost.ts, src/lib/lineup/board.ts, src/components/board/ |
 | Benchmark results and comparisons | docs/benchmarks.md, src/lib/benchmarks/, src/components/benchmarks/, src/app/compare/ |
 | Empty, unavailable or stale states | src/lib/load-result.ts, src/lib/staleness.ts, src/lib/source-health.ts, src/app/api/health/route.ts |
 | Curated content | content/tips/README.md, content/guides/README.md, src/lib/content.ts, src/lib/mdx-sanitize.ts |

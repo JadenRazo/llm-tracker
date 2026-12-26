@@ -5,7 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { getLineup, getProfile } from "@/lib/lineup/read";
 import { formatDay, lineupModels, lineupView, profileView, usd, type ProfileView } from "@/lib/lineup/view";
-import { boardRow, shortTokens } from "@/lib/lineup/board";
+import { boardRow, shortTokens, type BoardRow } from "@/lib/lineup/board";
 import { compareHref } from "@/lib/benchmarks/selection";
 import { getProviderMeta, getProviderStyle } from "@/lib/provider-meta";
 import { FieldText, fieldProps } from "@/components/lineup/field-text";
@@ -17,10 +17,19 @@ import { LABS, readCatalogModel, type CatalogModel } from "@/lib/model-directory
 import { capabilityLabel, formatContext, formatTrackedDate, trueCapabilities } from "@/lib/model-catalog";
 import { formatRelease, historyFor, lifecycle, lifecycleLabel, pageIdFor, pagePrice, publishedId, recordedPrice, recordedSources, withRecordedEnd, type ModelHistory, releaseWord } from "@/lib/model-history";
 import type { Provider } from "@/lib/providers";
+import { JOBS, fits, jobCost, jobTokens, money } from "@/lib/task-cost";
 
 export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ model: string }> };
 const today = () => new Date().toISOString().slice(0, 10);
+/** "Answering 100 emails costs about $1.44, and a day of …": two jobs of the home page, at the sizes assumed there. */
+function jobsAt({ rates, limits, provider }: BoardRow): string | null {
+  const [small, large] = [JOBS[0], JOBS[JOBS.length - 1]].map((job) => {
+    const tokens = jobTokens(job.size, job.unit, provider);
+    return rates && fits(limits, tokens) ? { what: job.doing(job.size), cost: money(jobCost(rates, tokens)) } : null;
+  });
+  return small && large && `${small.what} costs about ${small.cost}, and ${large.what.charAt(0).toLowerCase()}${large.what.slice(1)} about ${large.cost}.`;
+}
 /** "release date, limits and price" from the parts that apply. */
 const list = (parts: unknown[]) => new Intl.ListFormat("en-GB").format(parts.filter((part): part is string => typeof part === "string"));
 
@@ -157,7 +166,7 @@ export default async function ModelProfile({ params }: Props) {
     notFound();
   }
   const v = withRecordedEnd(profileView(data, today()), today());
-  const lab = LABS[v.provider], price = v.price, row = boardRow(v, today()), { output, availability } = v.values;
+  const lab = LABS[v.provider], price = v.price, row = boardRow(v, today()), jobs = v.archived ? null : jobsAt(row), { output, availability } = v.values;
   const lineup = lineupModels(lineupView(await getLineup(), today()));
   const own = lineup.filter((m) => m.provider === v.provider), family = own.some((m) => m.id === v.id) ? own : [v];
   // The button compares this model with what a reader would weigh it against.
@@ -184,7 +193,7 @@ export default async function ModelProfile({ params }: Props) {
       <div><dt>Released</dt><dd data-field-state={availability?.releasedOn ? v.fields.availability.state : released ? undefined : "pending"}>{released ? formatRelease(released) : "Not stated"}</dd></div>
     </dl>
     <section className="model-part" aria-labelledby="price-heading">
-      <div><h2 id="price-heading">What it costs</h2><p {...fieldProps(price)}>{price.conditions ? `${price.conditions} ` : ""}Chat subscriptions are priced separately.{price.dated ? ` Price ${price.dated}.` : ""}</p>{price.state === "kept" && <p className="field-caveat">{price.note}</p>}</div>
+      <div><h2 id="price-heading">What it costs</h2>{jobs && <p>{jobs} <Link href="/#cost-heading">See every job, and what we assume</Link></p>}<p {...fieldProps(price)}>{price.conditions ? `${price.conditions} ` : ""}Chat subscriptions are priced separately.{price.dated ? ` Price ${price.dated}.` : ""}</p>{price.state === "kept" && <p className="field-caveat">{price.note}</p>}</div>
       <PriceLanes models={family} asOf={today()} current={family.length > 1 ? v.id : undefined} />
     </section>
     <section className="model-part" aria-labelledby="specs-heading">

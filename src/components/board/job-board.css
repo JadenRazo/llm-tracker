@@ -1,0 +1,92 @@
+/* What a job costs: bars from zero, the amount at the end of each. */
+.job-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.job-tabs button { min-height: 48px; padding: 0 20px; border: 1px solid var(--color-border); border-radius: 8px; font: 500 15.5px/1.3 var(--font-sans); color: var(--color-text-secondary); cursor: pointer; }
+.job-tabs button[aria-pressed="true"] { border-color: var(--color-cream); background: var(--color-cream); color: var(--color-night); }
+@media (hover: hover) { .job-tabs button[aria-pressed="false"]:hover { border-color: var(--color-text-muted); color: var(--color-text-primary); } }
+.job-answer { margin: 34px 0 30px; max-width: 30ch; font: 600 clamp(1.65rem, 1.2rem + 1.6vw, 2.35rem)/1.22 var(--font-display); font-variant-numeric: lining-nums; letter-spacing: -.015em; color: var(--color-text-secondary); text-wrap: balance; }
+.job-answer b { font-weight: 600; color: var(--color-text-primary); }
+
+.job-basis { display: none; margin: -16px 0 24px; font-size: 15px; line-height: 1.6; color: var(--color-text-secondary); }
+.job-note { max-width: 78ch; margin-top: 18px; font-size: 13.5px; line-height: 1.65; color: var(--color-text-muted); }
+.job-sizes { scroll-margin-top: 96px; }
+.job-body { display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: 32px 56px; align-items: start; }
+.job-chart { --job-columns: 176px minmax(0, 1fr) 92px; }
+.job-head, .job-chart li { display: grid; grid-template-columns: var(--job-columns); column-gap: 16px; align-items: center; }
+.job-head { min-height: 44px; font-size: 13.5px; color: var(--color-text-muted); }
+.job-head > :last-child { text-align: right; }
+.job-order { display: flex; gap: 16px; white-space: nowrap; }
+.job-order button { min-height: 44px; font: 400 13.5px/1.4 var(--font-sans); color: var(--color-text-muted); cursor: pointer; }
+.job-order button[aria-pressed="true"] { color: var(--color-text-primary); text-decoration: underline; text-decoration-color: var(--color-leaf); text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.job-unit { padding-left: 1px; }
+.job-chart ol { border-top: 1px solid var(--color-border); }
+.job-chart li { min-height: 46px; background: var(--color-background); }
+.job-chart li a { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; font: 500 15px/1.3 var(--font-sans); color: var(--color-text-primary); }
+@media (hover: hover) { .job-chart li a:hover { color: var(--provider-accent); } }
+/* The bar slides out of its own box and the amount follows its end: both move by transform alone. */
+.job-track { --room: 86px; position: relative; display: block; height: 24px; container-type: inline-size; }
+.job-track > i { position: absolute; inset: 3px var(--room) 3px 0; overflow: hidden; }
+.job-track > i > i { position: absolute; inset: 0; border-radius: 0 4px 4px 0; background: var(--provider-accent); transform: translateX(calc((var(--share) - 1) * 100%)); }
+.job-track > b { position: absolute; top: 0; left: 10px; font: 600 16px/24px var(--font-sans); color: var(--color-text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; transform: translateX(calc(var(--share) * (100cqw - var(--room)))); }
+/* motion-ok: twelve bars and their amounts, once, when another job is chosen */
+.job-track > i > i, .job-track > b { transition: transform 380ms var(--ease-pop); }
+.job-other { text-align: right; font-size: 14.5px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.is-none .job-track > b { font-weight: 400; font-size: 14px; color: var(--color-text-muted); left: 0; }
+
+.job-sizes { padding: 22px 24px 20px; border-radius: 10px; background: var(--color-surface); }
+.job-sizes-head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
+.job-sizes h3 { font: 600 17px/1.4 var(--font-sans); }
+.job-sizes button { min-height: 44px; margin: -8px 0; font: 500 14px/1.4 var(--font-sans); color: var(--color-leaf); cursor: pointer; }
+.job-sizes p { font-size: 13.5px; line-height: 1.6; color: var(--color-text-secondary); }
+.job-sizes label { display: grid; grid-template-columns: 1fr auto; align-items: baseline; margin-top: 16px; font: 500 14.5px/1.5 var(--font-sans); }
+.job-sizes output { color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+.job-sizes label .slider { grid-column: 1 / -1; margin-block: -4px -6px; }
+.job-sizes .slider input::-webkit-slider-thumb { border-color: var(--color-surface); }
+.job-sizes .slider input::-moz-range-thumb { border-color: var(--color-surface); }
+.job-sizes label small { grid-column: 1 / -1; font-size: 13px; font-weight: 400; color: var(--color-text-muted); }
+.job-sizes .job-tokens { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--color-border); font-size: 13px; color: var(--color-text-muted); }
+:is(.job-sizes, .job-basis) a { white-space: nowrap; color: var(--color-leaf); text-decoration: underline; text-underline-offset: 3px; }
+.job-sizes a svg { display: inline; margin-left: 2px; vertical-align: -1px; }
+
+.job-table { margin-top: 32px; border-block: 1px solid var(--color-border); }
+.job-table summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; padding: 16px 32px 16px 0; position: relative; font: 600 17px/1.4 var(--font-sans); cursor: pointer; list-style: none; }
+.job-table summary::-webkit-details-marker { display: none; }
+.job-table summary::after { content: ""; position: absolute; right: 6px; top: 24px; width: 8px; height: 8px; border: solid var(--color-text-secondary); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
+.job-table[open] summary::after { rotate: 225deg; translate: 0 4px; }
+.job-table summary span { font-size: 14px; font-weight: 400; color: var(--color-text-muted); }
+.job-table table { width: 100%; margin-bottom: 20px; border-collapse: collapse; font-size: 14.5px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.job-table :is(th, td) { padding: 10px 0 10px 20px; border-top: 1px solid var(--color-surface-raised); text-align: right; font-weight: 400; color: var(--color-text-secondary); }
+.job-table thead th { border: 0; font-size: 13.5px; vertical-align: bottom; color: var(--color-text-muted); }
+.job-table thead small { display: block; font-size: 12.5px; }
+.job-table th:first-child { padding-left: 0; text-align: left; font-weight: 500; }
+.job-table tbody th { color: var(--color-text-primary); }
+
+@media (max-width: 1099px) {
+  .job-basis { display: block; }
+  .job-body { grid-template-columns: minmax(0, 1fr); }
+  .job-sizes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+  .job-sizes-head, .job-sizes > p { grid-column: 1 / -1; }
+}
+@media (max-width: 767px) {
+  .job-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .job-tabs button { min-height: 52px; padding: 8px 12px; font-size: 15px; }
+  .job-answer { margin: 26px 0 18px; }
+  .job-basis { margin: -8px 0 14px; }
+  /* A name and its two amounts in one line, the bar under them over the whole width. */
+  .job-chart { --job-columns: minmax(0, 1fr) 76px 84px; }
+  .job-head, .job-chart li { column-gap: 8px; }
+  .job-unit { text-align: right; }
+  .job-chart li { position: relative; min-height: 58px; padding-bottom: 14px; }
+  .job-track { position: static; container-type: normal; height: auto; text-align: right; }
+  .job-track > i { inset: auto 0 4px 0; height: 8px; }
+  .job-track > i > i { border-radius: 0 3px 3px 0; }
+  .job-track > b { position: static; line-height: 1.4; transform: none; }
+  .is-none .job-track { grid-column: 2 / -1; }
+  .is-none .job-other { display: none; }
+  .job-sizes { grid-template-columns: minmax(0, 1fr); margin-inline: -4px; padding: 20px 18px; }
+  .job-table table { font-size: 13px; }
+  .job-table :is(th, td) { padding-left: 6px; }
+  .job-table tbody :is(th, td) { white-space: nowrap; }
+  .job-table thead span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .job-track > i > i, .job-track > b { transition: none; } }
+@media (scripting: none) { .job-tabs, .job-basis a, .job-order, .job-sizes .slider { display: none; } }

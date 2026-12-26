@@ -12,6 +12,7 @@ import { loadComparison } from "@/lib/benchmarks/view";
 import { compareHref, distinctNames } from "@/lib/benchmarks/selection";
 import { historyFor, recordedView, withRecordedEnd } from "@/lib/model-history";
 import { readCatalogModel } from "@/lib/model-directory";
+import { wordRange } from "@/lib/task-cost";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Compare AI models on benchmarks", description: "Pick any tracked Claude, OpenAI or Gemini models and compare independent benchmark results side by side, with versions, settings and sources.", alternates: { canonical: "/compare" }, openGraph: { title: "Compare AI models on benchmarks", description: "Independent benchmark results for any tracked Claude, OpenAI and Gemini models, with versions, settings and sources.", url: "/compare" } };
@@ -63,7 +64,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
       <p className="benchmark-presets"><span>Quick comparisons:</span>{presets.map((preset) => <Link key={preset.href} href={preset.href}>{preset.label}</Link>)}</p>
 
       {selected.length > 0 && <section className="benchmark-section" aria-labelledby="prices-heading">
-        <div className="compare-section-head"><h2 id="prices-heading">What they cost</h2><p>Per 1M tokens, at the standard price each lab states.</p></div>
+        <div className="compare-section-head"><h2 id="prices-heading">What they cost</h2><p>Dollars for 1 million tokens, {wordRange()} depending on the lab. These are the standard prices each lab states.</p></div>
         {unread.length > 0 && <p role="status" className="bench-untested">Prices and limits of <b>{unread.map((m) => m.name).join(" and ")}</b> could not be read just now. This is a problem on our side.</p>}
         {recorded.length > 0 && <p className="bench-untested">Not checked regularly: <b>{recorded.map((m) => m.name).join(", ")}</b>. The prices and limits shown for {recorded.length === 1 ? "it" : "them"} are the ones this tracker recorded. A model’s page on this site says when, and from which sources.</p>}
         {shown.length > 0 && <PriceLanes models={shown} asOf={asOf} />}
