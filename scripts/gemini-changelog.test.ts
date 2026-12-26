@@ -54,5 +54,37 @@ test("links to Google's own pages carry the address, others stay as they are", (
 });
 
 test("a page without date headings gives nothing, which the source reports as a failure", () => {
-  assert.deepEqual(parseChangelog("# Release notes\n\n### 18 Dec 2026\n\nText"), []);
+  assert.deepEqual(parseChangelog("> ## AI Agent Context\n\n# Release notes\n\nText"), []);
+});
+
+const page = (heading: string) => `# Release notes\n\n${heading}\n\n- First\n\n## March 1, 2026\n\n- Second\n\n${heading}\n\n- Third\n`;
+
+test("a heading that cannot be read refuses the page, so that no day takes the news of another", () => {
+  for (const heading of ["## 2026-02-28", "## Feb 28, 2026", "## February 28th, 2026", "## February 28, 2026 (updated)", "## February 28", "## Earlier", "##2026-02-28",
+    "### February 28, 2026", "### 28 Feb 2026 {#02-28-2026}", "#### Sat, 2026-02-28", "<h2 id=\"02-28-2026\">February 28, 2026</h2>", "<h3>Feb 28, 2026</h3>"])
+    assert.throws(() => parseChangelog(page(heading)), (error: Error) => error.message.includes("cannot read the heading") && error.message.includes(heading), heading);
+  // After the first day, a heading of the page's own level ends that day's news.
+  assert.throws(() => parseChangelog("## March 1, 2026\n\n- Second\n\n# Older releases\n\n- Third\n"), /cannot read the heading "# Older releases"/);
+});
+
+test("a day that does not exist is refused, not moved to another", () => {
+  for (const day of ["February 29, 2026", "February 30, 2024", "April 31, 2026", "March 0, 2026", "May 99, 2026"]) assert.throws(() => parseChangelog(page(`## ${day}`)), new RegExp(`cannot read the heading "## ${day}"`), day);
+  assert.equal(parseChangelog("## February 29, 2024\n\n- Leap\n")[0]?.id, "2024-02-29");
+});
+
+test("headings within a day, and comments in its code, stay in its text", () => {
+  const body = "### Shutdown on January 12, 2027\n\n- One\n\n#### Version 2.0\n\n```sh\n# install\nnpm i\n```\n\n    # indented code\n\n#### Decision";
+  assert.deepEqual(parseChangelog(`## March 1, 2026\n\n${body}\n\n## February 28, 2026\n\n- Two\n`).map((s) => [s.id, s.body]), [["2026-03-01", body], ["2026-02-28", "- Two"]]);
+  // A line that is one piece of code opens no block.
+  assert.throws(() => parseChangelog("## March 1, 2026\n\n```npm i``` installs it.\n\n## Earlier\n\n- Two\n"), /cannot read the heading "## Earlier"/);
+  // A block of code that is never closed does not swallow the days behind it.
+  const open = "## March 1, 2026\n\n```sh\nnpm i\n\n";
+  assert.equal(parseChangelog(`${open}## February 28, 2026\n\n- Two\n`).length, 2);
+  assert.throws(() => parseChangelog(`${open}## 2026-02-28\n\n- Two\n`), /cannot read the heading/);
+});
+
+test("a day that is on the page twice is one entry with all of its news", () => {
+  const [day, ...rest] = parseChangelog("## March 1, 2026 {#a}\n\n- **One**: x\n\n## February 28, 2026\n\n- Two\n\n## March 1, 2026 {#b}\n\n- **Three**: y\n");
+  assert.deepEqual([day?.id, day?.title, day?.url.endsWith("#a"), day?.body], ["2026-03-01", "One and 1 more", true, "- **One**: x\n\n\n- **Three**: y"]);
+  assert.deepEqual(rest.map((s) => s.id), ["2026-02-28"]);
 });
