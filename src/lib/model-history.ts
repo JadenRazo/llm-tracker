@@ -19,8 +19,8 @@ import { formatDay, usd, type FieldView, type ModelView, type ProfileView } from
 import { formatContext, trueCapabilities, type ListedModel } from "@/lib/model-catalog";
 import { catalogPrice, officialModelPage, type CatalogModel } from "@/lib/model-directory";
 import { PROVIDERS, type Provider } from "@/lib/providers";
+import { realDay } from "@/lib/real-day";
 
-const realDay = (value: string) => !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(realDay);
 /** A provider that states only the month is recorded as the month. */
 const dayOrMonth = z.string().regex(/^\d{4}-\d{2}(-\d{2})?$/).refine(realDay);

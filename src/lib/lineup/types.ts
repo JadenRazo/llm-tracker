@@ -8,6 +8,7 @@
 
 import { z } from "zod";
 import type { Provider } from "@/lib/providers";
+import { realDay } from "@/lib/real-day";
 
 export const LINEUP_PARSER_VERSION = "2026-12-12.2";
 
@@ -100,7 +101,7 @@ const rate = z.number().positive().max(100_000);
 const multiplier = z.number().positive().max(100);
 export const MODALITIES = ["text", "image", "audio", "video", "pdf", "document"] as const;
 const modality = z.enum(MODALITIES);
-const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((v) => new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v);
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(realDay);
 const uniqueList = z.array(modality).min(1).refine((v) => new Set(v).size === v.length, "Duplicate modality");
 
 /** Sanity bounds for every field. A value outside them is a field error, never a published value. */
