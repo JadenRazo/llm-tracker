@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CommandGrid } from "@/components/home/command-grid";
 import "./route-guard.test";
 import "./whats-new.test";
 import "./release-ladder.test";
@@ -217,4 +220,15 @@ test("model ordering is numeric, deterministic and leaves missing context last w
   );
   assert.equal(formatContext(1_048_576), "1,048,576 tokens");
   assert.equal(formatContext(null), "Not reported");
+});
+
+test("the command list shows every kind, commands first, with the settings folded last", () => {
+  const row = (kind: string, name: string) => ({ id: `openai:${kind}:${name}`, kind, name, description: null, usage: null, docsUrl: null, metadata: {}, firstSeenAt: new Date(0), lastSeenAt: new Date(0), deprecatedAt: null, provider: "openai" });
+  const html = renderToStaticMarkup(createElement(CommandGrid, { items: [row("config-key", "model"), row("unknown-kind", "later"), row("flag", "--sandbox")] })).replace(/<!-- -->/g, "");
+  assert.match(html, /3 of 3 commands and settings/);
+  const at = ["--sandbox", "later", "Settings", ">model<"].map((text) => html.indexOf(text, html.indexOf("command-groups")));
+  assert.deepEqual(at, [...at].sort((a, b) => a - b));
+  assert.ok(at.every((index) => index > 0));
+  assert.match(html, /<details class="page-fold"><summary>/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(CommandGrid, { items: [row("flag", "--sandbox")] })), /settings/);
 });

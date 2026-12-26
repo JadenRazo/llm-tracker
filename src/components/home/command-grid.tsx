@@ -6,6 +6,7 @@ import { Search, Terminal, X } from "lucide-react";
 import type { CliReference } from "@/lib/db/schema";
 import { EmptyState } from "@/components/ui/empty-state";
 import { CliReferenceChip } from "@/components/home/cli-reference-chip";
+import "@/components/benchmarks/lanes.css";
 
 const KIND_LABEL: Record<string, string> = {
   slash: "Slash commands",
@@ -14,7 +15,10 @@ const KIND_LABEL: Record<string, string> = {
   "hook-event": "Hook events",
   skill: "Skills",
 };
-const KIND_ORDER = ["slash", "flag", "cli-subcommand", "hook-event", "skill"];
+const KIND_ORDER = Object.keys(KIND_LABEL);
+/** Settings outnumber commands by far, so they wait folded below them. */
+const SETTINGS = "config-key";
+const order = (kind: string) => kind === SETTINGS ? KIND_ORDER.length + 1 : KIND_ORDER.includes(kind) ? KIND_ORDER.indexOf(kind) : KIND_ORDER.length;
 
 export function CommandGrid({ items }: { items: CliReference[] }) {
   const [query, setQuery] = useState("");
@@ -27,9 +31,10 @@ export function CommandGrid({ items }: { items: CliReference[] }) {
         description="The command reference will appear here when source data is available."
       />
     );
-  const kinds = [...new Set(items.map((item) => item.kind))].sort(
-    (a, b) => KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b),
-  );
+  const kinds = [...new Set(items.map((item) => item.kind))].sort((a, b) => order(a) - order(b));
+  // Codex documents its subcommands and flags in one list, so its "flag" rows are both.
+  const mixed = kinds.includes(SETTINGS) && !kinds.includes("cli-subcommand");
+  const label = (key: string) => key === SETTINGS ? "Settings" : key === "flag" && mixed ? "Commands and flags" : KIND_LABEL[key] ?? key;
   const needle = query.trim().toLocaleLowerCase();
   const filtered = items.filter(
     (item) =>
@@ -65,10 +70,10 @@ export function CommandGrid({ items }: { items: CliReference[] }) {
           value={kind}
           onChange={(event) => setKind(event.target.value)}
         >
-          <option value="all">All commands</option>
+          <option value="all">{kinds.includes(SETTINGS) ? "Everything" : "All commands"}</option>
           {kinds.map((key) => (
             <option key={key} value={key}>
-              {KIND_LABEL[key] ?? key}
+              {label(key)}
             </option>
           ))}
         </Select>
@@ -78,25 +83,36 @@ export function CommandGrid({ items }: { items: CliReference[] }) {
         role="status"
         aria-live="polite"
       >
-        {filtered.length} of {items.length} commands
+        {filtered.length} of {items.length} {kinds.includes(SETTINGS) ? "commands and settings" : "commands"}
       </p>
       {filtered.length ? (
         <div className="command-groups">
           {kinds.map((key) => {
             const rows = filtered.filter((item) => item.kind === key);
-            return rows.length ? (
+            if (!rows.length) return null;
+            const chips = (
+              <div className="flex flex-wrap gap-2">
+                {rows.map((item) => (
+                  <CliReferenceChip key={item.id} item={item} />
+                ))}
+              </div>
+            );
+            if (key === SETTINGS)
+              return (
+                <details key={key} className="page-fold" open={kind === SETTINGS || needle !== ""}>
+                  <summary><h3>{label(key)}</h3> <span>{rows.length} for the configuration file</span></summary>
+                  {chips}
+                </details>
+              );
+            return (
               <section key={key}>
                 <h3 className="mb-3 font-sans text-ui-sm font-medium text-[var(--color-text-muted)]">
-                  {KIND_LABEL[key] ?? key}{" "}
+                  {label(key)}{" "}
                   <span className="ml-1">{rows.length}</span>
                 </h3>
-                <div className="flex flex-wrap gap-2">
-                  {rows.map((item) => (
-                    <CliReferenceChip key={item.id} item={item} />
-                  ))}
-                </div>
+                {chips}
               </section>
-            ) : null;
+            );
           })}
         </div>
       ) : (
