@@ -17,11 +17,12 @@ export const PENDING_TEXT = "Pending verification";
 export const KEPT_NOTE = "The latest check could not confirm it.";
 
 export interface FieldView {
-  state: FieldDisplay;
-  /** The value as text, or exactly PENDING_TEXT. */
+  /** "recorded": read once for a model without a profile, and never checked again. See recordedView in model-history.ts. */
+  state: FieldDisplay | "recorded";
+  /** The value as text. For a polled field without one, exactly PENDING_TEXT. */
   text: string;
   verifiedAt: string | null;
-  /** "verified 3 Dec 2026", for a caption or tooltip; null when pending. */
+  /** "verified 3 Dec 2026", for a caption or tooltip; null when pending. For a recorded price, the words that say when it applied. */
   dated: string | null;
   /** The official document the value was read from, when it passes the provider's allowlist. */
   sourceUrl: string | null;
@@ -190,7 +191,7 @@ function modelView(provider: Provider, base: { id: string; name: string; tagline
   const urls = [url, ...FIELD_NAMES.flatMap((name) => [fields[name]?.sourceUrl, ...(fields[name]?.alsoFrom ?? [])])]
     .map((u) => allowedUrl(provider, u)).filter((u): u is string => !!u);
   const counts: Record<FieldDisplay, number> = { verified: 0, kept: 0, pending: 0 };
-  for (const name of FIELD_NAMES) counts[views[name].state]++;
+  for (const name of FIELD_NAMES) counts[views[name].state as FieldDisplay]++;
   const checked = FIELD_NAMES.map((name) => views[name].verifiedAt).filter((v): v is string => !!v).sort().at(-1) ?? null;
   return {
     ...base, provider, url, fields: views, price: views.pricing as PriceView, values, ...describe(values),
@@ -229,18 +230,18 @@ export interface ListRow {
   id: string; name: string; tagline: string | null;
   /** parts: the input and output rates as stated ("$2", "From $0.10"); null when pending. */
   price: { field: FieldView; parts: [input: string, output: string] | null; title: string };
-  /** text: the window in short form ("1M tokens"), or exactly PENDING_TEXT. */
+  /** text: the window in short form ("1M tokens"), or the field's own words when it has no value. */
   context: { field: FieldView; text: string; title: string };
 }
-/** The full text of a field with its date, for a tooltip; exactly PENDING_TEXT when pending. */
-const fieldTitle = (f: FieldView) => (f.state === "pending" ? PENDING_TEXT : [f.text, f.dated, f.note].filter(Boolean).join(" · "));
+/** The full text of a field with its date, for a tooltip. */
+const fieldTitle = (f: FieldView) => (f.state === "pending" ? f.text : [f.text, f.dated, f.note].filter(Boolean).join(" · "));
 /** One compact row of the home page list: short forms of the price and the context window. */
 export function listRow(m: ModelView): ListRow {
   const price = m.price, context = m.fields.context;
   return {
     id: m.id, name: m.name, tagline: m.tagline,
     price: { field: price, parts: price.state !== "pending" && price.input && price.output ? [price.input, price.output] : null, title: fieldTitle(price) },
-    context: { field: context, text: context.state !== "pending" && m.values.context ? `${compactTokens(m.values.context.tokens)} tokens` : PENDING_TEXT, title: fieldTitle(context) },
+    context: { field: context, text: context.state !== "pending" && m.values.context ? `${compactTokens(m.values.context.tokens)} tokens` : context.text, title: fieldTitle(context) },
   };
 }
 
@@ -266,7 +267,8 @@ const ROWS: [string, (m: ModelView) => FieldView][] = [
   ["Maximum output", (m) => m.fields.output],
   ["Reasoning controls", (m) => m.fields.reasoning],
   ["Standard price", (m) => m.price],
-  ["Pricing conditions", (m) => (m.price.conditions ? { ...m.price, text: m.price.conditions } : m.price)],
+  // When a recorded price applied is said once, in the row above.
+  ["Pricing conditions", (m) => (m.price.conditions ? { ...m.price, text: m.price.conditions, dated: m.price.state === "recorded" ? null : m.price.dated } : m.price)],
   ["API access", (m) => m.fields.access],
   ["Availability", (m) => m.fields.availability],
 ];
@@ -274,7 +276,8 @@ export function comparisonRows(models: readonly ModelView[]): ComparisonRow[] {
   return ROWS.map(([label, cell]) => ({ label, cells: models.map(cell) }));
 }
 export function differingRows(rows: readonly ComparisonRow[]): ComparisonRow[] {
-  return rows.filter((row) => new Set(row.cells.map((c) => `${c.state}:${c.text}`)).size > 1);
+  // Cells differ by what the reader sees: the text, the mark of a kept value, and the words beside a recorded price.
+  return rows.filter((row) => new Set(row.cells.map((c) => `${c.state === "kept"}:${c.text}${(c.state === "recorded" && c.dated) || ""}`)).size > 1);
 }
 
 export interface TaskGuidance { label: string; title: string; body: string; ids: string[] }

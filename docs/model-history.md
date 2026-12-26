@@ -20,8 +20,8 @@ provider.
 
 A recorded model is left out as soon as the catalog holds the same model, under
 any of its IDs, or under an ID nobody recorded but the same name. Every recorded
-alias of a model redirects to the one page that shows it. The benchmark matcher also
-reads those IDs; see [benchmarks](benchmarks.md).
+alias of a model redirects to the one page that shows it, and Compare accepts it. The
+benchmark matcher also reads those IDs; see [benchmarks](benchmarks.md).
 
 ## What is recorded
 
@@ -44,7 +44,9 @@ reads those IDs; see [benchmarks](benchmarks.md).
   Prices per minute, per song or for input alone are left out.
 - `nextPrice`: an announced change; it takes effect on its day.
 - `idPublished: false`: the provider published no API ID. The `id` is then only
-  the address of the page here, and is not shown as a model ID.
+  the address of the page here, and is not shown as a model ID. Until the model
+  has ended, its date reads "Announced", not "Released", and the model list counts
+  it as not available. When the provider publishes an ID, update the entry.
 - `inApi: false`: never offered through the provider's API. Use it only when that
   is certain: the page says so in as many words.
 - `pageGone`: the provider removed the model's own page, so it is not linked.
@@ -52,6 +54,8 @@ reads those IDs; see [benchmarks](benchmarks.md).
   AI's.
 - `aliases`: other IDs of the same model. A version with its own price or
   shutdown is another model and gets its own entry.
+- `access`: who can use the model, when that is not everyone with an API account. A
+  few words, shown on the model's page and on Compare; `note` may say more.
 - `apiId`: the ID the API takes, when the catalog's ID is only the address of the
   provider's page. It is shown and copied in place of the catalog's.
 - `name`: only for a model the catalog does not have. Such an entry needs

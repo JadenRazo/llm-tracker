@@ -3,12 +3,12 @@
 
 import type { Provider } from "@/lib/providers";
 import type { Limits, Rates } from "@/lib/task-cost";
-import { PENDING_TEXT, listRow, ratesOn, type FieldView, type ModelView, type ProviderView } from "./view";
+import { listRow, ratesOn, type FieldView, type ModelView, type ProviderView } from "./view";
 
 export interface BoardField { text: string; state: FieldView["state"]; title: string; caveat: string | null }
 export interface BoardRow {
   id: string; name: string; provider: Provider; flagship: boolean; tagline: string | null;
-  /** The input and output price as stated ("$8", "From $0.10"), or null while pending. */
+  /** The input and output price as stated ("$8", "From $0.10"), or null when either is missing. */
   price: BoardField & { parts: [string, string] | null };
   context: BoardField;
   /** "Higher above 272K", when a longer request has other rates. */
@@ -23,15 +23,15 @@ export function shortTokens(n: number): string {
   if (n >= 1_000_000) return `${Number((n / 1_000_000).toFixed(2))}M`;
   return n >= 1_000 ? `${Number((n / 1_000).toFixed(1))}K` : String(n);
 }
-const caveat = (f: FieldView) => (f.state === "kept" ? `Last ${f.dated}. ${f.note}` : null);
+const caveat = (f: FieldView) => (f.state === "kept" ? `Last ${f.dated}. ${f.note}` : f.state === "recorded" ? f.dated : null);
 
 export function boardRow(m: ModelView, asOf: string): BoardRow {
   const row = listRow(m), { pricing, context, output } = m.values;
   const long = pricing?.longContext, more = !!long && (long.input !== undefined ? long.input > pricing.input && long.output! > pricing.output : long.inputMultiplier! > 1 && long.outputMultiplier! > 1);
   return {
     id: m.id, name: m.name, provider: m.provider, flagship: m.flagship, tagline: m.tagline,
-    price: { text: row.price.parts ? row.price.parts.join(" / ") : PENDING_TEXT, state: row.price.field.state, title: row.price.title, caveat: caveat(row.price.field), parts: row.price.parts },
-    context: { text: context ? shortTokens(context.tokens) : PENDING_TEXT, state: row.context.field.state, title: row.context.title, caveat: caveat(row.context.field) },
+    price: { text: row.price.parts ? row.price.parts.join(" / ") : row.price.field.text, state: row.price.field.state, title: row.price.title, caveat: caveat(row.price.field), parts: row.price.parts },
+    context: { text: context ? shortTokens(context.tokens) : row.context.field.text, state: row.context.field.state, title: row.context.title, caveat: caveat(row.context.field) },
     condition: long ? `${more ? "Higher" : "Other rates"} above ${shortTokens(long.above)}` : null,
     rates: pricing && row.price.parts ? { ...ratesOn(pricing, asOf), startingAt: pricing.startingAt, longContext: pricing.longContext } : null,
     limits: { context: context?.tokens ?? null, maxInput: context?.maxInput ?? null, maxOutput: output ? output.extended ?? output.tokens : null, shared: context?.kind === "shared" || context?.kind === "total" },

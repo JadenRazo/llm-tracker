@@ -113,7 +113,7 @@ export function compareBenchmark(key: BenchmarkKey, models: readonly ComparedMod
   const missing = cells.flatMap((cell, i) => (cell.primary ? [] : [i]));
   let leader: number | null = null, verdict: string;
   if (models.length < 2) verdict = "Select another model to compare.";
-  else if (missing.length === models.length) verdict = cells.some((cell) => cell.reported.length) ? "Only lab-reported results exist for these models. Lab-reported scores are not ranked." : "No published result for these models.";
+  else if (missing.length === models.length) verdict = cells.some((cell) => cell.reported.length) ? "Only lab-reported results were found for these models. Lab-reported scores are not ranked." : "No result found for these models.";
   else if (missing.length) verdict = `No leader named: no independent result for ${named(missing)}.`;
   else if (new Set(cells.map((cell) => cell.primary!.harness ?? "")).size > 1) verdict = "No leader named: these results come from different harnesses.";
   else if (spec.effortApplies && cells.some((cell) => settingLabel(cell.primary!) === null)) verdict = cells.some((cell) => cell.primary!.note === EFFORT_NOT_STATED)
@@ -142,10 +142,11 @@ export function comparison(models: readonly ComparedModel[], byModel: ReadonlyMa
   return { defaults: rows.filter((row) => row.benchmark.default), more: rows.filter((row) => !row.benchmark.default && hasData(row)) };
 }
 
-/** How many default benchmarks have an independent result for a model. */
-export function coverage(modelId: string, byModel: ReadonlyMap<string, BenchmarkRow[]>): number {
-  const keys = new Set((byModel.get(modelId) ?? []).filter(comparableHarness).map((row) => row.benchmark));
-  return BENCHMARKS.filter((spec) => spec.default && keys.has(spec.key)).length;
+/** How many default benchmarks have an independent result for a model, and how many further benchmarks its page shows anything for. */
+export function coverage(modelId: string, byModel: ReadonlyMap<string, BenchmarkRow[]>, reportedScores: readonly ReportedScore[] = REPORTED_SCORES): { coverage: number; other: number } {
+  const cells = BENCHMARKS.map((spec) => ({ spec, ...benchmarkCell(spec.key, modelId, byModel.get(modelId), reportedScores) }));
+  const main = cells.filter(({ spec, primary }) => spec.default && primary).length;
+  return { coverage: main, other: cells.filter(({ primary, reported: own }) => primary || own.length).length - main };
 }
 
 const EFFORT_LABEL: Record<string, string> = { none: "No reasoning", minimal: "Minimal effort", low: "Low effort", medium: "Medium effort", high: "High effort", xhigh: "Extra-high effort", max: "Max effort" };

@@ -13,9 +13,9 @@ import { LineupSourceNote } from "@/components/lineup/source-note";
 import { ModelBenchmarks } from "@/components/benchmarks/model-benchmarks";
 import { PriceLanes } from "@/components/benchmarks/price-lanes";
 import "@/components/model/model-page.css";
-import { LABS, officialModelPage, readCatalogModel, type CatalogModel } from "@/lib/model-directory";
+import { LABS, readCatalogModel, type CatalogModel } from "@/lib/model-directory";
 import { capabilityLabel, formatContext, formatTrackedDate, trueCapabilities } from "@/lib/model-catalog";
-import { formatRelease, historyFor, lifecycle, lifecycleLabel, pageIdFor, pagePrice, publishedId, recordedPrice, withRecordedEnd, type ModelHistory } from "@/lib/model-history";
+import { formatRelease, historyFor, lifecycle, lifecycleLabel, pageIdFor, pagePrice, publishedId, recordedPrice, recordedSources, withRecordedEnd, type ModelHistory, releaseWord } from "@/lib/model-history";
 import type { Provider } from "@/lib/providers";
 
 export const dynamic = "force-dynamic";
@@ -40,7 +40,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     if (entry?.name && entry.released) {
       const limits = !!(entry.context || entry.maxOutput), price = !!recordedPrice(entry, today()), status = lifecycleLabel(lifecycle(entry, today()));
       const title = `${entry.name}: ${list(["release date", limits && "limits", price && "price", !limits && !price && "history"])}`;
-      const description = `${entry.name} by ${LABS[entry.provider]}. Released ${formatRelease(entry.released)}.${status ? ` ${status}.` : ""} ${limits || price ? `With its ${list([entry.context && "context window", entry.maxOutput && "output limit", price && "price"])}, and links` : "With links"} to the sources.`;
+      const description = `${entry.name} by ${LABS[entry.provider]}. ${releaseWord(entry, today())} ${formatRelease(entry.released)}.${status ? ` ${status}.` : ""} ${limits || price ? `With its ${list([entry.context && "context window", entry.maxOutput && "output limit", price && "price"])}, and links` : "With links"} to the sources.`;
       return { title, description, alternates: { canonical: `/models/${entry.id}` }, openGraph: { title, description, url: `/models/${entry.id}` } };
     }
     if (entry && (await recordedPage(id, entry)) === null) return UNAVAILABLE;
@@ -94,10 +94,8 @@ function CatalogProfile({ model, entry, pick, listed, storedUrl }: { model: Cata
   const price = pagePrice(model, entry, asOf);
   const context = model?.contextWindow ?? entry?.context ?? null, longest = model?.maxOutput ?? entry?.maxOutput ?? null;
   const next = entry?.nextPrice && entry.nextPrice.from > asOf ? entry.nextPrice : null;
-  const released = entry?.released ? formatRelease(entry.released) : null;
-  // A page the provider's own lineup links to exists, whatever was recorded.
-  const official = model && (storedUrl || !entry?.pageGone) ? [officialModelPage(model.provider, model.id, storedUrl)] : [];
-  const sources = [...official, ...(entry?.sources ?? []).filter((source) => source.url !== official[0]?.url)];
+  const released = entry?.released ? formatRelease(entry.released) : null, word = entry ? releaseWord(entry, asOf) : "Released";
+  const { official, sources } = recordedSources(model, entry, storedUrl);
   const apiId = publishedId(own.id, entry, !!model), otherIds = entry ? [entry.id, ...entry.aliases].filter((id) => id !== own.id && id !== apiId) : [];
   const row = (label: string, value: string | false | null | undefined): [string, string][] => (value ? [[label, value]] : []);
   const specs: [string, string][] = [
@@ -105,10 +103,11 @@ function CatalogProfile({ model, entry, pick, listed, storedUrl }: { model: Cata
     ...row("Also called", otherIds.join(", ")),
     ["Context window", formatContext(context)],
     ["Maximum output", formatContext(longest)],
+    ...row("API access", entry?.access),
     ...row("Price conditions", price?.recorded && entry!.priceNote),
     ...row(next ? `Price from ${formatDay(next.from)}` : "", next && `${usd(next.in)} / ${usd(next.out)} per 1M tokens`),
     ...row("Documented capabilities", model && (capabilities.join(", ") || "None reported")),
-    ...row("Released", released && `${released}${entry!.independentDate ? ", as dated by Epoch AI" : ""}`),
+    ...row(word, released && `${released}${entry!.independentDate ? ", as dated by Epoch AI" : ""}`),
     ...row("Deprecated", entry?.deprecated ? formatDay(entry.deprecated) : entry?.undated === "deprecated" && "Yes, without a date"),
     ...row(state?.stage === "retired" ? "Retired" : "Shuts down", entry?.retired && formatDay(entry.retired)),
     ...row("Earliest shutdown", entry?.earliestShutdown && formatDay(entry.earliestShutdown)),
@@ -116,10 +115,10 @@ function CatalogProfile({ model, entry, pick, listed, storedUrl }: { model: Cata
     ...row("First tracked", model && (tracked ? `${tracked} UTC` : "Not reported")),
   ];
   const figures: [string, string | null, string][] = [
-    ["Price per 1M tokens", price?.text ?? null, price?.caption ?? ""],
+    ["Price per 1M tokens", price?.text ?? null, price ? `sent / written, ${price.when}` : ""],
     ["Context window", context ? shortTokens(context) : null, "tokens"],
     ["Longest answer", longest ? shortTokens(longest) : null, "tokens"],
-    released || !model ? ["Released", released, ""] : ["Tracked since", tracked, "UTC"],
+    released || !model ? [word, released, ""] : ["Tracked since", tracked, "UTC"],
   ];
   return <article className="frontier-page model-page provider-scope" style={getProviderStyle(own.provider)} data-catalog-model={own.id}>
     <Link href={`/${own.provider}/models`} className="frontier-back">← {provider} model catalog</Link>
@@ -128,13 +127,13 @@ function CatalogProfile({ model, entry, pick, listed, storedUrl }: { model: Cata
       <p className="model-lab"><span className="provider-dot" aria-hidden />{lab}{listed === false ? ", not in the current lineup" : ""}</p>
       <LifecycleNote entry={entry} />
       {entry?.note && <p>{entry.note}</p>}
-      <p>{model ? <>These facts were read from {lab}’s documentation when the tracker first listed the model{entry ? <>, and the recorded history on {formatDay(entry.checkedOn)}</> : ""}. {official.length ? "They are not checked again, so look at the official page before you rely on them." : `They are not checked again, and ${lab} has removed the model’s own page.`}</> : <>Recorded on {formatDay(entry!.checkedOn)} from the sources below. The tracker does not poll this model, so nothing here updates by itself.</>}</p>
+      <p>{model ? <>These facts were read from {lab}’s documentation when the tracker first listed the model{entry ? <>, and the recorded history on {formatDay(entry.checkedOn)}</> : ""}. {official ? "They are not checked again, so look at the official page before you rely on them." : `They are not checked again, and ${lab} has removed the model’s own page.`}</> : <>Recorded on {formatDay(entry!.checkedOn)} from the sources below. The tracker does not poll this model, so nothing here updates by itself.</>}</p>
       {pick && pick.id !== own.id && <p>Checked every two hours: <Link href={`/models/${pick.id}`} className="underline underline-offset-4">{pick.name}</Link>, the first model of the current lineup.</p>}
     </header>
     <dl className="model-figures">{figures.map(([label, value, unit]) => <div key={label}><dt>{label}</dt><dd data-field-state={value ? undefined : "pending"}>{value ?? "Not reported"}{value && unit && <small>{unit}</small>}</dd></div>)}</dl>
     <section className="model-part" aria-labelledby="specs-heading"><h2 id="specs-heading">What it can do</h2><dl className="model-specs">{specs.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></section>
     <ModelBenchmarks model={own} />
-    <section className="model-part" aria-labelledby="sources-heading"><div><h2 id="sources-heading">Check it yourself</h2><p>{!official.length ? "Where the facts on this page come from." : entry ? "The official page decides what is true today. The recorded dates come from the other links." : "The official page decides what is true today."}</p></div><ul className="model-links">{sources.map((source) => <li key={source.url}><a href={source.url}>{source.label}<ArrowUpRight size={18} aria-hidden /></a></li>)}<li><Link href={`/${own.provider}/models`}>All tracked {provider} models<ArrowRight size={18} aria-hidden /></Link></li></ul></section>
+    <section className="model-part" aria-labelledby="sources-heading"><div><h2 id="sources-heading">Check it yourself</h2><p>{!official ? "Where the facts on this page come from." : entry ? "The official page decides what is true today. The recorded dates come from the other links." : "The official page decides what is true today."}</p></div><ul className="model-links">{sources.map((source) => <li key={source.url}><a href={source.url}>{source.label}<ArrowUpRight size={18} aria-hidden /></a></li>)}<li><Link href={`/${own.provider}/models`}>All tracked {provider} models<ArrowRight size={18} aria-hidden /></Link></li></ul></section>
   </article>;
 }
 
