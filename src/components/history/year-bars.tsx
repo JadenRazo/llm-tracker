@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { TimelineYear } from "@/lib/model-timeline";
+import { counts, type TimelineYear } from "@/lib/model-timeline";
 import { getProviderStyle } from "@/lib/provider-meta";
 import { PROVIDERS } from "@/lib/providers";
 
@@ -10,7 +10,7 @@ export function YearBars({ years, style }: { years: TimelineYear[]; style?: CSSP
     <nav className="year-bars" aria-label="Models released per year" style={style}>
       <ol style={{ "--years": years.length } as CSSProperties}>
         {[...years].reverse().map(({ year, count, days }) => {
-          const own = days.flatMap((day) => day.models).filter((model) => !model.announced);
+          const own = days.flatMap((day) => day.models).filter(counts);
           const parts = PROVIDERS.map((provider) => ({ provider, n: own.filter((model) => model.provider === provider).length })).filter((part) => part.n > 0);
           const inside = <><span className="year-count">{count}</span><i aria-hidden style={{ "--share": count / most } as CSSProperties}>{parts.map(({ provider, n }) => <b key={provider} style={{ ...getProviderStyle(provider), flexGrow: n }} />)}</i><span className="year-name">{year}</span></>;
           return <li key={year}>{days.length ? <a href={`#y-${year}`} aria-label={`${year}: ${count} ${count === 1 ? "model" : "models"}`}>{inside}</a> : <span className="year-none">{inside}</span>}</li>;

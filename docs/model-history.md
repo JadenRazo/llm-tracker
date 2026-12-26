@@ -143,3 +143,11 @@ Its first view, 90 days, counts something else: releases of the coding tools.
 Release dates of new lineup models arrive by themselves. A newly announced
 deprecation does not: nothing polls the deprecation pages, so it shows only after
 an edit here.
+
+## Days of old tool versions
+
+`content/release-dates/claude-code.json` holds the publishing day of 396 Claude Code versions from before May 2026, read
+once from npm. The changelog of Claude Code states no dates, and this tracker began in April 2026, so without the list
+those versions would carry the day the tracker first saw them. `src/lib/release-dates.ts` fills the day in when a page
+is read. Nothing is written to the database, and a day that a source states always comes first. A version without any
+stated day is shown as "date not stated". Newer versions need no entry: their npm rows arrive with a date.

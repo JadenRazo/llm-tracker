@@ -153,13 +153,18 @@ export function seasonPlot({ span: kind, from, to, labs }: Season, size: PlotSiz
   // Names of new models: a free place near its ring, away from other names, stems, rings and lead lines.
   const taken: Box[] = labs.flatMap((lab, i) => lab.rings.map((ring) => { const bx = x(at(ring.on)); return { x: bx - 9, y: curves[i].y(bx) - 9, w: 18, h: 18 }; }));
   const names: Box[] = [], lines: Box[] = [];
+  // The names of the labs at the right end keep a fixed distance, however close the stems end. Between them a new model can have its name.
+  const ends = labs.map((_, i) => curves[i].y(x1));
+  [...ends.keys()].sort((a, b) => ends[b] - ends[a]).reduce((below, i) => (ends[i] = round(Math.min(ends[i], below - size.endGap))), ground + size.endGap - 20);
+  if (!tight) taken.push(...ends.map((y) => ({ x: x1 + 4, y: y - 30, w: size.right, h: 56 })));
   const place = (stem: number, bx: number, by: number, words: string, flagship: boolean): Bud["label"] => {
     const w = words.length * size.letter + 6, h = tight ? 12 : 18;
     // From near to far, above and below. The nearest place is right under the ring, between the lowest stem and the ground.
-    const far = Array.from({ length: kind === "all" ? 34 : 18 }, (_, i) => 28 + i * 6);
+    // Over eight years the stems are close and steep. A flagship may then stand far from its ring; a line across half the drawing is not worth an older name.
+    const far = Array.from({ length: kind !== "all" ? 18 : flagship ? 34 : 11 }, (_, i) => 28 + i * 6);
     const options = [...(tight ? [16, -20] : [21]), ...far.flatMap((dy) => [-dy, dy + 2])].flatMap((dy) => [0, -0.25, 0.25, -0.4, 0.4, -0.5, 0.5].map((side) => {
       const dx = side * w;
-      const cx = clamp(bx + dx, x0 + w / 2 - 6, x1 - w / 2 + (kind === "days" ? size.right * 0.3 : 0)), box = { x: cx - w / 2, y: by + dy - h / 2, w, h };
+      const cx = clamp(bx + dx, x0 + w / 2 - 6, x1 - w / 2 + (kind === "days" ? size.right * 0.3 : tight ? 0 : size.right * 0.55)), box = { x: cx - w / 2, y: by + dy - h / 2, w, h };
       const outside = box.y < 0 || box.y + h > ground - (tight ? 1 : 5);
       // Looked at every four units: a steep stem passes a name within a few.
       const onStems = curves.reduce((sum, curve, i) => sum + Array.from({ length: Math.ceil(w / 4) + 1 }, (_, n) => Math.min(box.x + n * 4, box.x + w)).filter((at) => {
@@ -192,7 +197,7 @@ export function seasonPlot({ span: kind, from, to, labs }: Season, size: PlotSiz
       onDay.set(step.at, same + 1);
       return { x: round(lx), y: round(y), turn: Math.round(slope + (kind === "days" ? (n % 2 ? 42 : -48) : FAN[(same + onDay.size) % FAN.length])), at: Math.round(t * 1e4) / 1e4 };
     });
-    return { provider: lab.provider, label: lab.label, path: curve.path, leaves, buds: [], end: { x: round(x1), y: round(curve.y(x1)) }, labelY: 0, count: lab.steps.length };
+    return { provider: lab.provider, label: lab.label, path: curve.path, leaves, buds: [], end: { x: round(x1), y: round(curve.y(x1)) }, labelY: ends[i], count: lab.steps.length };
   });
   // Today's flagships are named first, from the tallest stem down: its names stand on free ground, and the others take what is left.
   const order = labs.flatMap((lab, i) => lab.rings.map((ring) => ({ i, ring }))).sort((a, b) => Number(b.ring.flagship) - Number(a.ring.flagship) || (kind === "days" ? a.i - b.i : stems[a.i].end.y - stems[b.i].end.y));
@@ -201,8 +206,6 @@ export function seasonPlot({ span: kind, from, to, labs }: Season, size: PlotSiz
     const label = kind !== "days" || size.labels === "all" || ring.flagship ? place(i, bx, by, ring.name, ring.flagship) : null;
     stems[i].buds.push({ id: ring.id, name: ring.name, x: round(bx), y: round(by), at: Math.round(t * 1e4) / 1e4, flagship: ring.flagship, label });
   }
-  // The names at the right end keep a fixed distance, however close the stems end.
-  [...stems].sort((a, b) => b.end.y - a.end.y).reduce((below, stem) => (stem.labelY = round(Math.min(stem.end.y, below - size.endGap))), ground + size.endGap - 20);
 
   return { width: size.width, height: size.height, left: x0, right: x1, ground, stems, ticks: ticks(kind, start, span, tight).map((tick) => ({ x: round(x(tick.at)), label: tick.label })) };
 }

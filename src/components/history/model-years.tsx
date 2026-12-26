@@ -9,14 +9,15 @@ const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", t
 
 /** Years, days and the models of each day, newest first. The models that carry a ring in the chart carry it here too. */
 export async function ModelYears({ years }: { years: TimelineYear[] }) {
-  const all = years.flatMap((year) => year.days.flatMap((day) => day.models)).filter((model) => !model.announced);
+  const all = years.flatMap((year) => year.days.flatMap((day) => day.models));
   const ringed = new Set([
     ...PROVIDERS.flatMap((provider) => landmarks(all.filter((model) => model.provider === provider)).map((model) => model.id)),
     ...(await getLineup() ?? []).flatMap((lineup) => lineup.entries.filter((entry) => entry.flagship).map((entry) => entry.model.id)),
   ]);
   return <>
     <p className="history-rings"><span className="history-ring" aria-hidden />A ring marks the first of a new number, and today’s flagships.</p>
-    {years.filter((year) => year.days.length > 0).map((year) => (    <section key={year.year} id={`y-${year.year}`} className="history-year" aria-labelledby={`y-${year.year}-name`}>
+    {years.filter((year) => year.days.length > 0).map((year) => (
+    <section key={year.year} id={`y-${year.year}`} className="history-year" aria-labelledby={`y-${year.year}-name`}>
       <h2 id={`y-${year.year}-name`}>{year.year} <small>{year.count} {year.count === 1 ? "model" : "models"}</small></h2>
       <ol>
         {year.days.map(({ on, models }) => (
