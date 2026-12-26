@@ -2,7 +2,7 @@ import { cache } from "react";
 import { tryGetDb } from "@/lib/db";
 import { models } from "@/lib/db/schema";
 import { getLineup } from "@/lib/lineup/read";
-import { lineupModels, lineupView } from "@/lib/lineup/view";
+import { lineupView, statedReleases } from "@/lib/lineup/view";
 import { catalogListing } from "@/lib/model-history";
 import { PROVIDERS } from "@/lib/providers";
 import { timeline, type Timeline } from "./model-timeline";
@@ -15,7 +15,7 @@ export const getTimeline = cache(async (): Promise<Timeline | null> => {
   try {
     const [rows, lineup] = await Promise.all([db.select().from(models), getLineup()]);
     // The dates of the current lineups win. When they could not be read, the recorded ones stand.
-    const stated = new Map(lineupModels(lineupView(lineup, today)).flatMap((model) => (model.values.availability?.releasedOn ? [[model.id, model.values.availability.releasedOn] as const] : [])));
+    const stated = statedReleases(lineupView(lineup, today));
     return timeline(PROVIDERS.flatMap((provider) => catalogListing(provider, rows.filter((row) => row.provider === provider), stated, today)), today);
   } catch {
     return null;

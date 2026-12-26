@@ -9,11 +9,11 @@ import "./history.css";
 
 const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }), month = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
 
-/** ", and today’s flagships": only of the labs whose flagship is in the list, and with its day when the lineup was not read today. */
+/** ", and today’s flagships": only of the labs whose flagship is in the list. An older check says its day, and "or later" when another lab was checked since. */
 function flagshipWords(flagships: readonly { model: TimelineModel; readOn: string }[], labs: number, today: string): string {
   if (!flagships.length) return "";
-  const oldest = flagships.map((one) => one.readOn).reduce((a, b) => (a < b ? a : b)), names = PROVIDERS.filter((provider) => flagships.some(({ model }) => model.provider === provider)).map((provider) => getProviderMeta(provider).label);
-  return `, and ${oldest < today ? "the" : "today’s"} flagships${names.length < labs ? ` of ${new Intl.ListFormat("en-US").format(names)}` : ""}${oldest < today ? ` on ${formatDay(oldest)}` : ""}`;
+  const checks = flagships.map((one) => one.readOn).sort(), [oldest] = checks, names = PROVIDERS.filter((provider) => flagships.some(({ model }) => model.provider === provider)).map((provider) => getProviderMeta(provider).label);
+  return `, and ${oldest < today ? "the" : "today’s"} flagships${names.length < labs ? ` of ${new Intl.ListFormat("en-US").format(names)}` : ""}${oldest < today ? `, last checked ${formatDay(oldest)}${oldest < checks.at(-1)! ? " or later" : ""}` : ""}`;
 }
 
 /** Years, days and the models of each day, newest first. `lineups` is null when they could not be read: then no flagship is marked, and none is promised. */

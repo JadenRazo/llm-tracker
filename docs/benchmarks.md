@@ -23,8 +23,9 @@ rows changes only `verified_at`. A refresh that cannot be parsed, or that loses
 more than half its rows, records an error and leaves the accepted rows in place.
 A publisher that is unreachable is recorded as `skipped` and shows as stale if it
 lasts six hours. A release date that does not exist is dropped and the score kept,
-also in rows stored before. A stored row that cannot be read is left out by itself,
-and its source then counts as failed. The table is created by the `migrate-v2`
+also in rows stored before. A stored row that cannot be read, has a score outside the
+range of its benchmark or an address that is no web address is left out by itself, and
+its source then counts as failed. The table is created by the `migrate-v2`
 maintenance operation during deployment.
 
 Scores a lab publishes about its own models cannot be polled reliably: launch
@@ -110,6 +111,16 @@ off per feed from a closed list before matching. So is a thinking budget such as
 never supports naming a leader. A change to parsing needs a new
 `BENCHMARK_PARSER_VERSION`, or an unchanged feed keeps its old rows. Matching happens when a page is
 read, so a model that enters the catalog later picks up results already held.
+
+The Epoch Capabilities Index is the one feed that gives a model's name and day, but
+not the ID that was measured. There the release day has to fit as well
+(`indexReleases` in `src/lib/benchmarks/identity.ts`, the rule in
+[model-history.md](model-history.md#where-it-is-drawn)), so Compare, the model pages,
+`/history` and the home chart give a model the same score. The name alone counts only
+where one of the two days is unknown. The other feeds state the tester's own ID, and
+the day beside it decides nothing: Epoch gives the day a model was first shown (its
+GPQA runs of `gemini-3.1-flash-lite` are from August 2026, dated like the preview that
+was shut down in May), and ARC Prize sometimes a later one.
 
 ## Models without a lineup profile
 

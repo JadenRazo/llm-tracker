@@ -76,7 +76,8 @@ test("every named replacement has a page", () => {
 test("recorded models never take or blur a benchmark result a tracked model had", () => {
   const arc = JSON.parse(readFileSync("scripts/fixtures/benchmarks/arcprize-2026-11-17.json", "utf8")) as { evaluations: unknown[]; models: unknown[] };
   const rows = [...parseEpochArchive(new Uint8Array(readFileSync("scripts/fixtures/benchmarks/epoch-2026-11-17.zip"))), ...parseArcPrize(JSON.stringify(arc.evaluations), JSON.stringify(arc.models))];
-  const before = resultsByModel(rows, catalog), after = trackedModels(directory, null, rows, today).byModel;
+  // The catalog with its release days: the index is matched by them too.
+  const before = resultsByModel(rows, catalog.map((m) => ({ ...m, on: historyFor(m.id)?.released }))), after = trackedModels(directory, null, rows, today).byModel;
   assert.ok(before.size > 30);
   for (const [id, results] of before) assert.deepEqual(after.get(id), results, id);
   // Results published for retired models now have a model to belong to.
@@ -91,8 +92,8 @@ test("recorded models never take or blur a benchmark result a tracked model had"
   assert.deepEqual(pair.cells.map((c) => settingLabel(c.primary!)), ["32K thinking budget", "32K thinking budget"]);
   assert.ok(pair.cells[0].primary!.low! > pair.cells[1].primary!.high!);
   assert.equal(pair.leader, null); assert.match(pair.verdict, /thinking budget is not a like-for-like setting/);
-  // Its only result is published under a recorded alias.
-  assert.deepEqual(after.get("gemini-2.0-flash")?.map((r) => r.model), ["gemini-2.0-flash-001"]);
+  // The only test it was run on names a recorded alias; the index names it by its month.
+  assert.deepEqual(after.get("gemini-2.0-flash")?.map((r) => r.model), ["Gemini 2.0 Flash (Feb 2025)", "gemini-2.0-flash-001"]);
 });
 
 test("another official ID finds a result, but never takes a spelling another model uses", () => {

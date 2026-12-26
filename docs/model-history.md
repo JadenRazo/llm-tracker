@@ -115,20 +115,22 @@ performance score beside each model that has one.
 
 The home chart shows performance, not the number of releases. Its height is the
 Epoch Capabilities Index, the one benchmark that covers every current model and
-reaches back to 2023 (see [benchmarks.md](benchmarks.md)). `src/lib/season-read.ts`
-finds the release each result is about, and `src/lib/season.ts` draws it over 90
-days (`/?span=days`), one year (`/`) and everything since 2023 (`/?span=all`):
+reaches back to 2023 (see [benchmarks.md](benchmarks.md)). `indexReleases` in
+`src/lib/benchmarks/identity.ts` finds the release each result is about, for Compare
+and the model pages too, and `src/lib/season.ts` draws it over 90 days
+(`/?span=days`), one year (`/`) and everything since 2023 (`/?span=all`):
 
 - A score belongs to one release. The versions of a model share its name, so the name
   only says which entries come into question, and the day decides: the index's day is
   the entry's own, or at most three days from it (the index often has the day of the
   announcement), or it is the day inside the ID. A name that is itself the ID of an
-  entry means no other entry. Only then does the result get our day and page, and
-  `/history` its score. Every other result stays in the chart under the index's own
-  name and day. `scripts/season.test.ts` holds the rule for every pair in the saved
-  index and names the results left without a page.
+  entry means no other entry, also when that one is only planned. Only then does the
+  result get our day and page, and `/history` its score. Every other result stays in
+  the chart under the index's own name and day. `scripts/season.test.ts` holds the rule
+  for every pair in the saved index and names the results left without a page.
 - A model whose day has not come, or that was only announced, is known by its name on
-  any day the index gives it, and never raises a line.
+  any day the index gives it, also with an addition such as "(preview)", and never
+  raises a line.
 - A line is the best released model a lab had by then. It is level until the day a
   better one comes out, goes straight up on that day and never falls. Every other
   model is on `/history` only: with all of them the chart took longer to read than

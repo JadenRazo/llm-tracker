@@ -250,6 +250,10 @@ export function lineupModels(view: readonly ProviderView[] | null): ModelView[] 
   return (view ?? []).flatMap((p) => (p.flagship ? [p.flagship, ...p.others] : []));
 }
 
+/** The release days the lineups state, by model ID. They win over the recorded ones. */
+export const statedReleases = (view: readonly ProviderView[] | null): Map<string, string> =>
+  new Map(lineupModels(view).flatMap(({ id, values }) => (values.availability?.releasedOn ? [[id, values.availability.releasedOn] as const] : [])));
+
 /** One model's page, also for a model its provider no longer lists. */
 export function profileView(data: ModelPageData, asOf: string): ProfileView {
   const model: DiscoveredModel | null = data.model;
