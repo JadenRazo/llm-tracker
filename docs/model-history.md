@@ -137,8 +137,8 @@ days (`/?span=days`), one year (`/`) and everything since 2023 (`/?span=all`):
   steps. Today's best of each lab is named beside it, or below it on a phone.
 - The page states scores, not winners, and says that a few points apart is no clear
   lead: the published intervals overlap there.
-- When the scores are old, the chart and `/history` say so in the words Compare uses
-  (`staleNote` in `src/lib/benchmarks/read.ts`). Without scores, models or lineups
+- When the last check of the scores failed or is overdue, the chart and `/history` say
+  when they were last checked (`scoresNote`). Without scores, models or lineups
   there is no chart, and `/history` explains only the marks it shows.
 
 - A model that was only announced is listed as such and never counted. Neither is

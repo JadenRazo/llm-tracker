@@ -1,9 +1,10 @@
 import { canonicalModelKey } from "@/lib/benchmarks/identity";
 import type { BenchmarkRow } from "@/lib/benchmarks/feeds";
-import { getBenchmarkData, staleNote, type BenchmarkData } from "@/lib/benchmarks/read";
+import { getBenchmarkData, type BenchmarkData } from "@/lib/benchmarks/read";
 import { getProviderMeta } from "@/lib/provider-meta";
 import { PROVIDERS, type Provider } from "@/lib/providers";
 import type { ProviderLineup } from "@/lib/lineup/read";
+import { formatDay } from "@/lib/lineup/view";
 import { dayOf, type Timeline, type TimelineModel } from "./model-timeline";
 import { getTimeline } from "./model-timeline-read";
 import { season, type Measured, type Season, type SeasonLab, type SpanKey } from "./season";
@@ -32,10 +33,11 @@ export async function readScores(known: Timeline, now = new Date()): Promise<Sco
   return { byId: scoresById(measuredLabs(known, results.rows, now)), note: scoresNote(results) };
 }
 
-/** What a page has to say about the scores themselves: they could not be read, or they are old. */
+/** What a page has to say about the scores themselves: they could not be read, or their last check failed or is overdue. */
 export function scoresNote({ rows, sources, unavailable }: BenchmarkData): string | null {
-  const stale = staleNote(sources.filter(({ source }) => source === "benchmarks_epoch"));
-  return unavailable || (stale && !rows.some(isIndex)) ? "The performance scores are temporarily unavailable." : stale;
+  const behind = sources.find(({ source, status }) => source === "benchmarks_epoch" && status !== "current");
+  if (unavailable || (behind && !rows.some(isIndex))) return "The performance scores are temporarily unavailable.";
+  return behind ? behind.verifiedAt ? `Scores last checked ${formatDay(behind.verifiedAt)}.` : "These scores may be out of date." : null;
 }
 
 export const scoresById = (labs: readonly SeasonLab[]): ReadonlyMap<string, number> =>

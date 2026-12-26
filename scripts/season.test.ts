@@ -274,11 +274,14 @@ test("a model whose day has not come is recognised on any day the index gives it
 
 /** What the tracker holds of the index, in one of its states. */
 const held = (values: Partial<BenchmarkSourceState> = {}, rows: BenchmarkRow[] = INDEX): BenchmarkData => ({ unavailable: false, rows, sources: [{ source: "benchmarks_epoch", rowCount: rows.length, verifiedAt: null, publishedAt: null, error: null, status: "current", ...values }, { source: "benchmarks_arcprize", rowCount: 1, verifiedAt: null, publishedAt: null, error: "down", status: "failed" }] });
-const GONE = "The performance scores are temporarily unavailable.", OLD = "Some results may be out of date: the latest refresh of Epoch AI’s data did not complete. Showing the last accepted results.";
+const GONE = "The performance scores are temporarily unavailable.", OLD = "Scores last checked 25 Dec 2026.";
 
 test("old scores are called old, and scores that could not be read are called unavailable", () => {
   assert.equal(scoresNote(held()), null, "another source that failed says nothing about the index");
-  for (const status of ["stale", "failed"] as const) assert.equal(scoresNote(held({ status })), OLD);
+  for (const status of ["stale", "failed"] as const) {
+    assert.equal(scoresNote(held({ status, verifiedAt: "2026-12-25T05:48:00Z" })), OLD);
+    assert.equal(scoresNote(held({ status })), "These scores may be out of date.");
+  }
   assert.equal(scoresNote({ rows: [], sources: [], unavailable: true }), GONE);
   assert.equal(scoresNote(held({ status: "missing" }, [])), GONE);
   assert.equal(scoresNote({ rows: [], sources: [], unavailable: false }), null, "nothing collected yet is not a failure");
