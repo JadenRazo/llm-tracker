@@ -1,12 +1,21 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { BenchmarkRow } from "@/lib/benchmarks/feeds";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ModelYears } from "@/components/history/model-years";
+import { SeasonChart } from "@/components/season/season-chart";
+import { parseEpochArchive, type BenchmarkRow } from "@/lib/benchmarks/feeds";
+import { readBenchmarks, type BenchmarkData, type BenchmarkSourceState } from "@/lib/benchmarks/read";
+import type { Database } from "@/lib/db";
+import type { Model } from "@/lib/db/schema";
+import type { ProviderLineup } from "@/lib/lineup/read";
 import type { ListedModel } from "@/lib/model-catalog";
+import { catalogListing } from "@/lib/model-history";
 import { byYear, dayOf, landmarks, timeline } from "@/lib/model-timeline";
-import type { Provider } from "@/lib/providers";
-import { COMPACT, GROWTH, SPANS, WIDE, bestAt, dayAt, growsAt, openDays, records, season, seasonDays, seasonPlot, snap, spanFrom, spanHref, standing, type Measured, type SeasonLab } from "@/lib/season";
-import { measuredLabs, scoresById } from "@/lib/season-read";
+import { PROVIDERS, type Provider } from "@/lib/providers";
+import { COMPACT, GROWTH, SPANS, WIDE, bestAt, dayAt, growsAt, openDays, records, season, seasonDays, seasonPlot, snap, spanFrom, spanHref, standing, valueOn, type Measured, type SeasonLab } from "@/lib/season";
+import { measuredLabs, scoresById, scoresNote } from "@/lib/season-read";
 
 const css = (file: string) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 /** The declarations of the first rule with exactly this selector. */
@@ -40,11 +49,11 @@ const LISTED = [
   listed("live", "gemini", "Gemini 3.5 Live", "2026-06"), listed("this-month", "gemini", "Gemini 4", "2026-12"), listed("twin-a", "gemini", "Twin", "2026-05-07"), listed("twin-b", "gemini", "Twin", "2026-03-03"), listed("no-date", "gemini", "Undated", null),
 ];
 const KNOWN = timeline(LISTED, TODAY);
-const measured = (name: string, on: string, score: number, more: Partial<Measured> = {}): Measured => ({ key: name, id: name, name, on, score, low: score - 3, high: score + 3, current: false, announced: false, ...more });
+const measured = (name: string, on: string, score: number, more: Partial<Measured> = {}): Measured => ({ key: name, id: name, name, on, score, low: score - 3, high: score + 3, announced: false, ...more });
 const LABS: SeasonLab[] = [
-  { provider: "claude", label: "Claude", models: [measured("C1", "2023-07-11", 118), measured("C2", "2025-05-22", 145), measured("C2 mini", "2025-06-01", 131), measured("C3", "2026-12-20", 175, { current: true })] },
-  { provider: "openai", label: "OpenAI", models: [measured("O4", "2023-03-14", 123), measured("O5 small", "2026-07-09", 157), measured("O5", "2026-07-09", 164), measured("O6", "2026-12-10", 174.8, { current: true }), measured("Next", "2026-12-20", 177, { announced: true })] },
-  { provider: "gemini", label: "Gemini", models: [measured("G tiny", "2024-02-21", 74), measured("G1", "2023-12-06", 115), measured("G2", "2026-11-18", 171, { current: true })] },
+  { provider: "claude", label: "Claude", models: [measured("C1", "2023-07-11", 118), measured("C2", "2025-05-22", 145), measured("C2 mini", "2025-06-01", 131), measured("C3", "2026-12-20", 175)] },
+  { provider: "openai", label: "OpenAI", models: [measured("O4", "2023-03-14", 123), measured("O5 small", "2026-07-09", 157), measured("O5", "2026-07-09", 164), measured("O6", "2026-12-10", 174.8), measured("Next", "2026-12-20", 177, { announced: true })] },
+  { provider: "gemini", label: "Gemini", models: [measured("G tiny", "2024-02-21", 74), measured("G1", "2023-12-06", 115), measured("G2", "2026-11-18", 171)] },
 ];
 const spanOf = (span: "days" | "year" | "all") => season(span, LABS, NOW);
 const lab = <T extends { provider: Provider }>(labs: T[], provider: Provider) => labs.find((one) => one.provider === provider)!;
@@ -52,6 +61,7 @@ const lab = <T extends { provider: Provider }>(labs: T[], provider: Provider) =>
 test("the list of models keeps what is missing apart and never dates the future", () => {
   assert.deepEqual(KNOWN.undated.map((model) => model.id), ["no-date"]);
   assert.equal(KNOWN.models.some((model) => model.id === "late"), false, "a planned date is not a release");
+  assert.deepEqual(KNOWN.planned.map((model) => model.id), ["late"], "and still known");
   assert.deepEqual(KNOWN.models.slice(0, 2).map((model) => model.id), ["this-month", "next"], "newest first, and a month counts up to today");
   assert.deepEqual(KNOWN.models.filter((model) => model.id.startsWith("twin")).map((model) => model.name), ["Twin (twin-a)", "Twin (twin-b)"], "two models with one name can be told apart");
   assert.equal(dayOf("2026-06", TODAY), "2026-06-30");
@@ -119,17 +129,14 @@ test("the sentence calls scores level when they round to the same number", () =>
   assert.equal(standing([]), "");
 });
 
-/** Points along a stem, close enough to see where it goes. */
+/** The corners of a line, and points between them close enough to see what it touches. */
+const corners = (path: string) => [...path.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
 function* walk(path: string) {
-  const n = [...path.matchAll(/-?[\d.]+/g)].map(Number); let [x, y] = n;
-  for (let k = 2; k < n.length; k += 6) {
-    const [ax, ay, bx, by, ex, ey] = n.slice(k, k + 6);
-    for (let t = 0; t <= 1; t += .02) { const u = 1 - t; yield { x: u ** 3 * x + 3 * u * u * t * ax + 3 * u * t * t * bx + t ** 3 * ex, y: u ** 3 * y + 3 * u * u * t * ay + 3 * u * t * t * by + t ** 3 * ey }; }
-    [x, y] = [ex, ey];
-  }
+  const at = corners(path);
+  for (let i = 1; i < at.length; i++) for (let t = 0; t <= 1; t += .01) yield { x: at[i - 1].x + t * (at[i].x - at[i - 1].x), y: at[i - 1].y + t * (at[i].y - at[i - 1].y) };
 }
 
-test("height is the score: a stem passes through every record, never falls and is flat until shortly before the next", () => {
+test("height is the score: a line passes through every record and never falls", () => {
   for (const size of [WIDE, COMPACT]) for (const span of SPANS) {
     const shown = spanOf(span), plot = seasonPlot(shown, size), height = (score: number) => plot.ground - ((score - shown.floor) / (shown.top - shown.floor)) * (plot.ground - size.top);
     for (const stem of plot.stems) {
@@ -144,8 +151,6 @@ test("height is the score: a stem passes through every record, never falls and i
       for (let i = 1; i < points.length; i++) assert.ok(points[i].y <= points[i - 1].y + .01, `the stem of ${stem.provider} falls`);
       assert.ok(Math.abs(points.at(-1)!.y - height(stem.best!.score)) < .1);
     }
-    const c3 = lab(plot.stems, "claude").marks.find((mark) => mark.name === "C3")!, early = [...walk(lab(plot.stems, "claude").path)].filter((point) => point.x < c3.x - (plot.right - plot.left) * .035);
-    assert.ok(early.every((point) => point.y > c3.y + 20), "the stem rises long before the release");
     const ends = plot.stems.map((stem) => stem.labelY).sort((a, b) => a - b);
     if (size === WIDE) for (let i = 1; i < ends.length; i++) assert.ok(ends[i] - ends[i - 1] >= size.endGap - .1, "two labs at the right end touch");
     assert.equal(new Set(plot.ticks.map((tick) => tick.label)).size, plot.ticks.length);
@@ -154,20 +159,46 @@ test("height is the score: a stem passes through every record, never falls and i
   assert.deepEqual(seasonPlot(spanOf("all"), WIDE).ticks.map((tick) => tick.label), ["2023", "2024", "2025", "2026"]);
 });
 
+/** The saved index and the saved catalog, as the live pages would match them on `today`. */
+const CATALOG = JSON.parse(readFileSync("scripts/fixtures/model-history/catalog-2026-12-25.json", "utf8")) as { id: string; name: string; provider: Provider }[];
+const INDEX = parseEpochArchive(new Uint8Array(readFileSync("scripts/fixtures/benchmarks/epoch-2026-11-17.zip"))).filter((row) => row.benchmark === "eci");
+const onRecord = (stated = new Map<string, string>(), added: typeof CATALOG = []) => timeline(PROVIDERS.flatMap((provider) => catalogListing(provider, [...CATALOG, ...added].filter((model) => model.provider === provider).map((model) => ({ id: model.id, displayName: model.name, provider, contextWindow: null, firstSeenAt: null, capabilities: null }) as unknown as Model), stated, TODAY)), TODAY);
+const REAL = onRecord(), REAL_LABS = measuredLabs(REAL, INDEX, NOW);
+
+test("on every day a line stands at the best score the lab had on that day, and goes straight up on the day of a release", () => {
+  for (const labs of [LABS, REAL_LABS]) for (const size of [WIDE, COMPACT]) for (const span of SPANS) {
+    const shown = season(span, labs, NOW), plot = seasonPlot(shown, size), days = seasonDays(shown), perDay = (plot.right - plot.left) / shown.days;
+    for (const stem of plot.stems) {
+      const line = corners(stem.path), own = lab(days.labs, stem.provider);
+      for (let i = 1; i < line.length; i++) assert.ok(line[i].x === line[i - 1].x || line[i].y === line[i - 1].y, `${stem.provider}: neither level nor upright`);
+      for (let value = 0; value <= shown.days; value++) {
+        // Where the slider cuts the drawing on that day: the last corner before it says how high the line is.
+        const end = plot.left + value * perDay, at = line.filter((corner) => corner.x <= end + .001).at(-1), best = bestAt(own, value);
+        assert.equal(at?.y ?? null, best && Math.round((plot.ground - ((best.score - shown.floor) / (shown.top - shown.floor)) * (plot.ground - size.top)) * 10) / 10, `${span}: ${stem.provider} on ${dayAt(days, value)}`);
+      }
+    }
+  }
+  // The day the review found: GPT-6 Astra came out on September 3, and the line of OpenAI stood at its score the day before.
+  const days = seasonDays(season("all", REAL_LABS, NOW));
+  assert.deepEqual(["2026-09-02", "2026-09-03"].map((day) => days.labs.slice(0, 2).map((one) => bestAt(one, valueOn(days, day))!.score)), [[167.09, 163.05], [167.09, 169.2]]);
+});
+
 test("no name stands on a stem or on another name, however many models come at once", () => {
   let seed = 7, named = 0, wanted = 0; const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const names = ["Claude Opus 5.6", "GPT-6.3 Astra", "Gemini Hydrogen", "Claude Fable 5.2", "GPT-6", "Gemini 3.5 Flash-Lite"];
-  for (let run = 0; run < 40; run++) {
-    const labs = (["claude", "openai", "gemini"] as const).map((provider) => ({ provider, label: provider, models: Array.from({ length: 3 + Math.floor(random() * 7) }, (_, n) => {
-      const day = random() * 88; return measured(names[Math.floor(random() * names.length)], new Date(Date.parse("2026-09-29T00:00:00Z") + day * 86_400_000).toISOString().slice(0, 10), 150 + day / 5 + random() * 12, { key: `${provider}-${n}`, current: n < 4 });
+  for (let run = 0; run <= 40; run++) {
+    // The last run is the real index, over all three spans.
+    const labs = run === 40 ? REAL_LABS : (["claude", "openai", "gemini"] as const).map((provider) => ({ provider, label: provider, models: Array.from({ length: 3 + Math.floor(random() * 7) }, (_, n) => {
+      const day = random() * 88; return measured(names[Math.floor(random() * names.length)], new Date(Date.parse("2026-09-29T00:00:00Z") + day * 86_400_000).toISOString().slice(0, 10), 150 + day / 5 + random() * 12, { key: `${provider}-${n}` });
     }) }));
-    for (const size of [WIDE, COMPACT]) {
-      const plot = seasonPlot(season("days", labs, NOW), size), boxes = plot.stems.flatMap((stem) => stem.marks.flatMap((mark) => { const half = mark.name.length * 3.1; return mark.label ? [{ name: mark.name, x: mark.label.x + (mark.label.anchor === "end" ? -half : half), y: mark.label.y, half }] : []; })), most = Math.floor((plot.right - plot.left) / size.share);
+    for (const size of [WIDE, COMPACT]) for (const span of run === 40 ? SPANS : (["days"] as const)) {
+      const plot = seasonPlot(season(span, labs, NOW), size), boxes = plot.stems.flatMap((stem) => stem.marks.flatMap((mark) => { const half = mark.name.length * 3.1; return mark.label ? [{ name: mark.name, x: mark.label.x + (mark.label.anchor === "end" ? -half : half), y: mark.label.y, half }] : []; })), most = Math.floor((plot.right - plot.left) / size.share);
       assert.ok(boxes.length <= most, "more names than a glance can take");
       if (size === WIDE) { named += boxes.length; wanted += Math.min(most, plot.stems.flatMap((stem) => stem.marks.filter((mark) => !mark.best)).length); }
       for (const [i, a] of boxes.entries()) {
         for (const b of boxes.slice(i + 1)) assert.ok(Math.abs(a.x - b.x) >= a.half + b.half - 1 || Math.abs(a.y - b.y) >= 10, `run ${run}: ${a.name} on ${b.name}`);
         for (const stem of plot.stems) for (const point of walk(stem.path)) assert.ok(Math.abs(point.x - a.x) > a.half - 2 || Math.abs(point.y - a.y) > 4.5, `run ${run}: ${a.name} on the stem of ${stem.provider}`);
+        for (const mark of plot.stems.flatMap((stem) => stem.marks)) assert.ok(Math.abs(mark.x - a.x) > a.half + 2 || Math.abs(mark.y - a.y) > 9, `run ${run}: ${a.name} on the mark of ${mark.name}`);
       }
     }
   }
@@ -177,20 +208,131 @@ test("no name stands on a stem or on another name, however many models come at o
 
 const result = (model: string, organization: string, released: string | null, score: number, benchmark = "eci") => ({ benchmark, label: model, model, organization, released, score, low: null, high: null }) as unknown as BenchmarkRow;
 
-test("a result becomes a model with our own day and page where we have one, and the publisher's day where not", () => {
+test("a result becomes our model when its day says that it is that release, and keeps the publisher's name and day when not", () => {
   const rows = [
     result("GPT-4 (Mar 2023)", "OpenAI", "2023-03-15", 123), result("GPT-4.1", "OpenAI", "2026-09-30", 150), result("GPT-Next", "OpenAI", "2026-12-21", 177),
     result("Claude Opus 4", "Anthropic", "2025-05-22", 145), result("Claude 9", "Anthropic", "2027-01-01", 190), result("Claude Unlisted", "Anthropic", null, 100),
     result("Gemini 4", "Google", "2026-12-04", 170), result("Gemini 4", "Google", "2026-12-04", 55, "another"), result("Someone else", "A fourth lab", "2026-01-01", 160),
   ];
-  const labs = measuredLabs(KNOWN, rows, new Set(["four-1", "this-month"]), NOW), openai = lab(labs, "openai").models;
+  const labs = measuredLabs(KNOWN, rows, NOW), openai = lab(labs, "openai").models;
   assert.deepEqual(labs.map((one) => one.models.length), [1, 3, 1], "other labs, other tests, the future and undated results are left out");
-  assert.deepEqual(openai.map((model) => [model.name, model.id, model.on, model.current, model.announced]), [["GPT-4", "four", "2023-03-15", false, false], ["GPT-4.1", "four-1", "2026-10-02", true, false], ["GPT-Next", "next", "2026-12-21", false, true]]);
+  assert.deepEqual(openai.map((model) => [model.name, model.id, model.on, model.announced]), [["GPT-4", "four", "2023-03-14", false], ["GPT-4.1", "four-1", "2026-10-02", false], ["GPT-Next", "next", "2026-12-21", true]]);
   assert.equal(lab(labs, "gemini").models[0].score, 170);
-  // A later version of a model leads to the page of the first, and does not change the score shown for it.
-  const twice = measuredLabs(KNOWN, [...rows, result("GPT-4 (Nov 2024)", "OpenAI", "2024-11-01", 131)], new Set(), NOW), four = lab(twice, "openai").models.filter((model) => model.id === "four");
-  assert.deepEqual(four.map((model) => [model.name, model.on]), [["GPT-4", "2023-03-15"], ["GPT-4 (Nov 2024)", "2024-11-01"]]);
+  // A later version is another release: it has no page here, and its score is not the score of the first.
+  const later = result("GPT-4 (Nov 2024)", "OpenAI", "2024-11-01", 131), twice = measuredLabs(KNOWN, [later, ...rows], NOW);
+  assert.deepEqual(lab(twice, "openai").models.filter((model) => model.name.startsWith("GPT-4 ") || model.id === "four").map((model) => [model.name, model.id, model.on]), [["GPT-4 (Nov 2024)", null, "2024-11-01"], ["GPT-4", "four", "2023-03-14"]]);
   assert.deepEqual([...scoresById(twice)].sort(), [["four", 123], ["four-1", 150], ["next", 177], ["opus-4", 145], ["this-month", 170]]);
+  assert.equal(scoresById(measuredLabs(KNOWN, [later], NOW)).size, 0, "also when the first version was never measured");
+  // Two results for one release: one of them is about another version, and nothing says which.
+  assert.equal(scoresById(measuredLabs(KNOWN, [rows[0], result("GPT-4", "OpenAI", "2023-03-14", 99)], NOW)).size, 0);
+  // A result under the ID of the stable version, dated like the preview of the same name, belongs to neither for certain.
+  const stable = timeline([listed("gemini-7", "gemini", "Gemini 7", "2026-05-07"), listed("gemini-7-preview", "gemini", "Gemini 7", "2026-03-03")], TODAY);
+  assert.deepEqual(lab(measuredLabs(stable, [result("Gemini 7", "Google", "2026-03-03", 150)], NOW), "gemini").models.map((model) => [model.id, model.on]), [[null, "2026-03-03"]]);
+});
+
+test("every pair the matcher makes in the saved index is one release", () => {
+  const byId = new Map(REAL.models.map((model) => [model.id, model])), byLabel = new Map(INDEX.map((row) => [row.label, row]));
+  const all = REAL_LABS.flatMap((one) => one.models), pairs = all.filter((model) => model.id).map((model) => ({ index: byLabel.get(model.key)!, ours: byId.get(model.id!)! }));
+  assert.equal(all.length, INDEX.length, "no result is lost");
+  assert.equal(new Set(pairs.map(({ ours }) => ours.id)).size, pairs.length, "one result each");
+  // The day is the same, but for these. Anthropic's IDs hold the index's day; the others differ by the days between announcement and API.
+  assert.deepEqual(pairs.filter(({ index, ours }) => index.released !== ours.on).map(({ index, ours }) => `${index.label} ${index.released}: ${ours.id} ${ours.on}`).sort(), [
+    "Claude 3 Haiku 2024-03-07: claude-3-haiku-20240307 2024-03-13", "Claude 3 Opus 2024-02-29: claude-3-opus-20240229 2024-03-04", "Claude 3 Sonnet 2024-02-29: claude-3-sonnet-20240229 2024-03-04", "Claude 3.5 Haiku 2024-10-22: claude-3-5-haiku-20241022 2024-11-04",
+    "GPT-5 Pro 2025-10-07: gpt-5-pro 2025-10-06", "GPT-5.5 2026-04-23: gpt-5.5 2026-04-24", "GPT-5.5 Pro 2026-04-23: gpt-5.5-pro 2026-04-24", "Gemma 2 27B 2024-06-24: gemma-2-27b-it 2024-06-27",
+  ]);
+  // The name is the same, but for these: a version named by its month, and a name that says more on one side.
+  const plain = (name: string) => name.toLowerCase().replace(/[^a-z0-9.]/g, "");
+  assert.deepEqual(pairs.filter(({ index, ours }) => plain(index.label) !== plain(ours.name)).map(({ index, ours }) => `${index.label}: ${ours.id}, ${ours.name}`).sort(), [
+    "Claude 3.5 Sonnet (October 2024): claude-3-5-sonnet-20241022, Claude 3.5 Sonnet (Oct 2024)", "GPT-4 (Mar 2023): gpt-4, GPT-4", "GPT-4 Turbo (Apr 2024): gpt-4-turbo, GPT-4 Turbo", "GPT-4o (May 2024): gpt-4o, GPT-4o",
+    "Gemini 1.5 Flash (May 2024): gemini-1.5-flash, Gemini 1.5 Flash", "Gemini 2.0 Flash (Feb 2025): gemini-2.0-flash, Gemini 2.0 Flash", "Gemini 2.0 Flash Thinking (Jan 2025): gemini-2.0-flash-thinking-exp-01-21, Gemini 2.0 Flash Thinking (experimental)", "Gemini 2.0 Pro: gemini-2.0-pro-exp-02-05, Gemini 2.0 Pro (experimental)",
+    "Gemini 2.5 Flash (Jun 2025): gemini-2.5-flash, Gemini 2.5 Flash", "Gemini 4 Carbon: gemini-4-carbon, Gemini Carbon", "Gemma 4 31B IT: gemma-4-31b-it, Gemma 4 31B",
+  ]);
+  // Everything else keeps the publisher's own name and day, without a page.
+  const alone = all.filter((model) => !model.id);
+  assert.ok(alone.every((model) => model.name === model.key && model.on === byLabel.get(model.key)!.released));
+  assert.deepEqual(alone.map((model) => model.name).sort(), [
+    "Claude Instant", "GPT-3.5 Turbo (Jan 2024)", "GPT-3.5 Turbo (Jun 2023)", "GPT-3.5 Turbo (Nov 2023)", "GPT-4 (Jun 2023)", "GPT-4 Turbo (Nov 2023)", "GPT-4.5", "GPT-4o (Aug 2024)", "GPT-4o (Nov 2024)", "Gemini 1.5 Flash (Sep 2024)", "Gemini 1.5 Pro (May 2024)", "Gemini 1.5 Pro (Sept 2024)",
+    "Gemini 2.5 Flash (Apr 2025)", "Gemini 2.5 Flash (May 2025)", "Gemini 2.5 Flash (Sep 2025)", "Gemini 2.5 Flash-Lite (Jun 2025)", "Gemini 2.5 Pro (Jun 2025)", "Gemini 2.5 Pro (Mar 2025)", "Gemini 2.5 Pro (May 2025)", "Gemini 3.1 Flash-Lite", "Gemma 2 9B", "Gemma 2B",
+  ]);
+  const scores = scoresById(REAL_LABS);
+  assert.deepEqual(["claude-3-5-sonnet-20240620", "claude-3-5-sonnet-20241022", "gpt-4-turbo", "gemini-2.5-pro"].map((id) => scores.get(id)), [130, 133, 126, undefined]);
+});
+
+test("a model whose day has not come is recognised on any day the index gives it, and is nowhere in today's picture", () => {
+  const known = onRecord(new Map([["claude-nova-6", "2026-12-27"]]), [{ id: "claude-nova-6", name: "Claude Nova 6", provider: "claude" }]);
+  assert.deepEqual(known.planned.map((model) => model.id), ["claude-nova-6"]);
+  for (const label of ["Claude Nova 6", "claude-nova-6", "Claude Nova 6 (Nov 2026)"]) for (const released of ["2026-12-24", "2026-11-02", "2026-12-27"]) {
+    const labs = measuredLabs(known, [...INDEX, result(label, "Anthropic", released, 199)], NOW);
+    assert.deepEqual(labs, measuredLabs(known, INDEX, NOW), `${label}, ${released}`);
+  }
+  // On its day it is there.
+  const next = new Date("2026-12-27T00:10:00Z"), open = timeline([listed("claude-nova-6", "claude", "Claude Nova 6", "2026-12-27")], "2026-12-27");
+  assert.deepEqual(records(lab(measuredLabs(open, [result("Claude Nova 6", "Anthropic", "2026-12-24", 199)], next), "claude").models).map((model) => [model.id, model.on]), [["claude-nova-6", "2026-12-27"]]);
+  // One that was only announced never becomes a record, also when the index dates it weeks later.
+  for (const released of ["2026-12-21", "2026-12-26"]) assert.deepEqual(records(lab(measuredLabs(KNOWN, [result("GPT-Next", "OpenAI", released, 199)], NOW), "openai").models), [], released);
+});
+
+/** What the tracker holds of the index, in one of its states. */
+const held = (values: Partial<BenchmarkSourceState> = {}, rows: BenchmarkRow[] = INDEX): BenchmarkData => ({ unavailable: false, rows, sources: [{ source: "benchmarks_epoch", rowCount: rows.length, verifiedAt: null, publishedAt: null, error: null, status: "current", ...values }, { source: "benchmarks_arcprize", rowCount: 1, verifiedAt: null, publishedAt: null, error: "down", status: "failed" }] });
+const GONE = "The performance scores are temporarily unavailable.", OLD = "Some results may be out of date: the latest refresh of Epoch AI’s data did not complete. Showing the last accepted results.";
+
+test("old scores are called old, and scores that could not be read are called unavailable", () => {
+  assert.equal(scoresNote(held()), null, "another source that failed says nothing about the index");
+  for (const status of ["stale", "failed"] as const) assert.equal(scoresNote(held({ status })), OLD);
+  assert.equal(scoresNote({ rows: [], sources: [], unavailable: true }), GONE);
+  assert.equal(scoresNote(held({ status: "missing" }, [])), GONE);
+  assert.equal(scoresNote({ rows: [], sources: [], unavailable: false }), null, "nothing collected yet is not a failure");
+  const chart = (note: string | null) => renderToStaticMarkup(createElement(SeasonChart, { season: season("year", REAL_LABS, NOW), note }));
+  assert.ok(chart(OLD).includes(`<strong> ${OLD}</strong>`) && !chart(null).includes("<strong>"));
+});
+
+test("the history explains only marks that are there", () => {
+  const lineup = (provider: Provider, id: string, discoveredAt = `${TODAY}T08:00:00Z`): ProviderLineup => ({ provider, discoveredAt, error: null, entries: [{ model: { id } as ProviderLineup["entries"][number]["model"], profile: null, flagship: true }] });
+  const all = [lineup("claude", "claude-fable-5-2"), lineup("openai", "gpt-6.3-astra"), lineup("gemini", "gemini-4-carbon")];
+  const words = (lineups: ProviderLineup[] | null, scores = { byId: scoresById(REAL_LABS), note: null as string | null }, models = REAL.models) => {
+    const html = renderToStaticMarkup(createElement(ModelYears, { years: byYear(models, 2026), scores, lineups, today: TODAY }));
+    return { text: html.match(/<p class="history-rings">(.*?)<\/p>/)![1].replace(/<[^>]+>/g, ""), rings: html.match(/class="is-ringed"/g)!.length, numbers: html.match(/history-score/g)?.length ?? 0 };
+  };
+  const whole = words(all);
+  assert.match(whole.text, /^A ring marks the first of a new number, and today’s flagships\. A number after a name is its performance/);
+  assert.equal(whole.numbers, scoresById(REAL_LABS).size);
+  assert.match(words(null).text, /^A ring marks the first of a new number\. A number/);
+  assert.ok(words(null).rings < whole.rings);
+  assert.match(words([all[0], { ...all[1], entries: [] }, all[2]]).text, /number, and today’s flagships of Claude and Gemini\. A/);
+  assert.match(words([all[1]], undefined, REAL.models.filter((model) => model.provider === "openai")).text, /number, and today’s flagships\. A/, "one lab chosen");
+  assert.match(words([lineup("claude", "claude-fable-5-2", "2026-12-24T08:00:00Z"), all[1], all[2]]).text, /number, and the flagships on 24 Dec 2026\. A/);
+  assert.deepEqual(words(all, { byId: new Map(), note: GONE }), { text: `A ring marks the first of a new number, and today’s flagships. ${GONE}`, rings: whole.rings, numbers: 0 });
+  assert.ok(words(all, { byId: scoresById(REAL_LABS), note: OLD }).text.endsWith(` ${OLD}`));
+});
+
+test("one bad stored row costs neither the page nor the other rows", async () => {
+  const snapshot = (rows: unknown) => ({ source: "benchmarks_epoch", rows, contentHash: "x", rowCount: 1, etag: null, publishedAt: NOW, verifiedAt: NOW, attemptedAt: NOW, error: null });
+  const read = (rows: unknown) => readBenchmarks({ execute: async () => ({ rows: [{ ready: true }] }), select: () => ({ from: async () => [snapshot(rows)] }) } as unknown as Database, NOW.getTime());
+  const impossible = { ...INDEX[0], label: "GPT-Odd", model: "GPT-Odd", organization: "OpenAI", score: 250, low: null, high: null, interval: null, released: "2025-13-01" };
+  const dated = await read([...INDEX, impossible]);
+  assert.deepEqual([dated.rows.length, dated.rows.at(-1)!.released, dated.rows.at(-1)!.score, dated.sources[0].status], [INDEX.length + 1, null, 250, "current"], "the score stands, without its day");
+  for (const span of SPANS) assert.doesNotThrow(() => season(span, measuredLabs(REAL, dated.rows, NOW), NOW));
+  const broken = await read([...INDEX, { benchmark: "eci", score: "high" }]);
+  assert.deepEqual([broken.rows.length, broken.sources[0].status], [INDEX.length, "failed"]);
+  for (const nothing of [null, {}, [{}]]) assert.deepEqual([(await read(nothing)).rows, (await read(nothing)).sources[0].status], [[], "missing"]);
+});
+
+test("the way back leads to the day that was chosen, not to the same number of days", () => {
+  const on = (now: string) => seasonDays(season("year", REAL_LABS, new Date(now))), before = on("2026-12-31T23:50:00Z"), after = on("2027-01-01T00:10:00Z");
+  const chosen = valueOn(before, "2026-12-26");
+  assert.deepEqual([dayAt(before, chosen), dayAt(after, chosen), dayAt(after, valueOn(after, dayAt(before, chosen)))], ["2026-12-26", "2026-12-27", "2026-12-26"]);
+  for (let value = 0; value <= before.days; value++) assert.equal(valueOn(before, dayAt(before, value)), value);
+  assert.deepEqual([valueOn(after, "2020-01-01"), valueOn(after, "2030-01-01")], [0, after.days], "a day outside the drawing is its nearest end");
+  const slider = readFileSync("src/components/season/season-time.tsx", "utf8");
+  assert.ok(slider.includes("keep(span, value === days ? null : dayAt(season, value))") && slider.includes("valueOn({ from, days }, kept)"));
+});
+
+test("without JavaScript no slider, and a menu link that opens the menu in the page", () => {
+  assert.match(css("src/components/season/season.css"), /@media \(scripting: none\) \{[^@]*\.season-time \.slider input \{ visibility: hidden; \}/);
+  const [, plain] = css("src/app/globals.css").match(/@media \(scripting: none\) \{([\s\S]*?)\n\}/)!, header = readFileSync("src/components/header.tsx", "utf8");
+  for (const part of ["button.icon-button { display: none; }", "a.icon-button { display: inline-flex; }", ".mobile-dialog:target { display: block;"]) assert.ok(plain.includes(part), part);
+  assert.match(rule(css("src/app/globals.css"), "a.icon-button"), /display: none/);
+  assert.ok(header.includes('<a href="#mobile-nav" className="icon-button" aria-label="Open menu">') && header.includes('id="mobile-nav"'));
 });
 
 test("on a past day neither a mark nor a name from later is shown", () => {
