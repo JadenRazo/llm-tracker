@@ -34,6 +34,8 @@
 .board-row td .field-caveat { white-space: normal; }
 
 @media (max-width: 767px) {
+  /* The lab rows still span four columns; a fixed layout would keep room for the hidden one. */
+  .board table { table-layout: auto; }
   .board thead th { padding-left: 10px; font-size: 13px; }
   .board thead th:nth-child(2) { width: 68px; }
   .board thead th:nth-child(3) { width: 78px; }

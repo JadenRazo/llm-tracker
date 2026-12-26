@@ -7,6 +7,7 @@ export function Pager({ path, slice: { page, pages }, what }: { path: string; sl
   if (pages === 1) return null;
   const go = (to: number, word: string, icon: "left" | "right") => {
     const inside = <>{icon === "left" && <ArrowLeft size={18} aria-hidden />}<span>{word}</span>{icon === "right" && <ArrowRight size={18} aria-hidden />}</>;
+    // At either end the words keep their place, so that the numbers do not jump.
     return to < 1 || to > pages ? <span className="pager-step is-off" aria-hidden>{inside}</span> : <Link href={pageHref(path, to)} prefetch={false} rel={icon === "left" ? "prev" : "next"} className="pager-step">{inside}</Link>;
   };
   return (
