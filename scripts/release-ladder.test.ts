@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ReleaseLadder } from "@/components/release-ladder";
-import { PAGE_BUDGET, RELEASE_NOTE_CHARS, extractVersion, groupByVersion, ladderView, noteLines, pageCost, type GroupView, type ReleaseRow } from "@/lib/release-ladder";
+import { extractVersion } from "@/lib/version";
+import { PAGE_BUDGET, RELEASE_NOTE_CHARS, groupByVersion, ladderView, noteLines, pageCost, type GroupView, type ReleaseRow } from "@/lib/release-ladder";
 
 const date = new Date("2026-12-01T12:00:00Z");
 let nextId = 1;

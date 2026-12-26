@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Clock, Rss } from "lucide-react";
-import { and, eq, inArray, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { tryGetDb } from "@/lib/db";
 import { events } from "@/lib/db/schema";
-import { eventRecencyDesc } from "@/lib/db/order";
 import { getCurrentCliVersion } from "@/lib/current-cli";
 import { stableCliVersion } from "@/lib/stable-cli";
-import { buildActivity, type ActivityRow } from "@/lib/activity";
+import { buildActivity, cliVersion, type ActivityRow } from "@/lib/activity";
+import { PREVIEW_CHARS, newestFirst, otherRows, releaseRows, updateTime, withTexts } from "@/lib/updates-read";
+import { isPrerelease } from "@/lib/version";
 import { ActivityFeed } from "@/components/home/activity-feed";
 import { EmptyState } from "@/components/ui/empty-state";
 import { DataUnavailable } from "@/components/ui/data-unavailable";
@@ -40,39 +41,31 @@ export const dynamic = "force-dynamic";
 
 /** The feed holds this many days whole, and never fewer rows of a provider than FEED_ROWS. */
 const FEED_DAYS = 7, FEED_ROWS = 18, FEED_MAX = 150, MODEL_DAYS = 30, DAY_MS = 86_400_000;
-/** The list shows at most 280 characters of a text once its Markdown is gone. */
-const FEED_CHARS = 2000;
 
 async function loadCrossProviderFeed(now: Date): Promise<LoadResult<ActivityRow>> {
   const db = tryGetDb();
   if (!db) return null;
-  const columns = { id: events.id, provider: events.provider, externalId: events.externalId, source: events.source, type: events.type, title: events.title, url: events.url, bodyMd: sql<string | null>`left(${events.bodyMd}, ${FEED_CHARS})`, publishedAt: events.publishedAt, detectedAt: events.detectedAt };
-  const since = (days: number) => new Date(now.getTime() - days * DAY_MS), when = (row: ActivityRow) => row.publishedAt ?? row.detectedAt;
+  const since = (days: number) => new Date(now.getTime() - days * DAY_MS);
+  const isTest = (row: ActivityRow) => row.type === "prerelease" || isPrerelease(cliVersion(row) ?? "");
   try {
+    const all = releaseRows(db);
     const slices = await Promise.all(
       PROVIDERS.map(async (provider) => {
-        const meta = getProviderMeta(provider);
-        // Sample ordinary updates separately so bursts of nightly/alpha builds
-        // cannot evict every stable release before the UI filters are applied.
-        const prerelease = and(
-          inArray(events.source, [...meta.releaseSources]),
-          or(
-            eq(events.type, "prerelease"),
-            sql`${events.title} ~ '[0-9]+[.][0-9]+[.][0-9]+-'`,
-          ),
-        )!;
-        const newest = (where: SQL | undefined, limit: number) => db.select(columns).from(events).where(and(eq(events.provider, provider), where)).orderBy(eventRecencyDesc).limit(limit);
-        const [regular, preview, status, models] = await Promise.all([
-          newest(and(ne(events.source, meta.statusSource), sql`not coalesce(${prerelease}, false)`), FEED_MAX),
-          newest(prerelease, 6),
-          newest(eq(events.source, meta.statusSource), 3),
+        const meta = getProviderMeta(provider), own = eq(events.provider, provider);
+        const [releases, others, status, models] = await Promise.all([
+          all.then((rows) => rows.filter((row) => row.provider === provider)),
+          otherRows(db, and(own, ne(events.source, meta.statusSource)), FEED_MAX),
+          otherRows(db, and(own, eq(events.source, meta.statusSource)), 3),
           // A new model stays in the feed when a busy week of tool releases follows it.
-          !meta.modelsSource ? [] : newest(and(eq(events.source, meta.modelsSource), sql`coalesce(${events.publishedAt}, ${events.detectedAt}) >= ${since(MODEL_DAYS).toISOString()}`), 12),
+          !meta.modelsSource ? [] : otherRows(db, and(own, eq(events.source, meta.modelsSource), sql`coalesce(${events.publishedAt}, ${events.detectedAt}) >= ${since(MODEL_DAYS).toISOString()}`), 12),
         ]);
-        return [...regular.filter((row, i) => i < FEED_ROWS || when(row) >= since(FEED_DAYS)), ...preview, ...status, ...models];
+        // Ordinary updates are counted apart from test builds, so that a burst of
+        // those cannot evict every release before the visitor's filters apply.
+        const regular = newestFirst([...releases.filter((row) => !isTest(row)), ...others]).slice(0, FEED_MAX);
+        return [...regular.filter((row, i) => i < FEED_ROWS || updateTime(row) >= since(FEED_DAYS)), ...releases.filter(isTest).slice(0, 6), ...status, ...models];
       }),
     );
-    return [...new Map(slices.flat().map((row) => [row.id, row])).values()];
+    return await withTexts(db, [...new Map(slices.flat().map((row) => [row.id, row])).values()], PREVIEW_CHARS);
   } catch {
     return null;
   }

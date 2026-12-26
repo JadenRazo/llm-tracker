@@ -1,4 +1,5 @@
 import type { Event } from "@/lib/db/schema";
+import { extractVersion } from "@/lib/version";
 import { webLink } from "@/lib/web-link";
 
 // The release ladder: which stored rows make a version, and what the page shows of each.
@@ -57,7 +58,7 @@ export const PAGE_BUDGET = 1_000_000;
 /** What one line of notes adds beyond its text: its list item, in the HTML (29 bytes) and in the inline copy (about
  * 90 with the reference the framework adds when it sends a long list in parts), with room to spare. */
 const LINE_COST = 160;
-const MAX_LINES = 40, MAX_HEADINGS = 10, MAX_LINE_CHARS = 300, MAX_TITLE_CHARS = 120, MAX_URL_CHARS = 300, MAX_VERSION_CHARS = 80;
+const MAX_LINES = 40, MAX_HEADINGS = 10, MAX_LINE_CHARS = 300, MAX_TITLE_CHARS = 120, MAX_URL_CHARS = 300;
 
 /**
  * An upper bound on the bytes a piece of text adds to the page. Text is sent twice: escaped in the HTML, and again in
@@ -76,15 +77,6 @@ export function pageCost(text: string): number {
 }
 
 // ---- Versions ----------------------------------------------------------------
-
-// Bounded on purpose: a version is shown in two headings and used as a key, and it comes from stored text.
-const VERSION_RE = /(?<!\d)(\d{1,9}\.\d{1,9}\.\d{1,9}(?!\d)(?:-[a-z0-9.]+)?)/i;
-
-/** The version a row is for: from its title, else from its external id. A version too long to be one is none. */
-export function extractVersion(ev: Pick<ReleaseRow, "title" | "externalId">): string | null {
-  const version = ev.title.match(VERSION_RE)?.[1] ?? ev.externalId?.match(VERSION_RE)?.[1];
-  return version && version.length <= MAX_VERSION_CHARS ? version : null;
-}
 
 /** Source display order within a group: npm first, then CHANGELOG, then GitHub. */
 function sourceRank(source: string): number {
@@ -134,9 +126,6 @@ export function groupByVersion(rows: ReleaseRow[]): ReleaseGroup[] {
     return (b.latest?.getTime() ?? 0) - (a.latest?.getTime() ?? 0);
   });
 }
-
-/** "0.181.0-alpha.23": everything behind a hyphen is on its way to a release, not one. */
-export const isPrerelease = (version: string) => version.includes("-");
 
 /**
  * SemVer-ish descending comparison. Numeric segments compare numerically;

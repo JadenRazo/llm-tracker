@@ -6,8 +6,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { buildActivity, activityKey, type ActivityRow } from "@/lib/activity";
 import { JobBoard } from "@/components/board/job-board";
 import { Input, Select, Slider } from "@/components/ui/controls";
-import { groupByVersion, isPrerelease } from "@/lib/release-ladder";
-import { recordedRelease, withRecordedDates } from "@/lib/release-dates";
+import { groupByVersion } from "@/lib/release-ladder";
+import { recordedRelease, withReleaseDates } from "@/lib/release-dates";
+import { isPrerelease } from "@/lib/version";
 
 const css = (file: string) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -41,7 +42,7 @@ const row = (values: Partial<ActivityRow>): ActivityRow => ({ id: 1, provider: "
 test("an old version has the day npm states, a source's own day comes first, and an unknown one stays undated", () => {
   assert.ok(recordedRelease("claude", "1.0.1")!.toISOString().startsWith("2025-"));
   for (const [provider, version] of [["claude", "99.0.0"], ["claude", "constructor"], ["claude", null], ["openai", "1.0.1"]] as const) assert.equal(recordedRelease(provider, version), null);
-  const own = new Date("2025-01-01T00:00:00Z"), [recorded, stated, unknown] = withRecordedDates([row({}), row({ publishedAt: own }), row({ externalId: "99.0.0", title: "v99.0.0" })]);
+  const own = new Date("2025-01-01T00:00:00Z"), [recorded, stated, unknown] = withReleaseDates([row({}), row({ publishedAt: own }), row({ externalId: "99.0.0", title: "v99.0.0" })]);
   assert.equal(recorded.publishedAt!.getUTCFullYear(), 2025);
   assert.equal(stated.publishedAt, own);
   assert.equal(unknown.publishedAt, null);

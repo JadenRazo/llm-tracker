@@ -4,7 +4,7 @@
 // are shown as plain text within one budget for the page, each with a link to
 // its source: see src/lib/release-ladder.ts for why.
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -12,8 +12,9 @@ import { ArrowUpRight } from "lucide-react";
 import { tryGetDb } from "@/lib/db";
 import { events } from "@/lib/db/schema";
 import { ReleaseLadder } from "@/components/release-ladder";
-import { RELEASE_NOTE_CHARS, VERSIONS_PER_PAGE, groupByVersion, isPrerelease, ladderView, type GroupView, type ReleaseRow } from "@/lib/release-ladder";
-import { withRecordedDates } from "@/lib/release-dates";
+import { RELEASE_NOTE_CHARS, VERSIONS_PER_PAGE, groupByVersion, ladderView, type GroupView } from "@/lib/release-ladder";
+import { releaseRows } from "@/lib/updates-read";
+import { isPrerelease } from "@/lib/version";
 import { alternates } from "@/lib/alternates";
 import { pageHref, pageSlice, parsePage, type PageSlice } from "@/lib/paging";
 import { Container } from "@/components/ui/container";
@@ -61,11 +62,7 @@ async function loadReleases(provider: Provider, wanted: number, all: boolean): P
   const db = tryGetDb();
   if (!db) return null;
   try {
-    const rows = await db
-      .select({ id: events.id, provider: events.provider, source: events.source, title: events.title, url: events.url, externalId: events.externalId, publishedAt: events.publishedAt, detectedAt: events.detectedAt })
-      .from(events)
-      .where(and(eq(events.provider, provider), inArray(events.source, [...getProviderMeta(provider).releaseSources])));
-    const known = groupByVersion(withRecordedDates(rows).map((row): ReleaseRow => ({ ...row, bodyMd: null, bodyCut: false })));
+    const known = groupByVersion((await releaseRows(db, provider)).map((row) => ({ ...row, bodyCut: false })));
     // Codex and Gemini CLI publish a test build most days. They would fill page after page before the first release.
     const stable = known.filter(({ version }) => !isPrerelease(version)), versions = all || !stable.length ? known : stable;
     const slice = pageSlice(versions.length, VERSIONS_PER_PAGE, wanted), shown = versions.slice(slice.offset, slice.offset + VERSIONS_PER_PAGE);
@@ -86,7 +83,7 @@ export default async function ReleasesPage({ params, searchParams }: PageProps) 
   if (!provider) notFound();
 
   const meta = getProviderMeta(provider);
-  const { page, pre } = await searchParams, all = pre === "1", path = `/${provider}/releases`;
+  const { page, pre } = await searchParams, all = pre === "1", path = `/${provider}/releases`, list = all ? `${path}?pre=1` : path;
   const result = await loadReleases(provider, parsePage(page), all);
 
   return (
@@ -116,7 +113,7 @@ export default async function ReleasesPage({ params, searchParams }: PageProps) 
             </nav>
           )}
           <ReleaseLadder provider={provider} groups={result.groups} />
-          <Pager path={all ? `${path}?pre=1` : path} slice={result.slice} what="releases" />
+          <Pager path={list} slice={result.slice} what="releases" />
           {result.slice.page === result.slice.pages && <p className="history-ends">These are the oldest versions this tracker has stored. The full history is on {meta.releaseLinks.map((link, i) => <span key={link.href}>{i > 0 && " and "}<a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}</a></span>)}.</p>}
         </>
       )}

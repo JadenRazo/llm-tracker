@@ -46,6 +46,32 @@ const props = (provider: string, search: Record<string, string> = {}) => ({ para
 /** Where `name` stands on a page of updates: the day above each time it is a headline. */
 const days = (page: string, name: string) => [...page.matchAll(new RegExp(`>${name.replaceAll(".", "\\.")}<`, "g"))].map((hit) => page.slice(0, hit.index).match(/.*dateTime="(\d{4}-\d\d-\d\d)"/s)?.[1]);
 
+test("a release has one day on the home page, its provider's pages and in the feeds", async () => {
+  // 0.2.6 came out in February 2025, its changelog states no day, and the tracker saw the row today. 9.9.9 has two stated
+  // days and a row without one.
+  const first = ago(6), releases = [
+    release("0.2.6", "claude_code_changelog", null),
+    release("9.9.9", "npm_claude_code", first), release("9.9.9", "github_releases_claude_code", ago(1)), release("9.9.9", "claude_code_changelog", null),
+  ];
+  const news = (count: number) => Array.from({ length: count }, (_, i) => row({ source: "anthropic_news", title: `News ${i}`, publishedAt: ago(3 + i / 1000) }));
+  const right = { "0.2.6": "2025-02-24", "9.9.9": day(first) };
+
+  // A short list holds both. A long one may end between the two days of 9.9.9, and must not show it under the second.
+  for (const [count, shown] of [[2, 1], [70, 0]]) {
+    store([...releases, ...news(count!)]);
+    for (const [name, page] of [["home", HomePage({ searchParams: Promise.resolve({}) })], ["provider", ProviderPage(props("claude"))], ["changelog", ChangelogPage(props("claude"))]] as const) {
+      const text = await html(page);
+      for (const [version, on] of Object.entries(right)) assert.deepEqual(days(text, `Claude Code ${version}`), Array(shown).fill(on), `${name}, ${count} news: ${version}`);
+    }
+    const ladder = await html(ReleasesPage(props("claude")));
+    for (const [version, on] of Object.entries(right)) assert.equal(ladder.split(`<h2>${version}</h2>`)[1]?.match(/dateTime="(\d{4}-\d\d-\d\d)/)?.[1], on, version);
+    for (const provider of [undefined, "claude"] as const) {
+      const feed = [...renderRss(await loadFeedEvents(provider), provider).matchAll(/<title>v([\d.]+)<\/title>[\s\S]*?<pubDate>(.*?)<\/pubDate>/g)].map(([, version, date]) => `${version} ${day(new Date(date!))}`);
+      assert.deepEqual(feed, shown ? [...Array(3).fill(`9.9.9 ${day(first)}`), "0.2.6 2025-02-24"] : []);
+    }
+  }
+});
+
 test("only a web address becomes a link, on the pages and in the feeds", async () => {
   const bad = ["data:text/plain,example", "javascript:alert(1)", " javascript:alert(1)", "JAVASCRIPT:alert(1)", "vbscript:x", "file:///etc/passwd", "//example.com/a", "/claude", "https:example.com", "https://example.com/a\nb", ""];
   store([
@@ -66,4 +92,13 @@ test("only a web address becomes a link, on the pages and in the feeds", async (
   const links = [...renderRss(await loadFeedEvents()).matchAll(/<link>(.*?)<\/link>/g)].map((hit) => hit[1]);
   assert.ok(links.includes("https://example.com/good?a=1&amp;b=2"));
   assert.ok(links.every((link) => /^https:\/\//.test(link!) && !link!.includes("example.com/a")), links.join(" "));
+});
+
+test("two test builds stay two entries, on the changelog and on the release ladder", async () => {
+  const versions = ["1.2.3-rc-linux", "1.2.3-rc-win", "1.2.3-rc", "1.2.3-rc_a", "1.2.3--a", "1.2.3"];
+  store(versions.flatMap((version) => [release(version, "npm_claude_code", ago(1)), release(version, "github_releases_claude_code", ago(1), { externalId: `anthropics/claude-code:v${version}+build.5`, title: `Release ${version}+build.5.` })]));
+  const changelog = await html(ChangelogPage(props("claude")));
+  assert.deepEqual([...changelog.matchAll(/>Claude Code (\d[^<]*)</g)].map((hit) => hit[1]).sort(), [...versions].sort());
+  const ladder = await html(ReleasesPage(props("claude", { pre: "1" })));
+  assert.deepEqual([...ladder.matchAll(/<h2>([^<]*)(?:<small>([^<]*)<\/small>)?<\/h2>/g)].map((hit) => hit[1]! + (hit[2] ?? "")).sort(), [...versions].sort());
 });

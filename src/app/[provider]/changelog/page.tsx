@@ -1,10 +1,8 @@
 // /[provider]/changelog: everything recorded for one provider, grouped by day like the home page.
 
-import { eq, inArray, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { tryGetDb } from "@/lib/db";
-import { events } from "@/lib/db/schema";
 import { Container } from "@/components/ui/container";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -13,8 +11,8 @@ import { Pager } from "@/components/ui/pager";
 import { alternates } from "@/lib/alternates";
 import { pageHref, pageSlice, parsePage, type PageSlice } from "@/lib/paging";
 import { UpdateDays } from "@/components/updates/update-days";
-import { activityKey, buildActivity, type ActivityItem, type ActivityRow } from "@/lib/activity";
-import { withRecordedDates } from "@/lib/release-dates";
+import { activityKey, buildActivity, type ActivityItem } from "@/lib/activity";
+import { PREVIEW_CHARS, providerRows, withTexts } from "@/lib/updates-read";
 import { PROVIDERS, type Provider } from "@/lib/providers";
 import { parseProviderParam } from "@/lib/provider-route";
 import { getProviderMeta } from "@/lib/provider-meta";
@@ -43,12 +41,6 @@ export const dynamic = "force-dynamic";
 /** Updates on one page. Everything older is on the pages behind it. */
 const PAGE_UPDATES = 60;
 
-/** Raw characters of bodyMd fetched per row. The card preview shows at most
- * 280 characters after markdown stripping; 2000 raw characters is a generous
- * cushion for stripped-out fences/links, while avoiding shipping multi-KB
- * release bodies the list never displays. */
-const PREVIEW_CHARS = 2000;
-
 /**
  * One page of updates. A release has up to three rows, from npm, the changelog and GitHub, and their times can be weeks
  * apart. So all rows are put together first, without their texts, and the page is a cut of the finished list.
@@ -57,15 +49,10 @@ async function loadPage(provider: Provider, wanted: number): Promise<{ items: Ac
   const db = tryGetDb();
   if (!db) return null;
   try {
-    const light = { id: events.id, provider: events.provider, externalId: events.externalId, source: events.source, type: events.type, title: events.title, url: events.url, publishedAt: events.publishedAt, detectedAt: events.detectedAt };
-    const rows = withRecordedDates((await db.select(light).from(events).where(eq(events.provider, provider))).map((row): ActivityRow => ({ ...row, bodyMd: null })));
+    const rows = await providerRows(db, provider);
     const known = buildActivity(rows), slice = pageSlice(known.length, PAGE_UPDATES, wanted);
-    const shown = new Set(known.slice(slice.offset, slice.offset + PAGE_UPDATES).map((item) => item.id)), wantedRows = rows.filter((row) => shown.has(activityKey(row)));
-    const texts = new Map(!wantedRows.length ? [] : (await db
-      .select({ id: events.id, bodyMd: sql<string | null>`left(${events.bodyMd}, ${PREVIEW_CHARS})` })
-      .from(events)
-      .where(inArray(events.id, wantedRows.map((row) => row.id)))).map((row) => [row.id, row.bodyMd]));
-    return { items: buildActivity(wantedRows.map((row) => ({ ...row, bodyMd: texts.get(row.id) ?? null }))), slice };
+    const shown = new Set(known.slice(slice.offset, slice.offset + PAGE_UPDATES).map((item) => item.id));
+    return { items: buildActivity(await withTexts(db, rows.filter((row) => shown.has(activityKey(row))), PREVIEW_CHARS)), slice };
   } catch {
     return null;
   }

@@ -15,7 +15,7 @@ show in sparse checkouts before declaring files missing.
 
 | Work | Read |
 | --- | --- |
-| Pages, navigation, models and feeds | src/app/, src/components/, src/lib/providers.ts, src/lib/provider-meta.ts, src/lib/model-catalog.ts, src/lib/model-directory.ts |
+| Pages, navigation, models and feeds | src/app/, src/components/, src/lib/providers.ts, src/lib/provider-meta.ts, src/lib/model-catalog.ts, src/lib/model-directory.ts, src/lib/updates-read.ts |
 | Source/ingestion behavior | src/lib/sources/registry.ts, provider adapters, src/lib/poller/ |
 | Model lineups, flagships and profiles | docs/model-discovery-runbook.md, src/lib/lineup/, src/components/lineup/ |
 | Release and retirement dates, models from before the catalog, /history and the home chart | docs/model-history.md, content/model-history/, src/lib/model-history.ts, src/lib/model-timeline.ts, src/lib/season.ts, src/lib/season-read.ts |
@@ -77,7 +77,7 @@ DISABLE_CRON=1 npm run dev (port 3200) with isolated data. Select relevant check
 | Purpose | Root command |
 | --- | --- |
 | Types and lint | npm run typecheck; npm run lint |
-| Isolated read concurrency/failure regressions | npm run test:reads |
+| Isolated read concurrency/failure regressions; days and links of the update lists | npm run test:reads |
 | Model discovery and silent-miss regressions | npm run test:catalog |
 | Recorded model history and its merge into the catalog | npm run test:history |
 | Benchmark feeds, model matching and comparison rules | npm run test:benchmarks |

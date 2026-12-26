@@ -4,6 +4,7 @@ import { incidentSummary } from "@/lib/incidents";
 import { getSource } from "@/components/sources";
 import { getProviderMeta } from "@/lib/provider-meta";
 import { isProvider, type Provider } from "@/lib/providers";
+import { extractVersion, isPrerelease } from "@/lib/version";
 import { webLink } from "@/lib/web-link";
 import { parseNewsRow } from "@/lib/whats-new";
 
@@ -32,11 +33,7 @@ export function cliVersion(
     !getProviderMeta(event.provider).releaseSources.includes(event.source)
   )
     return null;
-  return (
-    event.title.match(/\b\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?/)?.[0] ??
-    event.externalId.match(/\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?/)?.[0] ??
-    null
-  );
+  return extractVersion(event);
 }
 
 export function activityCategory(source: string): ActivityCategory {
@@ -127,7 +124,7 @@ export function buildActivity(rows: readonly ActivityRow[]): ActivityItem[] {
       published: event.publishedAt !== null,
       prerelease:
         event.type === "prerelease" ||
-        (version !== null && version.split("+")[0].includes("-")),
+        (version !== null && isPrerelease(version)),
       sources: [source],
     });
   }

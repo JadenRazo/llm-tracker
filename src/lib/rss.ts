@@ -5,12 +5,11 @@
 // cross-provider feed at /rss.xml and the per-provider feeds at
 // /{provider}/rss.xml.
 
-import { eq } from "drizzle-orm";
+import type { ActivityRow } from "@/lib/activity";
 import { tryGetDb } from "@/lib/db";
-import { events, type Event } from "@/lib/db/schema";
-import { eventRecencyDesc } from "@/lib/db/order";
 import { getProviderMeta } from "@/lib/provider-meta";
 import type { Provider } from "@/lib/providers";
+import { newestRows, updateTime } from "@/lib/updates-read";
 import { webLink } from "@/lib/web-link";
 
 /** Feed length. Enough for a reader to catch up after a week away. */
@@ -30,21 +29,17 @@ function xmlEscape(value: string): string {
     .replace(/'/g, "&apos;");
 }
 
-export async function loadFeedEvents(provider?: Provider): Promise<Event[]> {
+export async function loadFeedEvents(provider?: Provider): Promise<ActivityRow[]> {
   const db = tryGetDb();
   if (!db) return [];
   try {
-    const q = db.select().from(events);
-    const rows = provider
-      ? await q.where(eq(events.provider, provider)).orderBy(eventRecencyDesc).limit(FEED_LIMIT)
-      : await q.orderBy(eventRecencyDesc).limit(FEED_LIMIT);
-    return rows;
+    return await newestRows(db, FEED_LIMIT, provider);
   } catch {
     return [];
   }
 }
 
-export function renderRss(rows: Event[], provider?: Provider): string {
+export function renderRss(rows: readonly ActivityRow[], provider?: Provider): string {
   const base = siteUrl();
   const label = provider ? getProviderMeta(provider).label : "Claude, OpenAI & Gemini";
   const title = provider ? `LLM Tracker: ${label}` : "LLM Tracker";
@@ -55,11 +50,11 @@ export function renderRss(rows: Event[], provider?: Provider): string {
 
   // Newest item's timestamp, not "now": a feed whose lastBuildDate moves on every
   // request tells aggregators the feed changed when it did not.
-  const newest = rows[0] ? (rows[0].publishedAt ?? rows[0].detectedAt) : null;
+  const newest = rows[0] ? updateTime(rows[0]) : null;
 
   const items = rows
     .map((ev) => {
-      const date = ev.publishedAt ?? ev.detectedAt;
+      const date = updateTime(ev);
       const link = webLink(ev.url) ?? `${base}${provider ? `/${provider}` : ""}/changelog`;
       // Stable, globally unique guid — (source, external_id) is the table's own
       // uniqueness contract, so it survives re-scrapes and row-id changes.
