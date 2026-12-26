@@ -15,7 +15,7 @@ import { PriceLanes } from "@/components/benchmarks/price-lanes";
 import "@/components/model/model-page.css";
 import { LABS, readCatalogModel, type CatalogModel } from "@/lib/model-directory";
 import { capabilityLabel, formatContext, formatTrackedDate, trueCapabilities } from "@/lib/model-catalog";
-import { formatRelease, historyFor, lifecycle, lifecycleLabel, pageIdFor, pagePrice, publishedId, recordedPrice, recordedSources, withRecordedEnd, type ModelHistory } from "@/lib/model-history";
+import { formatRelease, historyFor, lifecycle, lifecycleLabel, pageIdFor, pagePrice, publishedId, recordedPrice, recordedSources, withRecordedEnd, type ModelHistory, releaseWord } from "@/lib/model-history";
 import type { Provider } from "@/lib/providers";
 
 export const dynamic = "force-dynamic";
@@ -40,7 +40,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     if (entry?.name && entry.released) {
       const limits = !!(entry.context || entry.maxOutput), price = !!recordedPrice(entry, today()), status = lifecycleLabel(lifecycle(entry, today()));
       const title = `${entry.name}: ${list(["release date", limits && "limits", price && "price", !limits && !price && "history"])}`;
-      const description = `${entry.name} by ${LABS[entry.provider]}. Released ${formatRelease(entry.released)}.${status ? ` ${status}.` : ""} ${limits || price ? `With its ${list([entry.context && "context window", entry.maxOutput && "output limit", price && "price"])}, and links` : "With links"} to the sources.`;
+      const description = `${entry.name} by ${LABS[entry.provider]}. ${releaseWord(entry, false, today())} ${formatRelease(entry.released)}.${status ? ` ${status}.` : ""} ${limits || price ? `With its ${list([entry.context && "context window", entry.maxOutput && "output limit", price && "price"])}, and links` : "With links"} to the sources.`;
       return { title, description, alternates: { canonical: `/models/${entry.id}` }, openGraph: { title, description, url: `/models/${entry.id}` } };
     }
     if (entry && (await recordedPage(id, entry)) === null) return UNAVAILABLE;
@@ -94,7 +94,7 @@ function CatalogProfile({ model, entry, pick, listed, storedUrl }: { model: Cata
   const price = pagePrice(model, entry, asOf);
   const context = model?.contextWindow ?? entry?.context ?? null, longest = model?.maxOutput ?? entry?.maxOutput ?? null;
   const next = entry?.nextPrice && entry.nextPrice.from > asOf ? entry.nextPrice : null;
-  const released = entry?.released ? formatRelease(entry.released) : null;
+  const released = entry?.released ? formatRelease(entry.released) : null, word = entry ? releaseWord(entry, !!model, asOf) : "Released";
   const { official, sources } = recordedSources(model, entry, storedUrl);
   const apiId = publishedId(own.id, entry, !!model), otherIds = entry ? [entry.id, ...entry.aliases].filter((id) => id !== own.id && id !== apiId) : [];
   const row = (label: string, value: string | false | null | undefined): [string, string][] => (value ? [[label, value]] : []);
@@ -106,7 +106,7 @@ function CatalogProfile({ model, entry, pick, listed, storedUrl }: { model: Cata
     ...row("Price conditions", price?.recorded && entry!.priceNote),
     ...row(next ? `Price from ${formatDay(next.from)}` : "", next && `${usd(next.in)} / ${usd(next.out)} per 1M tokens`),
     ...row("Documented capabilities", model && (capabilities.join(", ") || "None reported")),
-    ...row("Released", released && `${released}${entry!.independentDate ? ", as dated by Epoch AI" : ""}`),
+    ...row(word, released && `${released}${entry!.independentDate ? ", as dated by Epoch AI" : ""}`),
     ...row("Deprecated", entry?.deprecated ? formatDay(entry.deprecated) : entry?.undated === "deprecated" && "Yes, without a date"),
     ...row(state?.stage === "retired" ? "Retired" : "Shuts down", entry?.retired && formatDay(entry.retired)),
     ...row("Earliest shutdown", entry?.earliestShutdown && formatDay(entry.earliestShutdown)),
@@ -117,7 +117,7 @@ function CatalogProfile({ model, entry, pick, listed, storedUrl }: { model: Cata
     ["Price per 1M tokens", price?.text ?? null, price ? `sent / written, ${price.when}` : ""],
     ["Context window", context ? shortTokens(context) : null, "tokens"],
     ["Longest answer", longest ? shortTokens(longest) : null, "tokens"],
-    released || !model ? ["Released", released, ""] : ["Tracked since", tracked, "UTC"],
+    released || !model ? [word, released, ""] : ["Tracked since", tracked, "UTC"],
   ];
   return <article className="frontier-page model-page provider-scope" style={getProviderStyle(own.provider)} data-catalog-model={own.id}>
     <Link href={`/${own.provider}/models`} className="frontier-back">← {provider} model catalog</Link>

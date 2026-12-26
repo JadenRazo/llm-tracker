@@ -44,7 +44,8 @@ benchmark matcher also reads those IDs; see [benchmarks](benchmarks.md).
   Prices per minute, per song or for input alone are left out.
 - `nextPrice`: an announced change; it takes effect on its day.
 - `idPublished: false`: the provider published no API ID. The `id` is then only
-  the address of the page here, and is not shown as a model ID.
+  the address of the page here, and is not shown as a model ID. Until the model
+  has ended, its date reads "Announced", not "Released".
 - `inApi: false`: never offered through the provider's API. Use it only when that
   is certain: the page says so in as many words.
 - `pageGone`: the provider removed the model's own page, so it is not linked.

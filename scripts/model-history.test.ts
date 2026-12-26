@@ -16,7 +16,7 @@ import { boardRow } from "@/lib/lineup/board";
 import { comparisonRows, differingRows, type ModelView } from "@/lib/lineup/view";
 import { selectModels } from "@/lib/model-catalog";
 import { CATALOG_MODEL_ID } from "@/lib/model-directory";
-import { HISTORY_FILES, MODEL_HISTORY, absentModels, catalogListing, formatRelease, historyFileSchema, historyFor, lifecycle, lifecycleLabel, loadHistory, pageIdFor, pagePrice, publishedId, recordedPrice, recordedSources, recordedView, withRecordedEnd, type ModelHistory } from "@/lib/model-history";
+import { HISTORY_FILES, MODEL_HISTORY, absentModels, catalogListing, formatRelease, historyFileSchema, historyFor, lifecycle, lifecycleLabel, loadHistory, pageIdFor, pagePrice, publishedId, recordedPrice, recordedSources, recordedView, withRecordedEnd, type ModelHistory, releaseWord } from "@/lib/model-history";
 import { PROVIDERS } from "@/lib/providers";
 
 // Every model the live catalog listed on the day the history was recorded.
@@ -331,6 +331,9 @@ test("Compare shows what a recorded model's own page shows, and never calls it p
   const status = (values: Partial<ModelHistory>) => recordedView(own, null, recorded(values), today).fields.availability.text;
   assert.equal(status({ earliestShutdown: "2027-05-07" }), "Released 2 Jan 2024 · may shut down from 7 May 2027");
   assert.equal(status({ independentDate: true }), "Released 2 Jan 2024, as dated by Epoch AI");
+  // Without a published ID a model is only announced, until the ID is polled or the model has ended.
+  assert.equal(status({ idPublished: false }), "Announced 2 Jan 2024");
+  assert.deepEqual([releaseWord(recorded({ idPublished: false }), true, today), releaseWord(recorded({ idPublished: false, undated: "ended" }), false, today), releaseWord(recorded({ inApi: false, idPublished: false }), false, today)], ["Released", "Released", "Released"]);
   // The provider's own page is linked while there is one.
   assert.equal(recordedSources(polled({}), entry).official, true);
   assert.deepEqual(recordedSources(polled({}), { ...entry, pageGone: true }), { official: false, sources: entry.sources });

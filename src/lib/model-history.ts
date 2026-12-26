@@ -165,6 +165,10 @@ export function lifecycle(entry: Pick<ModelHistory, "inApi" | "deprecated" | "re
   return { available: true, stage: "current", on: null };
 }
 
+/** What happened on the recorded date: a model whose lab has yet to publish an ID for it was only announced. */
+export const releaseWord = (entry: ModelHistory, polled: boolean, today: string): "Released" | "Announced" =>
+  (entry.inApi && !publishedId(entry.id, entry, polled) && lifecycle(entry, today).stage === "current" ? "Announced" : "Released");
+
 /** The lifecycle in a few words for a list; null when there is nothing to say. */
 export function lifecycleLabel({ stage, on }: Lifecycle): string | null {
   if (stage === "never-in-api") return "Never in the API";
@@ -233,7 +237,8 @@ export function recordedView(own: { id: string; name: string; provider: Provider
   const listed: FieldView = trueCapabilities(model?.capabilities ?? null).some((key) => key !== "documented") ? { ...NOT_RECORDED, text: "See the model’s page" } : NOT_RECORDED;
   const access = entry && (!entry.inApi ? "Never in the API" : entry.access ?? (entry.idPublished ? null : "No published API ID"));
   const state = entry && lifecycle(entry, today), stage = state && lifecycleLabel(state);
-  const released = entry?.released && `${stage ? "released" : "Released"} ${formatRelease(entry.released)}${entry.independentDate ? ", as dated by Epoch AI" : ""}`;
+  const word = entry && releaseWord(entry, !!model, today);
+  const released = entry?.released && `${stage ? word!.toLowerCase() : word} ${formatRelease(entry.released)}${entry.independentDate ? ", as dated by Epoch AI" : ""}`;
   const earliest = state?.stage === "current" && entry?.earliestShutdown && `may shut down from ${formatDay(entry.earliestShutdown)}`;
   return {
     ...own, tagline: null, url: null, flagship: false,
