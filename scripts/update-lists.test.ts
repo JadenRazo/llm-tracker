@@ -78,6 +78,21 @@ test("a release has one day on the home page, its provider's pages and in the fe
   }
 });
 
+test("a release without a stated day stands under the first day it was seen, and is not called published on it", async () => {
+  const seen = ago(35), releases = [row({ source: "claude_code_changelog", externalId: "99.0.1", title: "v99.0.1", detectedAt: seen }), row({ source: "github_releases_claude_code", externalId: "99.0.1", title: "v99.0.1", detectedAt: now })];
+  for (const count of [2, 60]) {
+    store([...releases, ...Array.from({ length: count }, (_, i) => row({ source: "anthropic_news", title: `News ${i}`, publishedAt: ago(3 + i / 1000) }))]);
+    const shown = count === 2;
+    for (const page of [HomePage({ searchParams: Promise.resolve({}) }), ProviderPage(props("claude"))]) {
+      const text = await html(page);
+      assert.deepEqual(days(text, "Claude Code 99.0.1"), shown ? [day(seen)] : []);
+      assert.equal(text.includes("date not stated"), shown);
+    }
+    for (const provider of [undefined, "claude"]) assert.deepEqual([...(await xml(provider)).matchAll(/<title>v99[\s\S]*?<pubDate>(.*?)<\/pubDate>/g)].map((hit) => day(new Date(hit[1]!))), shown ? [day(seen), day(seen)] : []);
+  }
+  assert.deepEqual(days(await html(ChangelogPage(props("claude", { page: "2" }))), "Claude Code 99.0.1"), [day(seen)]);
+});
+
 test("a feed that cannot be read says so and is not kept; one that can is", async () => {
   store([row({ source: "anthropic_news", title: "News", publishedAt: now })]);
   for (const provider of [undefined, "claude"]) {

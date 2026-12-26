@@ -13,18 +13,25 @@ export function recordedRelease(provider: string, version: string | null): Date 
   return on ? new Date(on) : null;
 }
 
+const earlier = <Day extends Date | null>(a: Day, b: Day): Day => (a && (!b || a < b) ? a : b);
+
 /**
- * The same rows, each release under one day: the first that any of its rows states, else the recorded one, else none.
- * Every list of releases takes its days from here, and hands over all rows of a release: the first day may stand on one
- * that the list itself does not show.
+ * The same rows, each release under one day: the first that any of its rows states, else the recorded one. When there is
+ * neither, it is the first day that any of them was seen, which stays in `detectedAt`: nobody stated it. Every list of
+ * releases takes its days from here, and hands over all rows of a release: the first day may stand on one that the list
+ * itself does not show.
  */
-export function withReleaseDates<Row extends Pick<ActivityRow, "provider" | "source" | "title" | "externalId" | "publishedAt">>(rows: readonly Row[]): Row[] {
-  const known = rows.map((row) => ({ row, version: cliVersion(row) })), first = new Map<string, Date>();
+export function withReleaseDates<Row extends Pick<ActivityRow, "provider" | "source" | "title" | "externalId" | "publishedAt" | "detectedAt">>(rows: readonly Row[]): Row[] {
+  const known = rows.map((row) => ({ row, version: cliVersion(row) })), first = new Map<string, Pick<ActivityRow, "publishedAt" | "detectedAt">>();
   const key = (row: Row, version: string) => `${row.provider}:${version}`;
   for (const { row, version } of known) {
-    if (!version || !row.publishedAt) continue;
-    const before = first.get(key(row, version));
-    if (!before || row.publishedAt < before) first.set(key(row, version), row.publishedAt);
+    if (!version) continue;
+    const { publishedAt, detectedAt } = first.get(key(row, version)) ?? row;
+    first.set(key(row, version), { publishedAt: earlier(publishedAt, row.publishedAt), detectedAt: earlier(detectedAt, row.detectedAt) });
   }
-  return known.map(({ row, version }) => (version ? { ...row, publishedAt: first.get(key(row, version)) ?? recordedRelease(row.provider, version) } : row));
+  return known.map(({ row, version }) => {
+    if (!version) return row;
+    const { publishedAt, detectedAt } = first.get(key(row, version))!;
+    return { ...row, publishedAt: publishedAt ?? recordedRelease(row.provider, version), detectedAt };
+  });
 }

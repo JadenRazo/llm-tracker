@@ -176,8 +176,8 @@ an edit here.
 once from npm. The changelog of Claude Code states no dates, and this tracker began in April 2026, so without the list
 those versions would carry the day the tracker first saw them. `withReleaseDates` in `src/lib/release-dates.ts` fills
 the day in when a page or a feed is read. Nothing is written to the database, and a day that a source states always
-comes first. A version without any stated day is shown as "date not stated". Newer versions need no entry: their npm rows
-arrive with a date.
+comes first. A version without any stated day stands under the first day that any of its rows was seen, and is shown as "date
+not stated". Newer versions need no entry: their npm rows arrive with a date.
 
 The same function gives a release one day everywhere: the first that any of its rows states. The home page, the pages of
 a provider and the feeds all read their rows through `src/lib/updates-read.ts`, which hands it every row of a release,
