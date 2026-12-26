@@ -3,12 +3,12 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { JobBoard, type JobRow } from "@/components/board/job-board";
-import { boardRow } from "@/lib/lineup/board";
+import { boardRow, jobsAt } from "@/lib/lineup/board";
 import type { FieldValues } from "@/lib/lineup/types";
 import { PENDING_TEXT, type ModelView } from "@/lib/lineup/view";
 import { priceScale } from "@/lib/price-scale";
 import { PROVIDERS } from "@/lib/providers";
-import { JOBS, REREAD_SHARE, WORDS_PER_MILLION, assumesReread, fits, jobCost, jobTokens, money, rounded, stops, type JobSize, type Limits, type Rates } from "@/lib/task-cost";
+import { JOBS, REREAD_ASSUMED, REREAD_SHARE, WORDS_PER_MILLION, assumesReread, fits, jobCost, jobTokens, money, rounded, stops, type JobSize, type Limits, type Rates } from "@/lib/task-cost";
 
 // Amounts are worked out by hand here, never by the code under test.
 const near = (actual: number, expected: number, what?: string) => assert.ok(Math.abs(actual - expected) < 1e-9, `${what ?? "amount"}: ${actual}, expected ${expected}`);
@@ -152,6 +152,19 @@ test("the page says at which price text read again was counted", () => {
   // The first job reads nothing again, so it says nothing about it.
   assert.doesNotMatch(note([row("a", "openai", rates)]), /read again is counted/);
   assert.match(note([row("a", "openai", rates)]), /keeping text ready to be read again, searches, other tools and taxes are not counted\./);
+});
+
+test("an estimate at the stand-in price says so where it is sent without a script: under the table and on the model's page", () => {
+  const known = { ...FLAT, cachedInput: 0.2 }, note = (...rows: JobRow[]) => page(rows).match(/<details class="job-table">.*?<p class="job-note">(.*?)<\/p><\/details>/)?.[1];
+  assert.equal(note(row("a", "openai", FLAT), row("b", "claude", FLAT)), REREAD_ASSUMED);
+  assert.equal(note(row("a", "openai", known), row("b", "claude", FLAT)), "Text that is read again is counted at the lower price each lab states for it. For Model b no such price could be read, so a tenth of the price of new text is counted.");
+  assert.equal(note(row("a", "openai", known)), "Text that is read again is counted at the lower price each lab states for it.");
+  // A model without an amount in those columns has nothing to explain.
+  assert.equal(note(row("a", "openai", known), row("b", "claude", null), row("c", "claude", FLAT, { context: 100 })), "Text that is read again is counted at the lower price each lab states for it.");
+  assert.equal(note(row("b", "claude", null)), undefined);
+  const at = (rates: Rates) => jobsAt({ ...row("m", "openai", rates) });
+  assert.equal(at({ input: 8, output: 40 }), `Answering 100 emails costs about $2.13, and a day of coding with an agent about $27.47. ${REREAD_ASSUMED}`);
+  assert.equal(at({ input: 8, output: 40, cachedInput: 0.2 }), "Answering 100 emails costs about $2.13, and a day of coding with an agent about $16.19.");
 });
 
 test("a model without a price, or too small for the job, is listed last and says why", () => {

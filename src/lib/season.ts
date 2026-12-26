@@ -3,8 +3,8 @@
 //
 // Three lines and nothing else: height is performance, on one published scale
 // (the Epoch Capabilities Index), and a line is the best model a lab had by then.
-// It is flat until a better one comes out, and it never falls. Every other model
-// is in the list on /history.
+// It is level until the day a better one comes out, goes straight up on that day and
+// never falls. Every other model is in the list on /history.
 
 import type { Provider } from "@/lib/providers";
 
@@ -27,8 +27,6 @@ export interface Measured {
   score: number;
   low: number | null;
   high: number | null;
-  /** In a lab's lineup today. */
-  current: boolean;
   /** Measured, but not released: drawn apart, and no part of the stem. */
   announced: boolean;
 }
@@ -75,8 +73,8 @@ export interface DayModel { name: string; id: string | null; score: number }
 export interface SeasonDays { span: SpanKey; from: string; days: number; labs: { provider: Provider; label: string; before: DayModel | null; records: (DayModel & { v: number })[] }[] }
 
 export function seasonDays({ span, from, days, labs }: Season): SeasonDays {
-  const small = ({ name, id, score }: Measured): DayModel => ({ name, id, score }), v = (on: string) => Math.round((Date.parse(on) - Date.parse(from)) / DAY) + 1;
-  return { span, from, days, labs: labs.map(({ provider, label, before, records }) => ({ provider, label, before: before && small(before), records: records.map((model) => ({ ...small(model), v: v(model.on) })) })) };
+  const small = ({ name, id, score }: Measured): DayModel => ({ name, id, score });
+  return { span, from, days, labs: labs.map(({ provider, label, before, records }) => ({ provider, label, before: before && small(before), records: records.map((model) => ({ ...small(model), v: valueOn({ from, days }, model.on) })) })) };
 }
 
 /** The best model a lab had on the day of that slider value. */
@@ -84,6 +82,9 @@ export const bestAt = ({ before, records }: SeasonDays["labs"][number], value: n
 
 /** The day a slider value stands for: value n is the end of the n-th day, and 0 the evening before the first. */
 export const dayAt = ({ from }: Pick<SeasonDays, "from">, value: number) => new Date(Date.parse(from) + (value - 1) * DAY).toISOString().slice(0, 10);
+
+/** The other way round: the slider value of a day. A day outside the drawing is its nearest end. */
+export const valueOn = ({ from, days }: Pick<SeasonDays, "from" | "days">, on: string) => clamp(Math.round((Date.parse(on) - Date.parse(from)) / DAY) + 1, 0, days);
 
 /** The slider values on which a lab got better, in order. */
 export const openDays = ({ labs }: SeasonDays) => [...new Set(labs.flatMap((lab) => lab.records.map((model) => model.v)))].sort((a, b) => a - b);
@@ -104,32 +105,6 @@ export function standing(labs: readonly { name: string; score: number }[], past 
   return `${start}${groups.length ? `, then ${list(groups)}` : ""}.`;
 }
 
-/** A smooth curve that never falls between two points (monotone cubic, Fritsch and Carlson). */
-function monotone(points: { x: number; y: number }[]) {
-  const n = points.length, slope: number[] = [], tangent: number[] = [];
-  for (let i = 0; i < n - 1; i++) slope.push((points[i + 1].y - points[i].y) / (points[i + 1].x - points[i].x));
-  for (let i = 0; i < n; i++) {
-    const before = slope[i - 1] ?? slope[0], after = slope[i] ?? slope[n - 2];
-    tangent.push(before * after <= 0 ? 0 : (before + after) / 2);
-  }
-  for (let i = 0; i < n - 1; i++) {
-    if (slope[i] === 0) { tangent[i] = 0; tangent[i + 1] = 0; continue; }
-    const a = tangent[i] / slope[i], b = tangent[i + 1] / slope[i], size = Math.hypot(a, b);
-    if (size > 3) { tangent[i] = (3 * a / size) * slope[i]; tangent[i + 1] = (3 * b / size) * slope[i]; }
-  }
-  const piece = (x: number) => clamp(points.findIndex((p) => p.x >= x) - 1, 0, n - 2);
-  return {
-    path: points.slice(1).reduce((d, p, i) => {
-      const q = points[i], third = (p.x - q.x) / 3;
-      return `${d}C${round(q.x + third)} ${round(q.y + tangent[i] * third)} ${round(p.x - third)} ${round(p.y - tangent[i + 1] * third)} ${round(p.x)} ${round(p.y)}`;
-    }, `M${round(points[0].x)} ${round(points[0].y)}`),
-    y(x: number) {
-      const i = x >= points[n - 1].x ? n - 2 : piece(x), p = points[i], q = points[i + 1], h = q.x - p.x, t = clamp((x - p.x) / h, 0, 1);
-      return (2 * t ** 3 - 3 * t ** 2 + 1) * p.y + (t ** 3 - 2 * t ** 2 + t) * h * tangent[i] + (3 * t ** 2 - 2 * t ** 3) * q.y + (t ** 3 - t ** 2) * h * tangent[i + 1];
-    },
-  };
-}
-
 const monthName = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
 type Box = { x: number; y: number; w: number; h: number };
 const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -147,26 +122,18 @@ export function growsAt(place: number): number {
   return Number(curve(x1, x2, high).toFixed(3));
 }
 
-/** A stem is flat until a better model comes out, and climbs to it over at most this share of the drawing: a few days, so that no stem rises long before the release. */
-const CLIMB = .016;
-
+/** The drawing: the corners of each line, the marks on it, and the few names there is room for. */
 export function seasonPlot({ span: kind, from, to, floor, top, labs }: Season, size: PlotSize): SeasonPlot {
   const start = Date.parse(from), span = Date.parse(to) - start, x0 = size.left, x1 = size.width - size.right, ground = size.height - size.bottom;
   const at = (on: string) => clamp((Date.parse(`${on}T12:00:00Z`) - start) / span, 0, 1), x = (t: number) => x0 + t * (x1 - x0);
   const rise = (score: number) => ground - ((score - floor) / (top - floor)) * (ground - size.top);
-  const climb = Math.max(7, CLIMB * (x1 - x0) * (kind === "days" ? 1.6 : 1));
-
-  const curves = labs.map(({ before, records }) => {
-    const points = before ? [{ x: x0, y: rise(before.score) }] : [];
+  const lines = labs.map(({ before, records }) => {
+    const corners = before ? [{ x: x0, y: rise(before.score) }] : [];
     for (const model of records) {
-      const here = { x: x(at(model.on)), y: rise(model.score) }, last = points.at(-1);
-      if (last && here.x - last.x > 1) points.push({ x: here.x - Math.min(climb, (here.x - last.x) * 0.7), y: last.y });
-      if (last && here.x - last.x <= 1) points.pop();
-      points.push(here);
+      const here = { x: x(at(model.on)), y: rise(model.score) }, last = corners.at(-1);
+      corners.push(...(last ? [{ x: here.x, y: last.y }] : []), here);
     }
-    if (!points.length) return null;
-    if (x1 - points.at(-1)!.x > 0.5) points.push({ x: x1, y: points.at(-1)!.y });
-    return { ...monotone(points.length > 1 ? points : [{ x: points[0].x - 1, y: points[0].y }, points[0]]), from: points[0].x, end: points.at(-1)!.y };
+    return corners.length ? [...corners, { x: x1, y: corners.at(-1)!.y }] : [];
   });
   const marks = labs.map(({ records }) => records.map((model, n): Mark => {
     const t = at(model.on);
@@ -174,28 +141,23 @@ export function seasonPlot({ span: kind, from, to, floor, top, labs }: Season, s
   }));
 
   // The names of the labs at the right end keep a fixed distance, however close the stems end.
-  const ends = curves.map((curve) => curve?.end ?? ground);
+  const ends = lines.map((line) => line.at(-1)?.y ?? ground);
   [...ends.keys()].sort((a, b) => ends[b] - ends[a]).reduce((below, i) => (ends[i] = round(Math.min(ends[i], below - size.endGap))), ground + size.endGap - 20);
   const lift = Math.max(0, 18 - Math.min(...ends));
   ends.forEach((y, i) => { ends[i] = round(y + lift); });
 
   // Few names, each right beside its mark. The best of a lab is named at the end of its stem, or below the drawing on a phone.
+  const strokes = lines.flatMap((line) => line.slice(1).map((to, i): Box => ({ x: line[i].x, y: to.y, w: to.x - line[i].x, h: line[i].y - to.y })));
   const taken: Box[] = [];
   const place = (mark: Mark): Mark["label"] => {
     const w = mark.name.length * size.letter + 4, h = 15, right = Math.max(mark.x + 6, x0 + w);
-    // Up and to the left nothing is in the way of a leader. Down and to the right is the free side of the last one.
-    for (const box of [{ x: right - w, y: mark.y - 13 - h / 2 - 4, w, h }, { x: mark.x - 6, y: mark.y + 13, w, h }]) {
+    // Up and to the left nothing is in the way of a leader. In the corner behind a step is the free side of the last one.
+    for (const box of [{ x: right - w, y: mark.y - 13 - h / 2 - 4, w, h }, { x: mark.x + 8, y: mark.y + 7, w, h }]) {
       if (box.y < 0 || box.y + h > ground - 6 || box.x + w > x1 + 4) continue;
       const room = { x: box.x - 6, y: box.y - 3, w: w + 12, h: h + 6 };
-      if (taken.some((other) => overlap(room, other)) || marks.flat().some((other) => other !== mark && overlap(room, { x: other.x - 5, y: other.y - 5, w: 10, h: 10 }))) continue;
-      // A stem only rises, so between two steps it lies between their two heights, however steep it is.
-      if (curves.some((curve) => {
-        if (!curve || box.x + w < curve.from) return false;
-        const heights = Array.from({ length: Math.ceil(w / 4) + 1 }, (_, n) => curve.y(clamp(box.x + n * 4, curve.from, Math.min(box.x + w, x1))));
-        return heights.slice(1).some((y, n) => heights[n] > box.y - 3 && y < box.y + h + 3);
-      })) continue;
+      if ([...taken, ...strokes].some((other) => overlap(room, other)) || marks.flat().some((other) => other !== mark && overlap(room, { x: other.x - 5, y: other.y - 5, w: 10, h: 10 }))) continue;
       taken.push(room);
-      return box.x < mark.x - 6 ? { x: round(box.x + w), y: round(box.y + h / 2), anchor: "end" } : { x: round(box.x), y: round(box.y + h / 2), anchor: "start" };
+      return box.x < mark.x ? { x: round(box.x + w), y: round(box.y + h / 2), anchor: "end" } : { x: round(box.x), y: round(box.y + h / 2), anchor: "start" };
     }
     return null;
   };
@@ -208,7 +170,7 @@ export function seasonPlot({ span: kind, from, to, floor, top, labs }: Season, s
   const step = top - floor > 50 ? 20 : 10;
   return {
     width: size.width, height: size.height, left: x0, right: x1, ground,
-    stems: labs.map((lab, i) => ({ provider: lab.provider, label: lab.label, path: curves[i]?.path ?? "", marks: marks[i], best: lab.records.at(-1) ?? lab.before, labelY: ends[i] })),
+    stems: labs.map((lab, i) => ({ provider: lab.provider, label: lab.label, path: lines[i].map((corner, n) => `${n ? "L" : "M"}${round(corner.x)} ${round(corner.y)}`).join(""), marks: marks[i], best: lab.records.at(-1) ?? lab.before, labelY: ends[i] })),
     levels: Array.from({ length: Math.floor((top - floor) / step) + 1 }, (_, i) => top - i * step).filter((score) => score > floor).map((score) => ({ y: round(rise(score)), label: String(score) })),
     ticks: ticks(kind, start, span, !size.everyMonth).map((tick) => ({ x: round(x(tick.at)), label: tick.label })),
   };

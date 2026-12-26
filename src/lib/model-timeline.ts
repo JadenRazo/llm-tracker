@@ -44,6 +44,8 @@ export const LEFT_OUT: readonly string[] = [
 export interface Timeline {
   /** Newest first. */
   models: TimelineModel[];
+  /** The published day has not come yet. No page shows these; they are known, so that none is taken for a released one. */
+  planned: TimelineModel[];
   /** Tracked, but no release date was published. */
   undated: Omit<TimelineModel, "on">[];
 }
@@ -52,8 +54,10 @@ export function timeline(listings: readonly ListedModel[], today: string): Timel
   const rows = listings.flatMap((model) => (isProvider(model.provider) ? [{ id: model.id, name: model.displayName || model.id, provider: model.provider, on: model.releasedOn, status: model.status, announced: model.status === "Announced", alias: !!model.aliasOf }] : []));
   const repeated = new Set(rows.filter((a, i) => rows.some((b, j) => i !== j && a.name === b.name)).map((row) => row.name));
   const named = rows.map((row) => (repeated.has(row.name) ? { ...row, name: `${row.name} (${row.id})` } : row));
+  const dated = named.filter((row): row is TimelineModel => !!row.on);
   return {
-    models: named.filter((row): row is TimelineModel => !!row.on && row.on <= today)
+    planned: dated.filter((row) => row.on > today),
+    models: dated.filter((row) => row.on <= today)
       .sort((a, b) => dayOf(b.on, today).localeCompare(dayOf(a.on, today)) || PROVIDERS.indexOf(a.provider) - PROVIDERS.indexOf(b.provider) || a.name.localeCompare(b.name, "en", { numeric: true })),
     undated: named.filter((row) => !row.on).map(({ id, name, provider, status, announced, alias }) => ({ id, name, provider, status, announced, alias })),
   };

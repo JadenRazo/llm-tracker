@@ -3,7 +3,6 @@
 // show "no results" for the first.
 
 import { cache } from "react";
-import { z } from "zod";
 import { sql } from "drizzle-orm";
 import { tryGetDb, type Database } from "@/lib/db";
 import { benchmarkSnapshots } from "@/lib/db/schema";
@@ -27,12 +26,13 @@ export async function readBenchmarks(db: Database | null = tryGetDb(), now = Dat
     const snapshots = await db.select().from(benchmarkSnapshots);
     const rows: BenchmarkRow[] = [];
     const sources = snapshots.map((snapshot): BenchmarkSourceState => {
-      const parsed = z.array(benchmarkRowSchema).safeParse(snapshot.rows);
-      if (parsed.success) rows.push(...(parsed.data as BenchmarkRow[]));
+      // Row by row, so that one that cannot be read does not take the others with it.
+      const stored = Array.isArray(snapshot.rows) ? snapshot.rows : [], parsed = stored.map((row) => benchmarkRowSchema.safeParse(row)).flatMap((row) => (row.success ? [row.data as BenchmarkRow] : []));
+      rows.push(...parsed);
       const verifiedAt = snapshot.verifiedAt?.toISOString() ?? null;
       return {
-        source: snapshot.source, rowCount: parsed.success ? parsed.data.length : 0, verifiedAt, publishedAt: snapshot.publishedAt?.toISOString() ?? null, error: snapshot.error,
-        status: !parsed.success || !snapshot.contentHash ? "missing" : snapshot.error ? "failed" : !verifiedAt || now - Date.parse(verifiedAt) >= BENCHMARK_MAX_AGE_MS ? "stale" : "current",
+        source: snapshot.source, rowCount: parsed.length, verifiedAt, publishedAt: snapshot.publishedAt?.toISOString() ?? null, error: snapshot.error,
+        status: !parsed.length || !snapshot.contentHash ? "missing" : snapshot.error || parsed.length < stored.length ? "failed" : !verifiedAt || now - Date.parse(verifiedAt) >= BENCHMARK_MAX_AGE_MS ? "stale" : "current",
       };
     }).sort((a, b) => a.source.localeCompare(b.source));
     return { rows, sources, unavailable: false };
@@ -41,6 +41,13 @@ export async function readBenchmarks(db: Database | null = tryGetDb(), now = Dat
   }
 }
 export const getBenchmarkData = cache(() => readBenchmarks());
+
+/** What a page says beside results when the latest refresh of their source failed or is overdue; null when there is nothing to say. */
+export function staleNote(sources: readonly BenchmarkSourceState[]): string | null {
+  const behind = sources.filter((source) => source.status !== "current");
+  if (!behind.length) return null;
+  return `Some results may be out of date: the latest refresh of ${behind.map(({ source }) => (source === "benchmarks_epoch" ? "Epoch AI’s data" : "ARC Prize’s data")).join(" and ")} did not complete. ${behind.some((source) => source.rowCount > 0) ? "Showing the last accepted results." : "No results from it have been accepted yet."}`;
+}
 
 /**
  * For /api/health and the poller's status op. The health route is probed every

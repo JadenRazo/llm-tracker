@@ -157,6 +157,8 @@ export function jobCost(rates: Rates, tokens: JobTokens): number {
 
 /** Whether `jobCost` counted text read again at `REREAD_SHARE`, because the lab states no price for it. A page that shows the amount should say so. */
 export const assumesReread = (rates: Rates, tokens: JobTokens): boolean => tokens.again > 0 && billed(rates, tokens).again === null;
+/** How a page says it, when that is so for every amount it stands beside. */
+export const REREAD_ASSUMED = "Text that is read again is counted at a tenth of the price of new text, because no lower price for it could be read just now.";
 
 /** Whether one request stays inside the documented limits. An unknown limit does not rule a model out. */
 export function fits({ context, maxInput, maxOutput, shared }: Limits, tokens: JobTokens): boolean {

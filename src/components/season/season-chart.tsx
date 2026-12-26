@@ -67,7 +67,7 @@ function Drawing({ season, size, name }: { season: Season; size: PlotSize; name:
   );
 }
 
-export function SeasonChart({ season }: { season: Season }) {
+export function SeasonChart({ season, note }: { season: Season; note: string | null }) {
   return (
     // A new span is a new drawing: it grows again from its own start.
     <figure key={season.span} className={`season is-${season.span}`} data-season style={{ "--days": season.days } as CSSProperties} aria-label="Performance of the best model of each lab over time">
@@ -76,7 +76,7 @@ export function SeasonChart({ season }: { season: Season }) {
       <Drawing season={season} size={COMPACT} name="compact" />
       <SeasonTime season={seasonDays(season)} />
       <figcaption>
-        <p>The best model of each lab so far, by the <a href="https://epoch.ai/eci" target="_blank" rel="noopener noreferrer">Epoch Capabilities Index</a> of Epoch AI (CC BY 4.0). A few points apart is no clear lead.</p>
+        <p>The best model of each lab so far, by the <a href="https://epoch.ai/eci" target="_blank" rel="noopener noreferrer">Epoch Capabilities Index</a> of Epoch AI (CC BY 4.0). A few points apart is no clear lead.{note && <strong> {note}</strong>}</p>
         <Link href="/history" prefetch={false}>Every model by date <ArrowRight size={16} aria-hidden /></Link>
       </figcaption>
     </figure>

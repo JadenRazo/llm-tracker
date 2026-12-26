@@ -22,8 +22,10 @@ hash, and the outcome of the latest attempt. A refresh that parses to the same
 rows changes only `verified_at`. A refresh that cannot be parsed, or that loses
 more than half its rows, records an error and leaves the accepted rows in place.
 A publisher that is unreachable is recorded as `skipped` and shows as stale if it
-lasts six hours. The table is created by the `migrate-v2` maintenance operation
-during deployment.
+lasts six hours. A release date that does not exist is dropped and the score kept,
+also in rows stored before. A stored row that cannot be read is left out by itself,
+and its source then counts as failed. The table is created by the `migrate-v2`
+maintenance operation during deployment.
 
 Scores a lab publishes about its own models cannot be polled reliably: launch
 pages change shape and some refuse automated clients. They live in

@@ -858,6 +858,9 @@ pre code {
 button.icon-button {
   display: inline-flex;
 }
+a.icon-button {
+  display: none;
+}
 .mobile-dialog {
   position: fixed;
   margin: 12px 12px auto;
@@ -1146,6 +1149,15 @@ input[type="checkbox"] {
 @media (min-width: 64rem) {
   .header-inner > .icon-button {
     display: none;
+  }
+}
+/* Without JavaScript the menu is a part of the page, shown when the link to it is followed. */
+@media (scripting: none) {
+  button.icon-button { display: none; }
+  @media (width < 64rem) {
+    a.icon-button { display: inline-flex; }
+    .site-header:has(.mobile-dialog:target) { position: static; }
+    .mobile-dialog:target { display: block; position: static; max-height: none; }
   }
 }
 @media (width < 64rem) {

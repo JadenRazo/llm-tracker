@@ -19,6 +19,7 @@
 
 .history-rings { display: flex; align-items: baseline; gap: 10px; max-width: 92ch; margin-top: 18px; font-size: 14px; line-height: 1.6; color: var(--color-text-muted); }
 .history-rings a { color: var(--color-leaf); text-decoration: underline; text-underline-offset: 3px; }
+.history-rings strong { font-weight: 500; color: var(--color-text-secondary); }
 .history-ring { flex-shrink: 0; width: 12px; height: 12px; margin-left: -2px; border: 2.5px solid var(--provider-accent, var(--color-text-secondary)); border-radius: 50%; }
 .history-year { padding-top: 36px; scroll-margin-top: 60px; }
 /* The year stays in sight while its days pass: the days name only their month. */

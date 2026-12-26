@@ -44,7 +44,7 @@
 /* motion-ok: the drawing itself, once, and nothing waits for it */
 .season-stems { animation: season-grow var(--grow) cubic-bezier(.35, .05, .3, 1) var(--wait) backwards; }
 .season-stems svg { position: absolute; top: 8px; left: 0; width: 100cqw; height: calc(100% - 16px); }
-.season-stems path { fill: none; stroke: var(--provider-accent); stroke-width: 2.4; stroke-linecap: round; }
+.season-stems path { fill: none; stroke: var(--provider-accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .season-parts { position: relative; }
 /* motion-ok: each part of the drawing once, as the stems reach it */
 .season-bud, .season-parts text { transform-origin: 0 0; animation: season-open 260ms cubic-bezier(.2, .7, .3, 1) calc(var(--wait) + var(--when) * var(--grow)) backwards; }
@@ -92,6 +92,7 @@
 .season-standing { display: none; }
 .season figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 32px; }
 .season figcaption p { flex: 1 1 320px; max-width: 110ch; font-size: 14px; line-height: 1.6; color: var(--color-text-muted); text-wrap: pretty; }
+.season figcaption strong { font-weight: 500; color: var(--color-text-secondary); }
 .season figcaption a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font: 500 15px/1.4 var(--font-sans); color: var(--color-leaf); }
 /* In the running text a link is as high as its line. */
 .season figcaption p a { display: inline; font: inherit; text-decoration: underline; text-underline-offset: 3px; }
@@ -120,7 +121,8 @@
   .season-spans a { padding: 0 11px; }
 }
 
-@media (scripting: none) { .season-new, .season-steps { display: none; } }
+/* Of the slider only its line stays, as the ground of the drawing. */
+@media (scripting: none) { .season-new, .season-steps { display: none; } .season-time .slider input { visibility: hidden; } }
 
 /* Without movement the finished picture fades in; dragging the slider still works. */
 @keyframes season-show { from { opacity: 0; } }

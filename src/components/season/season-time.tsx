@@ -6,7 +6,7 @@ import { Slider } from "@/components/ui/controls";
 import Link from "next/link";
 import { getProviderStyle } from "@/lib/provider-meta";
 import { keep, readKept } from "@/lib/kept-state";
-import { bestAt, dayAt, openDays, snap, standing, type SeasonDays } from "@/lib/season";
+import { bestAt, dayAt, openDays, snap, standing, valueOn, type SeasonDays } from "@/lib/season";
 
 const dated = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 /** How near a pointer has to come to a release to be set on it. */
@@ -16,7 +16,7 @@ const useBrowserLayoutEffect = typeof window === "undefined" ? () => {} : useLay
 const LAST_MARK_MS = 300;
 /** The ground line of the chart is a slider: dragging it back, or dragging across the drawing, lets the stems shrink to that day. */
 export function SeasonTime({ season }: { season: SeasonDays }) {
-  const { days, labs, span } = season;
+  const { days, from, labs, span } = season;
   const slider = useRef<HTMLInputElement>(null);
   const [day, setDay] = useState(days);
   /** The slider speaks for itself. The two buttons beside it do not, so what they changed is said here. */
@@ -33,7 +33,8 @@ export function SeasonTime({ season }: { season: SeasonDays }) {
   function move(value: number, byButton = false) {
     setDay(value);
     setStepped(byButton);
-    keep(span, value);
+    // The day itself, because the same number is another day tomorrow. Today stays today.
+    keep(span, value === days ? null : dayAt(season, value));
     const figure = slider.current?.closest<HTMLElement>("[data-season]");
     if (!figure) return;
     figure.dataset.held = "true";
@@ -52,8 +53,8 @@ export function SeasonTime({ season }: { season: SeasonDays }) {
   useBrowserLayoutEffect(() => {
     const figure = slider.current?.closest<HTMLElement>("[data-season]"), stage = figure?.parentElement;
     if (!figure || !stage) return;
-    const kept = readKept<number>(span);
-    if (kept !== undefined && kept !== days) back.current(kept);
+    const kept = readKept<unknown>(span);
+    if (typeof kept === "string") back.current(valueOn({ from, days }, kept));
     let timer = 0;
     const settle = () => { timer = window.setTimeout(() => { figure.dataset.grown = "true"; }, LAST_MARK_MS); };
     const grown = (event: AnimationEvent) => { if (event.animationName === "season-grow") settle(); };
@@ -61,7 +62,7 @@ export function SeasonTime({ season }: { season: SeasonDays }) {
     // With late scripts the drawing may be complete already, and its end is not announced again.
     if (!figure.getAnimations({ subtree: true }).some((one) => one.playState !== "finished" && (one as CSSAnimation).animationName === "season-grow")) settle();
     return () => { clearTimeout(timer); figure.removeEventListener("animationend", grown); stage.dataset.again = "true"; };
-  }, [span, days]);
+  }, [span, days, from]);
 
   // The whole drawing answers to a press or a sideways drag, not only the seed. A finger that moves up or down still scrolls the page.
   const latest = useRef({ day, move, near });

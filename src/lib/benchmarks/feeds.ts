@@ -3,6 +3,7 @@
 // last good snapshot stays in place.
 
 import { z } from "zod";
+import { realDay } from "@/lib/real-day";
 import { parseCsv, unzipFiles } from "./archive";
 import { isBenchmarkKey, type BenchmarkKey } from "./registry";
 
@@ -30,8 +31,8 @@ export const benchmarkRowSchema = z.object({
    */
   interval: z.enum(["ci90", "ci95", "range", "margin"]).nullable(),
   organization: z.string().max(120),
-  /** Model release date as the feed gives it (YYYY-MM-DD), when it does. */
-  released: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  /** Model release date as the feed gives it (YYYY-MM-DD), when it does. An impossible one is refused, also in a row stored before: the score stands without it. */
+  released: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(realDay).nullable().catch(null),
   note: z.string().max(300).nullable(),
   /** Page where this row can be checked. */
   url: z.string().url().nullable(),
