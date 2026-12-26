@@ -12,7 +12,8 @@
 /* motion-ok: the drawing itself, once, and nothing waits for it */
 .season { --t: 1; position: relative; margin: 0; animation-name: season-grow; animation-duration: 2600ms; animation-timing-function: cubic-bezier(.35, .05, .3, 1); animation-delay: 150ms; animation-fill-mode: backwards; }
 .season[data-held] { animation-name: none; }
-.season-plot { position: relative; width: 100%; container-type: inline-size; }
+/* A drag across the drawing used to select every name in it, each in a bright box that stayed until the next click. */
+.season-plot { position: relative; width: 100%; container-type: inline-size; -webkit-user-select: none; user-select: none; }
 .season-plot.is-compact { display: none; }
 .season-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
 /* The stems are cut at today's place, so their tips move as they grow. The cut is

@@ -601,7 +601,11 @@ html {
   color-scheme: dark;
   height: 100%;
   overflow-x: clip;
+  background-color: #111611;
 }
+
+/* Selected text in the site's own colours: the browser's own box is the brightest thing on a dark page. */
+::selection { background: #3f5f42; color: #f2f3ea; }
 
 body {
   background-color: var(--color-background);

@@ -68,6 +68,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: "#111611",
+  // Dark before any stylesheet is read.
+  colorScheme: "dark",
 };
 
 export default function RootLayout({
