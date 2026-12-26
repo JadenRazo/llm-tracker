@@ -45,7 +45,7 @@ import { tryGetDb, type Database } from "@/lib/db";
 import { events, models } from "@/lib/db/schema";
 import { reviewedBadge } from "@/lib/lineup/providers/gemini";
 import { cut, taggedForm } from "@/lib/lineup/providers/rendered-markdown";
-import { fetchConditional, loadPersistedCacheHeaders } from "@/lib/poller/conditional-fetch";
+import { fetchConditional } from "@/lib/poller/conditional-fetch";
 import type { RunResult } from "@/lib/poller/runner";
 import type { Provider } from "@/lib/providers";
 import type { SourceDescriptor } from "@/lib/sources/registry";
@@ -220,8 +220,7 @@ async function enrichMissingLimits(db: Database, now: Date): Promise<number> {
 }
 
 export async function runGeminiModels(): Promise<RunResult> {
-  // Validators from a recorded successful run only; see openai_models.
-  const res = await fetchConditional(MODELS_URL, SOURCE_KEY, { cacheHeaders: await loadPersistedCacheHeaders(SOURCE_KEY) });
+  const res = await fetchConditional(MODELS_URL, SOURCE_KEY);
 
   if (res.unchanged) {
     // The LISTING is unchanged; that says nothing about whether every model we

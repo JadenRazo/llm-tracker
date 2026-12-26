@@ -6,11 +6,14 @@ export const state = {
   held: new Set<string>(),
   selects: [] as unknown[][],
   operations: [] as { kind: "insert" | "update" | "delete"; values?: unknown }[],
+  /** Set while the database cannot store anything. */
+  writeFailure: false,
 };
 export function resetDatabase(selects: unknown[][] = [], held: string[] = []) {
   state.held = new Set(held);
   state.selects = selects;
   state.operations = [];
+  state.writeFailure = false;
 }
 function chain(result: () => unknown): unknown {
   const proxy: unknown = new Proxy(function () {}, {
@@ -28,11 +31,12 @@ export function tryGetDb() {
     select: () => chain(() => state.selects.shift() ?? []),
     // Awaiting an insert answers like `.returning({ id })`: the rows that were stored.
     insert: () => ({ values: (values: unknown) => {
+      if (state.writeFailure) return chain(() => { throw new Error("fixture write failure"); });
       state.operations.push({ kind: "insert", values });
       const rows = (Array.isArray(values) ? values : [values]) as { id?: string }[];
       return chain(() => rows.filter((row) => typeof row.id === "string" && !state.held.has(row.id)).map((row) => ({ id: row.id })));
     } }),
-    update: () => { state.operations.push({ kind: "update" }); return chain(() => []); },
+    update: () => ({ set: (values: unknown) => { state.operations.push({ kind: "update", values }); return chain(() => []); } }),
     delete: () => { state.operations.push({ kind: "delete" }); return chain(() => []); },
   };
 }

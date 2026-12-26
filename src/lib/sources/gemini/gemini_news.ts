@@ -12,7 +12,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { tryGetDb } from "@/lib/db";
 import { events } from "@/lib/db/schema";
-import { fetchConditional, sha256Hex } from "@/lib/poller/conditional-fetch";
+import { fetchConditional, loadPersistedCacheHeaders, sha256Hex } from "@/lib/poller/conditional-fetch";
 import type { RunResult } from "@/lib/poller/runner";
 import type { Provider } from "@/lib/providers";
 import type { SourceDescriptor } from "@/lib/sources/registry";
@@ -21,13 +21,19 @@ import { parseChangelog } from "./changelog-sections";
 const SOURCE_KEY = "gemini_news";
 const PROVIDER: Provider = "gemini";
 const CHANGELOG_URL = "https://aistudio.google.com/docs/changelog.md";
+// Stands before the stored ETag of a page that this reader read, in the form of a list of ETags, which is safe to send
+// after a rollback. The version before it recorded pages in which it had found nothing, so its validators are not used.
+// Raise the number when the reader takes more from the same page.
+const READER = '"day-sections-v2", ';
 
 export async function runGeminiNews(): Promise<RunResult> {
-  const res = await fetchConditional(CHANGELOG_URL, SOURCE_KEY);
+  const recorded = await loadPersistedCacheHeaders(SOURCE_KEY);
+  const res = await fetchConditional(CHANGELOG_URL, SOURCE_KEY, {
+    cacheHeaders: recorded.etag?.startsWith(READER) ? { etag: recorded.etag.slice(READER.length) || undefined, lastModified: recorded.lastModified } : {},
+  });
+  const validators = { etag: READER + (res.etag ?? ""), lastModified: res.lastModified };
 
-  if (res.unchanged) {
-    return { inserted: 0, updated: 0, skipped: 0, status: "unchanged", etag: res.etag, lastModified: res.lastModified };
-  }
+  if (res.unchanged) return { inserted: 0, updated: 0, skipped: 0, status: "unchanged", ...validators };
   if (!res.body || res.status >= 400) {
     throw new Error(`Gemini API changelog returned status ${res.status}`);
   }
@@ -41,19 +47,21 @@ export async function runGeminiNews(): Promise<RunResult> {
 
   const ids = sections.map((section) => section.id);
   const existingRows = await db
-    .select({ id: events.id, externalId: events.externalId, contentHash: events.contentHash })
+    .select({ id: events.id, externalId: events.externalId, contentHash: events.contentHash, title: events.title, url: events.url, publishedAt: events.publishedAt })
     .from(events)
     .where(and(eq(events.source, SOURCE_KEY), inArray(events.externalId, ids)));
-  const existing = new Map(existingRows.map((r) => [r.externalId, { id: r.id, contentHash: r.contentHash }]));
+  const existing = new Map(existingRows.map((r) => [r.externalId, r]));
 
   const toInsert: Array<typeof events.$inferInsert> = [];
-  const toUpdate: Array<{ id: number; title: string; url: string; body: string; hash: string }> = [];
+  const toUpdate: Array<{ id: number; values: Partial<typeof events.$inferInsert> }> = [];
   let skipped = 0;
 
   for (const section of sections) {
     const externalId = section.id;
     const hash = sha256Hex(section.body);
     const prior = existing.get(externalId);
+    // The page states a day and no hour, so a stored time on that day is right as it is.
+    const dated = prior?.publishedAt?.toISOString().slice(0, 10) === section.id;
     if (!prior) {
       toInsert.push({
         source: SOURCE_KEY,
@@ -66,8 +74,15 @@ export async function runGeminiNews(): Promise<RunResult> {
         publishedAt: section.publishedAt,
         provider: PROVIDER,
       });
-    } else if (prior.contentHash !== hash) {
-      toUpdate.push({ id: prior.id, title: section.title, url: section.url, body: section.body, hash });
+    } else if (prior.contentHash !== hash || prior.title !== section.title || prior.url !== section.url || !dated) {
+      toUpdate.push({ id: prior.id, values: {
+        title: section.title,
+        url: section.url,
+        bodyMd: section.body,
+        contentHash: hash,
+        publishedAt: dated ? prior.publishedAt : section.publishedAt,
+        ...(prior.contentHash !== hash ? { detectedAt: new Date() } : {}),
+      } });
     } else {
       skipped++;
     }
@@ -86,10 +101,7 @@ export async function runGeminiNews(): Promise<RunResult> {
     skipped += toInsert.length - insertedRows.length;
   }
   for (const u of toUpdate) {
-    await db
-      .update(events)
-      .set({ title: u.title, url: u.url, bodyMd: u.body, contentHash: u.hash, detectedAt: new Date() })
-      .where(eq(events.id, u.id));
+    await db.update(events).set(u.values).where(eq(events.id, u.id));
     updated++;
   }
 
@@ -98,8 +110,7 @@ export async function runGeminiNews(): Promise<RunResult> {
     updated,
     skipped,
     status: "ok",
-    etag: res.etag,
-    lastModified: res.lastModified,
+    ...validators,
   };
 }
 
