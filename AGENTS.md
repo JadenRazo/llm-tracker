@@ -77,7 +77,7 @@ DISABLE_CRON=1 npm run dev (port 3200) with isolated data. Select relevant check
 | Purpose | Root command |
 | --- | --- |
 | Types and lint | npm run typecheck; npm run lint |
-| Isolated read concurrency/failure regressions; days and links of the update lists | npm run test:reads |
+| Isolated read concurrency/failure regressions; days, links and page addresses of the update lists | npm run test:reads |
 | Model discovery and silent-miss regressions | npm run test:catalog |
 | Recorded model history and its merge into the catalog | npm run test:history |
 | Benchmark feeds, model matching and comparison rules | npm run test:benchmarks |

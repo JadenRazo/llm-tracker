@@ -5,7 +5,7 @@ import { and, desc, eq, ne } from "drizzle-orm";
 import { MDXRemote } from "next-mdx-remote/rsc";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { tryGetDb } from "@/lib/db";
 import { events } from "@/lib/db/schema";
 import { eventRecencyDesc } from "@/lib/db/order";
@@ -123,7 +123,8 @@ export default async function StatusPage({ params, searchParams }: PageProps) {
   if (!provider) notFound();
 
   const meta = getProviderMeta(provider);
-  const status = await loadStatus(meta.statusSource, parsePage((await searchParams).page));
+  const wanted = parsePage((await searchParams).page), status = await loadStatus(meta.statusSource, wanted);
+  if (status && status.slice.page !== wanted) redirect(pageHref(`/${provider}/status`, status.slice.page));
   const current = status?.current ?? null;
   const incidents = status?.incidents ?? [];
   const tone = classifyStatus(current?.title);

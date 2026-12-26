@@ -6,7 +6,7 @@
 
 import { inArray, sql } from "drizzle-orm";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { tryGetDb } from "@/lib/db";
@@ -84,7 +84,8 @@ export default async function ReleasesPage({ params, searchParams }: PageProps) 
 
   const meta = getProviderMeta(provider);
   const { page, pre } = await searchParams, all = pre === "1", path = `/${provider}/releases`, list = all ? `${path}?pre=1` : path;
-  const result = await loadReleases(provider, parsePage(page), all);
+  const wanted = parsePage(page), result = await loadReleases(provider, wanted, all);
+  if (result && result.slice.page !== wanted) redirect(pageHref(list, result.slice.page));
 
   return (
     <Container>

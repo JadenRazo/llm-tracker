@@ -72,6 +72,27 @@ test("a release has one day on the home page, its provider's pages and in the fe
   }
 });
 
+test("a page behind the last one leads to the address of the last one, and every other page keeps its own", async () => {
+  const many = (count: number, values: (i: number) => Partial<Event>) => Array.from({ length: count }, (_, i) => row(values(i)));
+  store([
+    ...many(100, (i) => ({ source: "anthropic_news", title: `News ${i}`, publishedAt: ago(i) })),
+    ...many(20, (i) => ({ source: "npm_claude_code", externalId: `1.0.${i}`, title: `v1.0.${i}`, publishedAt: ago(i) })),
+    ...many(20, (i) => ({ source: "npm_claude_code", externalId: `2.0.${i}-rc`, title: `v2.0.${i}-rc`, publishedAt: ago(i) })),
+    ...many(60, (i) => ({ source: "anthropic_status", title: `Incident ${i}`, publishedAt: ago(i) })),
+  ]);
+  const lead = (page: Promise<unknown>) => page.then(() => null, (error: { digest?: string }) => error.digest?.match(/^NEXT_REDIRECT;[a-z]+;(.*);307;$/)?.[1] ?? error);
+  for (const [name, Page, last, search] of [["changelog", ChangelogPage, 4, {}], ["releases", ReleasesPage, 2, {}], ["releases", ReleasesPage, 3, { pre: "1" }], ["status", StatusPage, 2, {}]] as const) {
+    const plain = `/claude/${name}${"pre" in search ? "?pre=1" : ""}`, address = (page: number) => (page === 1 ? plain : `${plain}${plain.includes("?") ? "&" : "?"}page=${page}`);
+    for (const page of [last + 1, 999_999]) assert.equal(await lead(Page(props("claude", { ...search, page: String(page) }))), address(last), `${name} ${page}`);
+    for (const page of [1, last]) assert.equal(await lead(Page(props("claude", { ...search, page: String(page) }))), null, `${name} ${page}`);
+  }
+  // An empty list has one page, and a list that could not be read has no last one to lead to.
+  store([]);
+  for (const Page of [ChangelogPage, ReleasesPage, StatusPage]) assert.match(String(await lead(Page(props("openai", { page: "7" })))), /^\/openai\/(changelog|releases|status)$/);
+  database.read = async () => { throw new Error("unavailable"); };
+  for (const Page of [ChangelogPage, ReleasesPage, StatusPage]) assert.match(await html(Page(props("openai", { page: "7" }))), /temporarily unavailable|unavailable/i);
+});
+
 test("only a web address becomes a link, on the pages and in the feeds", async () => {
   const bad = ["data:text/plain,example", "javascript:alert(1)", " javascript:alert(1)", "JAVASCRIPT:alert(1)", "vbscript:x", "file:///etc/passwd", "//example.com/a", "/claude", "https:example.com", "https://example.com/a\nb", ""];
   store([

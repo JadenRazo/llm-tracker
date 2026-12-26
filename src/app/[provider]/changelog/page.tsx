@@ -1,7 +1,7 @@
 // /[provider]/changelog: everything recorded for one provider, grouped by day like the home page.
 
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { tryGetDb } from "@/lib/db";
 import { Container } from "@/components/ui/container";
 import { PageHeader } from "@/components/ui/page-header";
@@ -64,7 +64,8 @@ export default async function ChangelogPage({ params, searchParams }: PageProps)
   if (!provider) notFound();
 
   const meta = getProviderMeta(provider);
-  const result = await loadPage(provider, parsePage((await searchParams).page));
+  const wanted = parsePage((await searchParams).page), result = await loadPage(provider, wanted);
+  if (result && result.slice.page !== wanted) redirect(pageHref(`/${provider}/changelog`, result.slice.page));
   const rows = result?.items ?? [];
   const today = new Date().toISOString().slice(0, 10);
 

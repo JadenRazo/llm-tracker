@@ -8,7 +8,10 @@ export function parsePage(raw: string | string[] | undefined): number {
   return typeof raw === "string" && /^[1-9]\d{0,5}$/.test(raw) ? Number(raw) : 1;
 }
 
-/** Where a page starts. A page behind the last one is the last one: a list may have been shorter when a link was made. */
+/**
+ * Where a page starts. A page behind the last one is the last one, because a list may have been longer when a link was
+ * made. The pages here then redirect to its address, so that every list page has exactly one.
+ */
 export function pageSlice(total: number, size: number, wanted: number): PageSlice {
   const pages = Math.max(1, Math.ceil(total / size)), page = Math.min(Math.max(1, wanted), pages);
   return { page, pages, offset: (page - 1) * size };
