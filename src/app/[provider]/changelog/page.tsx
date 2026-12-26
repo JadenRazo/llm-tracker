@@ -82,7 +82,7 @@ export default async function ChangelogPage({ params, searchParams }: PageProps)
         <EmptyState
           title="No events yet"
           description={`Nothing has been ingested from any ${meta.label} source so far.`}
-          hint="Pollers run every 5–30 minutes depending on the source."
+          hint="Each source is checked every 10 minutes to every 2 hours."
         />
       ) : (
         <>

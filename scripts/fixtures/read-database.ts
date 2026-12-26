@@ -38,3 +38,4 @@ export function tryGetDb() {
     }),
   };
 }
+export const getDb = tryGetDb;

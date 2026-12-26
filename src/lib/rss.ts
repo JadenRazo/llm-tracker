@@ -25,9 +25,10 @@ export function siteUrl(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL ?? "https://llm.raizhost.com").replace(/\/$/, "");
 }
 
-/** XML text escaping — the five predefined entities, nothing else. */
+/** Text for XML: the five predefined entities, and without the characters XML does not allow, such as the colour codes of a terminal. */
 function xmlEscape(value: string): string {
   return value
+    .replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")

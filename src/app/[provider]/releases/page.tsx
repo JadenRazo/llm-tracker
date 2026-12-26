@@ -40,7 +40,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   const p = parseProviderParam(provider);
   if (!p) return { title: "Not found" };
   const { page, pre } = await searchParams;
-  return { title: `${getProviderMeta(p).toolName} releases`, alternates: alternates(pageHref(`/${p}/releases${pre === "1" ? "?pre=1" : ""}`, parsePage(page))) };
+  return { title: `${getProviderMeta(p).toolName} releases`, alternates: alternates(pageHref(`/${p}/releases${[pre].flat().includes("1") ? "?pre=1" : ""}`, parsePage(page))) };
 }
 
 // Rendered per request (no ISR). This app runs as a Lambda container image with a
@@ -83,9 +83,9 @@ export default async function ReleasesPage({ params, searchParams }: PageProps) 
   if (!provider) notFound();
 
   const meta = getProviderMeta(provider);
-  const { page, pre } = await searchParams, all = pre === "1", path = `/${provider}/releases`, list = all ? `${path}?pre=1` : path;
+  const { page, pre } = await searchParams, all = [pre].flat().includes("1"), path = `/${provider}/releases`, list = all ? `${path}?pre=1` : path;
   const result = await loadReleases(provider, parsePage(page), all);
-  if (result && (!isPageAddress(page, result.slice.page) || (pre !== undefined && !all))) redirect(pageHref(list, result.slice.page));
+  if (result && (!isPageAddress(page, result.slice.page) || (pre !== undefined && pre !== "1"))) redirect(pageHref(list, result.slice.page));
 
   return (
     <Container>

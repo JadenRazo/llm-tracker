@@ -15,6 +15,9 @@ import { GET as allFeed } from "@/app/rss.xml/route";
 import { GET as providerFeed } from "@/app/[provider]/rss.xml/route";
 import { eventRecencyDesc } from "@/lib/db/order";
 import { pageHref } from "@/lib/paging";
+import { getProviderMeta } from "@/lib/provider-meta";
+import { PROVIDERS } from "@/lib/providers";
+import { SOURCE_REGISTRY } from "@/lib/sources/registry";
 import { database, type Query } from "./fixtures/read-database";
 
 const DAY = 86_400_000, now = new Date(), ago = (days: number) => new Date(now.getTime() - days * DAY), day = (date: Date) => date.toISOString().slice(0, 10);
@@ -94,6 +97,16 @@ test("a release without a stated day stands under the first day it was seen, and
   assert.deepEqual(days(await html(ChangelogPage(props("claude", { page: "2" }))), "Claude Code 99.0.1"), [day(seen)]);
 });
 
+test("each status page says how often its source is really checked", async () => {
+  store([]);
+  const minutes = { 1: 10, 2: 30, 3: 120 };
+  for (const provider of PROVIDERS) {
+    const { statusSource, statusMinutes } = getProviderMeta(provider);
+    assert.equal(statusMinutes, minutes[SOURCE_REGISTRY.find(({ key }) => key === statusSource)!.tier], provider);
+    assert.ok((await html(StatusPage(props(provider)))).includes(`Checked every ${statusMinutes} minutes`), provider);
+  }
+});
+
 test("a feed that cannot be read says so and is not kept; one that can is", async () => {
   store([row({ source: "anthropic_news", title: "News", publishedAt: now })]);
   for (const provider of [undefined, "claude"]) {
@@ -118,6 +131,10 @@ test("a feed of the worst stored texts stays far below the response limit, and s
   assert.ok(!text.includes("\ufffd"));
   store([row({ source: "anthropic_news", title: "Short", bodyMd: "All of it.", publishedAt: now })]);
   assert.ok((await xml()).includes("<description>All of it.</description>"));
+  // Characters XML does not allow are left out, such as the colour codes of a terminal and half an emoji.
+  store([row({ source: "anthropic_news", title: "Red\u0000\u000b", bodyMd: "\u001b[31mRed\u001b[0m\ttab\nline 🚀\ud83d.\uffff", publishedAt: now })]);
+  const plain = await xml();
+  assert.ok(plain.includes("<title>Red</title>") && plain.includes("<description>[31mRed[0m\ttab\nline 🚀.</description>"));
   // Rows of one moment are cut in one order.
   assert.match(new PgDialect().sqlToQuery(eventRecencyDesc).sql, /desc, "events"\."id" desc$/);
 });
@@ -143,6 +160,7 @@ test("a page behind the last one leads to the address of the last one, and every
   }
   assert.equal(await lead(ReleasesPage(props("claude", { page: "2", pre: "yes" }))), "/claude/releases?page=2");
   assert.equal(await lead(ReleasesPage(props("claude", { page: "2" }))), null);
+  assert.equal(await lead(ReleasesPage(props("claude", { page: "2", pre: ["1", "1"] }))), "/claude/releases?pre=1&page=2", "a filter given twice is kept");
   // An empty list has one page, and a list that could not be read has no last one to lead to.
   store([]);
   for (const Page of [ChangelogPage, ReleasesPage, StatusPage]) assert.match(String(await lead(Page(props("openai", { page: "7" })))), /^\/openai\/(changelog|releases|status)$/);
@@ -151,7 +169,7 @@ test("a page behind the last one leads to the address of the last one, and every
 });
 
 test("only a web address becomes a link, on the pages and in the feeds", async () => {
-  const bad = ["data:text/plain,example", "javascript:alert(1)", " javascript:alert(1)", "JAVASCRIPT:alert(1)", "vbscript:x", "file:///etc/passwd", "//example.com/a", "/claude", "https:example.com", "https://example.com/a\nb", ""];
+  const bad = ["data:text/plain,example", "javascript:alert(1)", " javascript:alert(1)", "JAVASCRIPT:alert(1)", "vbscript:x", "file:///etc/passwd", "//example.com/a", "/claude", "https:example.com", "https://example.com/a\nb", `https://example.com/${"a".repeat(1981)}`, ""];
   store([
     ...bad.map((url, i) => row({ source: "anthropic_news", title: `Bad ${i}`, url, publishedAt: ago(i / 100) })),
     release("1.0.0", "npm_claude_code", ago(1), { url: "data:text/html,release" }),

@@ -45,7 +45,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   return p ? { title: `${getProviderMeta(p).label} status`, alternates: alternates(pageHref(`/${p}/status`, parsePage((await searchParams).page))) } : { title: "Not found" };
 }
 
-// ISR — the status source is polled every 10 minutes, but a fresh incident
+// ISR — the status source is polled every 10 or 30 minutes, but a fresh incident
 // should surface quickly, so use a 60-second revalidate window. Builds without
 // DATABASE_URL prerender an empty fallback via tryGetDb(); the first runtime
 // revalidation fills it in.
@@ -136,7 +136,7 @@ export default async function StatusPage({ params, searchParams }: PageProps) {
     <Container>
       <PageHeader
         title={`${meta.label} status`}
-        description={`What ${meta.label} says about itself right now, and its latest incidents. Checked every 10 minutes.`}
+        description={`What ${meta.label} says about itself right now, and its latest incidents. Checked every ${meta.statusMinutes} minutes.`}
       />
 
       <div className="space-y-[var(--space-section)]">
@@ -153,7 +153,7 @@ export default async function StatusPage({ params, searchParams }: PageProps) {
             <EmptyState
               title="Status stream warming up"
               description="No status snapshot has landed yet."
-              hint={`The ${meta.label} status source is polled every 10 minutes.`}
+              hint={`The ${meta.label} status source is polled every ${meta.statusMinutes} minutes.`}
             />
           )}
         </section>
@@ -166,7 +166,7 @@ export default async function StatusPage({ params, searchParams }: PageProps) {
             <EmptyState
               title="All clear"
               description="No incidents recorded yet."
-              hint="Checked every 10 minutes. Anything new shows up here first."
+              hint={`Checked every ${meta.statusMinutes} minutes. Anything new shows up here first.`}
             />
           ) : (
             <>
