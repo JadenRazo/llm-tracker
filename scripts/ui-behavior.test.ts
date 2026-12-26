@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import "./route-guard.test";
+import "./gemini-changelog.test";
 import "./whats-new.test";
 import "./release-ladder.test";
 import "./season.test";
