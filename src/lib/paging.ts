@@ -8,9 +8,12 @@ export function parsePage(raw: string | string[] | undefined): number {
   return typeof raw === "string" && /^[1-9]\d{0,5}$/.test(raw) ? Number(raw) : 1;
 }
 
+/** Whether a request names the page by its one address: nothing for the first one, else its plain number. */
+export const isPageAddress = (raw: string | string[] | undefined, page: number) => raw === (page === 1 ? undefined : String(page));
+
 /**
  * Where a page starts. A page behind the last one is the last one, because a list may have been longer when a link was
- * made. The pages here then redirect to its address, so that every list page has exactly one.
+ * made. The pages here redirect every other way to ask for a page ("0", "0002", one too far) to its address.
  */
 export function pageSlice(total: number, size: number, wanted: number): PageSlice {
   const pages = Math.max(1, Math.ceil(total / size)), page = Math.min(Math.max(1, wanted), pages);

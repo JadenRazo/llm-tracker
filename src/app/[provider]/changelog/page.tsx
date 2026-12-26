@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { DataUnavailable } from "@/components/ui/data-unavailable";
 import { Pager } from "@/components/ui/pager";
 import { alternates } from "@/lib/alternates";
-import { pageHref, pageSlice, parsePage, type PageSlice } from "@/lib/paging";
+import { isPageAddress, pageHref, pageSlice, parsePage, type PageSlice } from "@/lib/paging";
 import { UpdateDays } from "@/components/updates/update-days";
 import { activityKey, buildActivity, type ActivityItem } from "@/lib/activity";
 import { PREVIEW_CHARS, providerRows, withTexts } from "@/lib/updates-read";
@@ -64,8 +64,8 @@ export default async function ChangelogPage({ params, searchParams }: PageProps)
   if (!provider) notFound();
 
   const meta = getProviderMeta(provider);
-  const wanted = parsePage((await searchParams).page), result = await loadPage(provider, wanted);
-  if (result && result.slice.page !== wanted) redirect(pageHref(`/${provider}/changelog`, result.slice.page));
+  const { page } = await searchParams, result = await loadPage(provider, parsePage(page));
+  if (result && !isPageAddress(page, result.slice.page)) redirect(pageHref(`/${provider}/changelog`, result.slice.page));
   const rows = result?.items ?? [];
   const today = new Date().toISOString().slice(0, 10);
 

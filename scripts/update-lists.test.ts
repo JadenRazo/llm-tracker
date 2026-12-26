@@ -14,6 +14,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { GET as allFeed } from "@/app/rss.xml/route";
 import { GET as providerFeed } from "@/app/[provider]/rss.xml/route";
 import { eventRecencyDesc } from "@/lib/db/order";
+import { pageHref } from "@/lib/paging";
 import { database, type Query } from "./fixtures/read-database";
 
 const DAY = 86_400_000, now = new Date(), ago = (days: number) => new Date(now.getTime() - days * DAY), day = (date: Date) => date.toISOString().slice(0, 10);
@@ -135,6 +136,13 @@ test("a page behind the last one leads to the address of the last one, and every
     for (const page of [last + 1, 999_999]) assert.equal(await lead(Page(props("claude", { ...search, page: String(page) }))), address(last), `${name} ${page}`);
     for (const page of [1, last]) assert.equal(await lead(Page(props("claude", page === 1 ? search : { ...search, page: String(page) }))), null, `${name} ${page}`);
   }
+  // Any other way to write a page leads to the one address of the page that it shows.
+  for (const [page, shown] of [["0", 1], ["1", 1], ["-1", 1], ["", 1], ["1e9", 1], ["0002", 1], ["1000000", 1], [["2", "2"], 1]] as const) {
+    for (const [name, Page] of [["changelog", ChangelogPage], ["releases", ReleasesPage], ["status", StatusPage]] as const) assert.equal(await lead(Page(props("claude", { page }))), pageHref(`/claude/${name}`, shown), `${name} ${page}`);
+    assert.equal(await lead(ReleasesPage(props("claude", { page, pre: "1" }))), pageHref("/claude/releases?pre=1", shown));
+  }
+  assert.equal(await lead(ReleasesPage(props("claude", { page: "2", pre: "yes" }))), "/claude/releases?page=2");
+  assert.equal(await lead(ReleasesPage(props("claude", { page: "2" }))), null);
   // An empty list has one page, and a list that could not be read has no last one to lead to.
   store([]);
   for (const Page of [ChangelogPage, ReleasesPage, StatusPage]) assert.match(String(await lead(Page(props("openai", { page: "7" })))), /^\/openai\/(changelog|releases|status)$/);

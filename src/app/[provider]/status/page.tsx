@@ -1,7 +1,7 @@
 // /[provider]/status — provider service status + incident history. Reads the
 // provider's status source (anthropic_status / openai_status / gemini_status).
 
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { MDXRemote } from "next-mdx-remote/rsc";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
@@ -20,7 +20,7 @@ import { DataUnavailable } from "@/components/ui/data-unavailable";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { Pager } from "@/components/ui/pager";
 import { alternates } from "@/lib/alternates";
-import { pageHref, pageSlice, parsePage, type PageSlice } from "@/lib/paging";
+import { isPageAddress, pageHref, pageSlice, parsePage, type PageSlice } from "@/lib/paging";
 import { UpdateDays } from "@/components/updates/update-days";
 import { buildActivity } from "@/lib/activity";
 import { PROVIDERS } from "@/lib/providers";
@@ -107,7 +107,7 @@ async function loadStatus(
         .select()
         .from(events)
         .where(past)
-        .orderBy(eventRecencyDesc, desc(events.id))
+        .orderBy(eventRecencyDesc)
         .limit(PAGE_INCIDENTS)
         .offset(slice.offset),
     ]);
@@ -123,8 +123,8 @@ export default async function StatusPage({ params, searchParams }: PageProps) {
   if (!provider) notFound();
 
   const meta = getProviderMeta(provider);
-  const wanted = parsePage((await searchParams).page), status = await loadStatus(meta.statusSource, wanted);
-  if (status && status.slice.page !== wanted) redirect(pageHref(`/${provider}/status`, status.slice.page));
+  const { page } = await searchParams, status = await loadStatus(meta.statusSource, parsePage(page));
+  if (status && !isPageAddress(page, status.slice.page)) redirect(pageHref(`/${provider}/status`, status.slice.page));
   const current = status?.current ?? null;
   const incidents = status?.incidents ?? [];
   const tone = classifyStatus(current?.title);

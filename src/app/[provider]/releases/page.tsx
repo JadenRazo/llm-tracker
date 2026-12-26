@@ -16,7 +16,7 @@ import { RELEASE_NOTE_CHARS, VERSIONS_PER_PAGE, groupByVersion, ladderView, type
 import { releaseRows } from "@/lib/updates-read";
 import { isPrerelease } from "@/lib/version";
 import { alternates } from "@/lib/alternates";
-import { pageHref, pageSlice, parsePage, type PageSlice } from "@/lib/paging";
+import { isPageAddress, pageHref, pageSlice, parsePage, type PageSlice } from "@/lib/paging";
 import { Container } from "@/components/ui/container";
 import { EmptyState } from "@/components/ui/empty-state";
 import { DataUnavailable } from "@/components/ui/data-unavailable";
@@ -84,8 +84,8 @@ export default async function ReleasesPage({ params, searchParams }: PageProps) 
 
   const meta = getProviderMeta(provider);
   const { page, pre } = await searchParams, all = pre === "1", path = `/${provider}/releases`, list = all ? `${path}?pre=1` : path;
-  const wanted = parsePage(page), result = await loadReleases(provider, wanted, all);
-  if (result && result.slice.page !== wanted) redirect(pageHref(list, result.slice.page));
+  const result = await loadReleases(provider, parsePage(page), all);
+  if (result && (!isPageAddress(page, result.slice.page) || (pre !== undefined && !all))) redirect(pageHref(list, result.slice.page));
 
   return (
     <Container>

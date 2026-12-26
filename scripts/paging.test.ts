@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pageHref, pageNumbers, pageSlice, parsePage } from "@/lib/paging";
+import { isPageAddress, pageHref, pageNumbers, pageSlice, parsePage } from "@/lib/paging";
 
 test("only a plain page number is a page", () => {
   assert.equal(parsePage("7"), 7);
   for (const raw of [undefined, "", "0", "-1", "1.5", "2e3", " 2", "02", "all", "9999999", ["2", "3"]]) assert.equal(parsePage(raw), 1, String(raw));
+  assert.deepEqual([isPageAddress(undefined, 1), isPageAddress("1", 1), isPageAddress("2", 2), isPageAddress("02", 2), isPageAddress(["2", "2"], 2)], [true, false, true, false, false]);
 });
 
 test("every row is on exactly one page, also when a link points past the end", () => {
