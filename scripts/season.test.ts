@@ -4,7 +4,7 @@ import { test } from "node:test";
 import type { ListedModel } from "@/lib/model-catalog";
 import { byYear, dayOf, landmarks, timeline } from "@/lib/model-timeline";
 import type { Provider } from "@/lib/providers";
-import { COMPACT, SPANS, WIDE, dayAt, openDays, season, seasonDays, seasonPlot, snap, spanFrom, spanHref } from "@/lib/season";
+import { COMPACT, GROWTH, SPANS, WIDE, dayAt, growsAt, openDays, season, seasonDays, seasonPlot, snap, spanFrom, spanHref } from "@/lib/season";
 import { modelLabs } from "@/lib/season-read";
 
 const css = (file: string) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -113,4 +113,21 @@ test("90 days count the tool's releases once each and leave older ones out", () 
   assert.deepEqual(days.labs[0].steps.map((step) => step.name), ["1.0.1", "2.0.1"]);
   assert.deepEqual(seasonDays(days).labs[0].steps.map((step) => step.v), [1, 90]);
   assert.deepEqual(seasonDays(days).labs[0].rings, [{ v: 90, name: "M", id: "m" }]);
+});
+
+test("each leaf opens when the growing stems reach it, by the easing the style sheet uses", () => {
+  const sheet = css("src/components/season/season.css");
+  assert.ok(sheet.includes(`season-grow 2600ms cubic-bezier(${GROWTH.map((n) => String(n).replace(/^0/, "")).join(", ")}) 150ms backwards`));
+  assert.ok(sheet.includes("calc(150ms + var(--when) * 2600ms) backwards"));
+  assert.deepEqual([growsAt(0), growsAt(1)], [0, 1]);
+  assert.equal(growsAt(0.51875), 0.369); // the curve halfway, by hand: x 0.36875, y 0.51875
+  for (let t = 0; t < 1; t += 0.05) assert.ok(growsAt(t + 0.05) >= growsAt(t));
+});
+
+test("no mark is waiting for a script: before it opens it is not drawn, and after it the plain rules hold", () => {
+  const sheet = css("src/components/season/season.css");
+  assert.match(sheet, /@keyframes season-open \{ from \{ scale: 0; \} \}/);
+  assert.match(sheet, /@keyframes season-name \{ from \{ opacity: 0; \} \}/);
+  // Colours come from flat provider tones, never from a filter or a blend that could be missing on a first paint.
+  assert.doesNotMatch(sheet, /filter:|mix-blend-mode|brightness\(|gradient\(/);
 });

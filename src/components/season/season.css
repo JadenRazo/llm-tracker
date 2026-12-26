@@ -1,7 +1,11 @@
 /* The growing chart. One number, --t, says how much of the season has passed: the
-   entrance animates it once and the slider sets it by hand. Plain colours only. */
+   slider sets it by hand for the whole drawing. The entrance animates it for the
+   stems alone, and every leaf and name opens by itself when they reach it (--when),
+   so that a frame restyles a few marks and not all of them. Plain colours only. */
 @property --t { syntax: "<number>"; inherits: true; initial-value: 1; }
 @keyframes season-grow { from { --t: 0; } to { --t: 1; } }
+@keyframes season-open { from { scale: 0; } }
+@keyframes season-name { from { opacity: 0; } }
 
 .season-hero { padding: 8px 0 72px; }
 .season-hero-words { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 14px 40px; margin-bottom: 4px; }
@@ -20,9 +24,7 @@
 @keyframes season-wait { 50% { opacity: .45; } }
 .season-spans [data-pending] { animation: season-wait 900ms ease-in-out 150ms infinite; }
 
-/* motion-ok: the drawing itself, once, and nothing waits for it */
-.season { --t: 1; position: relative; margin: 0; animation-name: season-grow; animation-duration: 2600ms; animation-timing-function: cubic-bezier(.35, .05, .3, 1); animation-delay: 150ms; animation-fill-mode: backwards; }
-.season[data-held] { animation-name: none; }
+.season { --t: 1; position: relative; margin: 0; }
 /* A drag across the drawing used to select every name in it, each in a bright box that stayed until the next click. */
 .season-plot { position: relative; width: 100%; container-type: inline-size; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
 .season-plot.is-compact { display: none; }
@@ -30,18 +32,24 @@
 /* The stems are cut at today's place, so their tips move as they grow. The cut is
    the edge of a box, not a clip-path: that one is prepared for 75 ms on a first visit. */
 .season-stems { position: absolute; top: -8px; bottom: -8px; left: 0; width: calc(var(--x0) + var(--t) * (var(--x1) - var(--x0))); overflow: hidden; }
+/* motion-ok: the drawing itself, once, and nothing waits for it */
+.season-stems { animation: season-grow 2600ms cubic-bezier(.35, .05, .3, 1) 150ms backwards; }
 .season-stems svg { position: absolute; top: 8px; left: 0; width: 100cqw; height: calc(100% - 16px); }
 .is-all .season-stems path { stroke-width: 2; }
 .season-stems path { fill: none; stroke: var(--provider-accent); stroke-width: 2.4; stroke-linecap: round; }
 .season-parts { position: relative; }
-/* While the season grows, a part opens over a 26th of it. Set by hand, the parts of the chosen day stand open at once. */
-.season-leaf, .season-bud { transform-origin: 0 0; scale: clamp(0, (var(--t) - var(--at)) * var(--open, 26) + var(--lead, var(--t)), 1); }
-.season[data-held] { --lead: .5; --open: calc(var(--days) * 100); }
+/* motion-ok: each part of the drawing once, as the stems reach it */
+.season-leaf, .season-bud, .season-lead, .season-parts text { transform-origin: 0 0; animation: season-open 260ms cubic-bezier(.2, .7, .3, 1) calc(150ms + var(--when) * 2600ms) backwards; }
 .season-leaf { fill: var(--provider-accent); }
 .season-bud { fill: var(--color-background); stroke: var(--provider-accent); stroke-width: 2.6; }
-.season-lead { fill: none; stroke: var(--color-text-muted); stroke-width: 1; opacity: clamp(0, (var(--t) - var(--at)) * var(--open, 18) + var(--lead, var(--t)), .55); }
-.season-parts text { fill: var(--color-text-secondary); font: 500 12.5px/1 var(--font-sans); text-anchor: middle; paint-order: stroke; stroke: var(--color-background); stroke-width: 5px; stroke-linejoin: round; opacity: clamp(0, (var(--t) - var(--at)) * var(--open, 18) + var(--lead, var(--t)), 1); }
+.season-lead { fill: none; stroke: var(--color-text-muted); stroke-width: 1; opacity: .55; animation-name: season-name; }
+.season-parts text { fill: var(--color-text-secondary); font: 500 12.5px/1 var(--font-sans); text-anchor: middle; paint-order: stroke; stroke: var(--color-background); stroke-width: 5px; stroke-linejoin: round; animation-name: season-name; }
 .season-parts text.is-flagship { fill: var(--color-text-primary); font-weight: 600; font-size: 13.5px; }
+/* Set by hand, nothing grows: what was released by the chosen day stands open, the rest is not there yet. */
+.season[data-held] :is(.season-stems, .season-leaf, .season-bud, .season-lead, text) { animation-name: none; }
+.season[data-held] :is(.season-leaf, .season-bud) { scale: clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, 1); }
+.season[data-held] .season-lead { opacity: clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, .55); }
+.season[data-held] .season-parts text { opacity: clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, 1); }
 
 .season-ends { position: absolute; inset: 0 0 0 calc(var(--x1) + 14px); margin: 0; padding: 0; list-style: none; pointer-events: none; }
 .season-ends li { position: absolute; left: 0; translate: 0 -50%; }
@@ -94,5 +102,6 @@
 /* Without movement the finished picture fades in; dragging the slider still works. */
 @keyframes season-show { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .season { animation-name: season-show; animation-duration: 200ms; animation-delay: 0ms; }
+  .season { animation: season-show 200ms ease-out; }
+  .season :is(.season-stems, .season-leaf, .season-bud, .season-lead, text) { animation-name: none; }
 }

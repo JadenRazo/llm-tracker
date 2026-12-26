@@ -113,6 +113,19 @@ const monthName = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "
 type Box = { x: number; y: number; w: number; h: number };
 const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 
+/** How the drawing grows: the easing of its stems, as in season.css. */
+export const GROWTH = [0.35, 0.05, 0.3, 1] as const;
+/**
+ * The moment, as a share of the growth, at which the stems pass a place on the ground. Each leaf and name then opens by
+ * itself, with a delay. Following the stems' own number instead would restyle every one of them on every frame.
+ */
+export function growsAt(place: number): number {
+  const [x1, y1, x2, y2] = GROWTH, curve = (a: number, b: number, u: number) => 3 * a * u * (1 - u) ** 2 + 3 * b * u ** 2 * (1 - u) + u ** 3;
+  let low = 0, high = 1;
+  for (let i = 0; i < 24; i++) { const u = (low + high) / 2; if (curve(y1, y2, u) < place) low = u; else high = u; }
+  return Number(curve(x1, x2, high).toFixed(3));
+}
+
 /** How the drawing is cut for each span. A longer one has more counts, so its curve gets more points and its leaves are smaller. */
 const DRAWN = { days: { knots: 15, tightKnots: 15 }, year: { knots: 26, tightKnots: 26 }, all: { knots: 60, tightKnots: 36 } } as const;
 /** Leaves that open on the same day fan out from one point. */
