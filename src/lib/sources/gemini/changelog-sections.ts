@@ -7,16 +7,22 @@ const PAGE = `${ORIGIN}/docs/changelog`;
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 
 // "## May 7, 2026", later "## December 18, 2026 {#12-18-2026}", and once "## December 13 2023 {#12-13-23}".
-const HEADING = new RegExp(`^##\\s+((${MONTHS.join("|")})\\s+(\\d{1,2}),?\\s+(\\d{4}))\\s*(?:\\{#([^}\\s]+)\\})?\\s*$`, "i");
+const HEADING = new RegExp(`^ {0,3}##\\s+((${MONTHS.join("|")})\\s+(\\d{1,2}),?\\s+(\\d{4}))\\s*(?:\\{#([^}\\s]+)\\})?\\s*$`, "i");
 
 // The start of any heading. "##May 7" without its space is a slip of the same kind; "#7" is text.
 const ANY_HEADING = /^ {0,3}(?:(#(?=\s)|#{2,6})|<h([1-6])\b)/i;
-const DATE_WORDS = new RegExp(`\\b(?:${MONTHS.map((month) => `${month}|${month.slice(0, 3)}`).join("|")}|sept|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|20\\d\\d|\\d{1,2}(?:st|nd|rd|th)?)\\b`, "gi");
+// A line of text with a line of "-" or "=" right under it is a heading too. Under a point of a list, that line is a rule.
+const UNDERLINE = /^ {0,3}(?:-+|=+)\s*$/, TEXT = /^ {0,3}(?!(?:[-*+]|\d+[.)])\s|[#>|])\S/;
+/** The marks that open or close a block of code, and what follows them. */
+const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 
-/** "28 Feb 2026", "2026-02-28": a heading of nothing but a date, which "2.0" is not. */
-function isOnlyDate(heading: string): boolean {
-  const words = heading.replace(/<[^>]*>|\{[^}]*\}/g, " ");
-  return /[a-z]|20\d\d/i.test(words) && !/[\p{L}\p{N}]/u.test(words.replace(DATE_WORDS, " "));
+const DATE_WORD = new RegExp(`^(?:${MONTHS.map((month) => `${month}|${month.slice(0, 3)}`).join("|")}|sept|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|20\\d\\d|\\d{1,2}(?:st|nd|rd|th)?)$`, "i");
+
+/** "2026-02-28: changes", "28 Feb": a heading that begins with a day or is nothing but a date, which "2.0" is not. */
+function startsWithDate(heading: string): boolean {
+  const words = heading.replace(/<[^>]*>|\{[^}]*\}/g, " ").match(/[\p{L}\p{N}]+/gu) ?? [], end = words.findIndex((word) => !DATE_WORD.test(word));
+  const date = end < 0 ? words : words.slice(0, end);
+  return /[a-z]|20\d\d/i.test(date.join(" ")) && (end < 0 || (date.length > 1 && date.some((word) => /^\d{1,2}(?!\d)/.test(word))));
 }
 
 export interface ChangelogSection {
@@ -39,7 +45,7 @@ const plainHeadline = (text: string) =>
     .replace(/[:.\s]+$/, "")
     .trim();
 
-const unreadable = (line: string) => new Error(`Gemini API changelog: cannot read the heading "${line.trim().slice(0, 80)}", so nothing of the page was stored`);
+const unreadable = (line: string, what = "read the heading") => new Error(`Gemini API changelog: cannot ${what} "${line.trim().slice(0, 80)}", so nothing of the page was stored`);
 
 function titleOf(body: string, dateLabel: string): string {
   const named = [...body.matchAll(/^[*-]\s+\*\*([\s\S]+?)\*\*/gm)].map((match) => plainHeadline(match[1]!)).filter(Boolean);
@@ -50,28 +56,37 @@ function titleOf(body: string, dateLabel: string): string {
 /**
  * The days of the page. It throws on a heading it cannot read, and nothing of the page is stored: read as text, such a
  * heading would put its news under the day above it. That is any other heading of the days' level or above, except the
- * title of the page, and a lower one that is only a date.
+ * title of the page, and a lower one that begins with a date. In a block of code nothing is a heading.
  */
 export function parseChangelog(md: string): ChangelogSection[] {
   const found: Array<{ label: string; day: Date; anchor?: string; lines: string[] }> = [];
-  let current: (typeof found)[number] | undefined, code = false;
+  let current: (typeof found)[number] | undefined, code: { marks: string; line: string } | null = null, above = "";
   for (const line of md.split(/\r?\n/)) {
-    const heading = HEADING.exec(line.trim());
+    const [, marks = "", rest = ""] = FENCE.exec(line) ?? [], under = above;
+    above = line;
+    if (code || (marks && !(marks[0] === "`" && rest.includes("`")))) {
+      if (!code) code = { marks, line };
+      else if (marks.startsWith(code.marks) && !rest.trim()) code = null;
+      above = "";
+      current?.lines.push(line);
+      continue;
+    }
+    const heading = HEADING.exec(line);
     if (heading) {
       const month = MONTHS.indexOf(heading[2]!.toLowerCase()), day = new Date(Date.UTC(Number(heading[4]), month, Number(heading[3])));
       // 29 February of a common year would become 1 March.
       if (day.getUTCMonth() !== month) throw unreadable(line);
       current = found.find((section) => section.day.getTime() === day.getTime());
       if (!current) found.push((current = { label: heading[1]!.replace(/\s+/g, " "), day, anchor: heading[5], lines: [] }));
-      code = false;
       continue;
     }
-    if (/^\s*(?:`{3,}[^`]*|~{3,}.*)$/.test(line)) code = !code;
-    const [, marks, tag] = ANY_HEADING.exec(line) ?? [], level = marks?.length ?? Number(tag);
-    // In a block of code, "# install" is a comment.
-    if (level && (isOnlyDate(line) || (!code && (level === 2 || (level === 1 && current))))) throw unreadable(line);
+    // Before the first day, an underlined line is the title of the page or stands in its front matter.
+    const underlined = UNDERLINE.test(line) && TEXT.test(under), [, hashes, tag] = ANY_HEADING.exec(line) ?? [];
+    const text = underlined ? under : line, level = underlined ? 1 : hashes?.length ?? Number(tag);
+    if (level && (level === 2 || (level === 1 && current) || startsWithDate(text))) throw unreadable(text);
     current?.lines.push(line);
   }
+  if (code) throw unreadable(code.line, "find the end of the code");
   return found.flatMap(({ label, day, anchor, lines }) => {
     // The page links to its own site without the address, which leads nowhere from here.
     const body = lines.join("\n").trim().replace(/\]\(\/(?!\/)/g, `](${ORIGIN}/`);

@@ -61,26 +61,31 @@ const page = (heading: string) => `# Release notes\n\n${heading}\n\n- First\n\n#
 
 test("a heading that cannot be read refuses the page, so that no day takes the news of another", () => {
   for (const heading of ["## 2026-02-28", "## Feb 28, 2026", "## February 28th, 2026", "## February 28, 2026 (updated)", "## February 28", "## Earlier", "##2026-02-28",
-    "### February 28, 2026", "### 28 Feb 2026 {#02-28-2026}", "#### Sat, 2026-02-28", "<h2 id=\"02-28-2026\">February 28, 2026</h2>", "<h3>Feb 28, 2026</h3>"])
+    "### February 28, 2026", "### 28 Feb 2026 {#02-28-2026}", "#### Sat, 2026-02-28", "<h2 id=\"02-28-2026\">February 28, 2026</h2>", "<h3>Feb 28, 2026</h3>",
+    "### 2026-02-28 — Changes", "### February 28: changes", "#### **28 Feb 2026** (late)", "###### Sat, February 28th and before", "<h3>Feb 28, 2026, part two</h3>"])
     assert.throws(() => parseChangelog(page(heading)), (error: Error) => error.message.includes("cannot read the heading") && error.message.includes(heading), heading);
   // After the first day, a heading of the page's own level ends that day's news.
   assert.throws(() => parseChangelog("## March 1, 2026\n\n- Second\n\n# Older releases\n\n- Third\n"), /cannot read the heading "# Older releases"/);
+  // An underlined line is a heading as well.
+  for (const line of ["-", "-----------------", "=================", "  ---  "]) for (const text of ["February 28, 2026", "2026-02-28: changes", "Older releases"])
+    assert.throws(() => parseChangelog(`## March 1, 2026\n\n- First\n\n${text}\n${line}\n\n- Second\n`), new RegExp(`cannot read the heading "${text}"`), text + line);
+  assert.throws(() => parseChangelog("February 28, 2026\n---\n\n- First\n\n## February 1, 2026\n\n- Second\n"), /cannot read the heading "February 28, 2026"/);
 });
 
 test("a day that does not exist is refused, not moved to another", () => {
   for (const day of ["February 29, 2026", "February 30, 2024", "April 31, 2026", "March 0, 2026", "May 99, 2026"]) assert.throws(() => parseChangelog(page(`## ${day}`)), new RegExp(`cannot read the heading "## ${day}"`), day);
+  assert.equal(parseChangelog("---\ntitle: Release notes\n---\n\nRelease notes\n=============\n\n## May 7, 2026\n\n- One\n").length, 1);
   assert.equal(parseChangelog("## February 29, 2024\n\n- Leap\n")[0]?.id, "2024-02-29");
 });
 
 test("headings within a day, and comments in its code, stay in its text", () => {
-  const body = "### Shutdown on January 12, 2027\n\n- One\n\n#### Version 2.0\n\n```sh\n# install\nnpm i\n```\n\n    # indented code\n\n#### Decision";
+  const body = ["### Shutdown on January 12, 2027", "- One\n---", "---", "#### Version 2.0", "### 2.0 Flash", "### 2026 prices", "### January 2027 shutdowns", "```sh\n# install\nnpm i\n```", "    # indented code\n    ## April 5, 2026", "#### Decision",
+    "```md\n## April 5, 2026\n### 2026-02-28\nFebruary 28, 2026\n---\n~~~\n```", "    ~~~~\n    ~~~\n## Earlier\n    ~~~~~"].join("\n\n");
   assert.deepEqual(parseChangelog(`## March 1, 2026\n\n${body}\n\n## February 28, 2026\n\n- Two\n`).map((s) => [s.id, s.body]), [["2026-03-01", body], ["2026-02-28", "- Two"]]);
   // A line that is one piece of code opens no block.
   assert.throws(() => parseChangelog("## March 1, 2026\n\n```npm i``` installs it.\n\n## Earlier\n\n- Two\n"), /cannot read the heading "## Earlier"/);
-  // A block of code that is never closed does not swallow the days behind it.
-  const open = "## March 1, 2026\n\n```sh\nnpm i\n\n";
-  assert.equal(parseChangelog(`${open}## February 28, 2026\n\n- Two\n`).length, 2);
-  assert.throws(() => parseChangelog(`${open}## 2026-02-28\n\n- Two\n`), /cannot read the heading/);
+  // A block of code that is never closed would swallow the days behind it.
+  assert.throws(() => parseChangelog("## March 1, 2026\n\n```sh\nnpm i\n\n## February 28, 2026\n\n- Two\n"), /cannot find the end of the code/);
 });
 
 test("a day that is on the page twice is one entry with all of its news", () => {
