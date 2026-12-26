@@ -5,7 +5,7 @@ import { events } from "@/lib/db/schema";
 import { getProviderMeta } from "@/lib/provider-meta";
 import { PROVIDERS } from "@/lib/providers";
 import type { ProviderLineup } from "@/lib/lineup/read";
-import { dayOf, landmarks, type Timeline } from "./model-timeline";
+import { counts, dayOf, landmarks, type Timeline } from "./model-timeline";
 import { getTimeline } from "./model-timeline-read";
 import { season, SEASON_DAYS, type Season, type SeasonLab, type SpanKey } from "./season";
 
@@ -21,7 +21,7 @@ export async function readSeason(span: SpanKey, lineups: ProviderLineup[] | null
 export function modelLabs({ models }: Timeline, lineups: ProviderLineup[], now: Date): SeasonLab[] {
   const today = now.toISOString().slice(0, 10), flagships = new Set(lineups.flatMap((lineup) => lineup.entries.filter((entry) => entry.flagship).map((entry) => entry.model.id)));
   return PROVIDERS.map((provider) => {
-    const own = models.filter((model) => model.provider === provider && !model.announced), named = landmarks(own);
+    const own = models.filter((model) => model.provider === provider && counts(model)), named = landmarks(own);
     return {
       provider, label: getProviderMeta(provider).label,
       steps: own.map((model) => ({ id: model.id, name: model.name, at: `${dayOf(model.on, today)}T12:00:00.000Z`, ...(model.on.length === 7 && { month: true as const }) })),

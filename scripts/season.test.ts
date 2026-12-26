@@ -33,6 +33,7 @@ const NOW = new Date("2026-12-26T09:30:00Z"), TODAY = "2026-12-26";
 const listed = (id: string, provider: Provider, displayName: string, releasedOn: string | null, status: string | null = null): ListedModel => ({ id, provider, displayName, releasedOn, status, capabilities: null, firstSeenAt: null, contextWindow: null, available: true, apiId: id });
 const LISTED = [
   listed("one", "openai", "GPT-1", "2018-06-11"), listed("three", "openai", "GPT-3 (davinci)", "2020-06-11"), listed("four-32k", "openai", "GPT-4 32K", "2023-03-14"), listed("four", "openai", "GPT-4", "2023-03-14"),
+  { ...listed("seven-latest", "openai", "GPT-7 Latest", "2026-06-01", "Alias of four"), aliasOf: "four" },
   listed("image", "openai", "GPT-Image-7", "2024-01-01"), listed("next", "openai", "GPT-Next", "2026-12-21", "Announced"), listed("four-1", "openai", "GPT-4.1", "2026-10-02"),
   listed("opus", "claude", "Claude 3 Opus", "2024-03-04"), listed("opus-4", "claude", "Claude Opus 4", "2025-05-22", "Retired Jan 5, 2026"), listed("late", "claude", "Claude 9", "2027-01-01"),
   listed("live", "gemini", "Gemini 3.5 Live", "2026-06"), listed("this-month", "gemini", "Gemini 4", "2026-12"), listed("twin-a", "gemini", "Twin", "2026-05-07"), listed("twin-b", "gemini", "Twin", "2026-03-03"), listed("no-date", "gemini", "Undated", null),
@@ -54,8 +55,8 @@ test("years run without a gap and count only what was released", () => {
   const years = byYear(KNOWN.models, 2026);
   assert.deepEqual(years.map((year) => year.year), [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018]);
   assert.equal(years.find((year) => year.year === 2021)!.count, 0);
-  assert.equal(years[0].count, 5, "the announced model is listed, not counted");
-  assert.equal(years[0].days.flatMap((day) => day.models).length, 6);
+  assert.equal(years[0].count, 5, "the announced model and the alias are listed, not counted");
+  assert.equal(years[0].days.flatMap((day) => day.models).length, 7);
 });
 
 test("landmarks are the first model of each number, found in the names", () => {
@@ -76,7 +77,7 @@ test("a year holds 365 days up to today, and everything starts with the year of 
   assert.deepEqual([year.from, year.to, year.days], ["2025-12-27T00:00:00.000Z", "2026-12-27T00:00:00.000Z", 365]);
   assert.equal(all.from, "2018-01-01T00:00:00.000Z");
   assert.deepEqual(year.labs.map((one) => one.steps.length), [0, 1, 4]);
-  assert.deepEqual(all.labs.map((one) => one.steps.length), [2, 6, 4], "an announced and an undated model lift no stem");
+  assert.deepEqual(all.labs.map((one) => one.steps.length), [2, 6, 4], "an announced model, an alias and an undated model lift no stem");
 });
 
 test("the slider counts a model from its own day on, and the last day is today", () => {

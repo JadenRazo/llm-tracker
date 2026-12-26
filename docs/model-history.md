@@ -56,6 +56,12 @@ benchmark matcher also reads those IDs; see [benchmarks](benchmarks.md).
   shutdown is another model and gets its own entry.
 - `access`: who can use the model, when that is not everyone with an API account. A
   few words, shown on the model's page and on Compare; `note` may say more.
+- `aliasOf`: the provider's own page says that this ID only leads to another model,
+  which is on record itself ("An alias for …", or the same version behind both
+  IDs). Use it when the provider lists the ID as a row of its own; any other
+  second ID goes in `aliases`. Such an entry keeps its row and its page, is marked
+  "Alias of …", and is not counted as a model anywhere. An ID with a version of
+  its own, such as `chat-latest`, is a model and has no `aliasOf`.
 - `apiId`: the ID the API takes, when the catalog's ID is only the address of the
   provider's page. It is shown and copied in place of the catalog's.
 - `name`: only for a model the catalog does not have. Such an entry needs
@@ -69,18 +75,38 @@ Leave out what cannot be sourced. A catalog model without a recorded release
 shows the day it was first tracked; `UNDATED` in
 `scripts/model-history.test.ts` lists the known ones.
 
-Left out on purpose:
+Left out on purpose. The bold words are the ones `/history` shows: they are
+`LEFT_OUT` in `src/lib/model-timeline.ts`, and a test compares the two lists.
 
-- numbered or dated versions of a model already listed, except those recorded as
-  its aliases, and the Claude 1.x versions between
-  Claude 1 and Claude 2;
-- the smaller GPT-3 models (`ada`, `babbage`, `curie` and their text versions);
-- PaLM, Imagen, Veo and embedding models from before the catalog. DALL·E 2 and 3
-  and Gemini 2.5 Flash Image are included;
-- experimental Gemini IDs, except 2.0 Pro and 2.0 Flash Thinking;
-- Gemini Deep Think, Decision, Robotics, Lyria 3 and the Gemini 2.5 speech and
-  native-audio models;
-- models offered only to selected partners without a public page.
+- **dated copies, most previews and special set-ups of a model already listed**:
+  numbered or dated versions, except those recorded as aliases; previews that
+  became a stable model, which `note` describes, except the three Gemini previews
+  the catalog holds; the `-healthcare` and `-law` versions, `ft-o4-mini` and
+  `gemini-3.1-pro-preview-customtools`;
+- **IDs whose lab gives no release date, such as claude-1.3 and gpt-5-search-api**:
+  also Claude 1.1, 1.2 and Instant 1.1. A catalog model without a date is on
+  record, and `/history` names it below its list;
+- **the smaller sizes of GPT-3, Gemma and OpenAI’s first embedding models, and the
+  special versions of Gemma**: `ada`, `babbage`, `curie` and their text versions;
+  the largest size of each embedding family is included, one entry for a pair of
+  document and query models; CodeGemma, PaliGemma, MedGemma, EmbeddingGemma and
+  the other models built on Gemma;
+- **Google’s other models from before Gemini or outside its API, such as PaLM and
+  Imagen 2**: also `embedding-gecko-001`, Veo 1 and Gemini Deep Think. Imagen, Veo
+  and Lyria are included from the version that opened in the Gemini API;
+- **most experimental Gemini versions**: only 2.0 Pro and 2.0 Flash Thinking are
+  included, because neither became a stable model;
+- **agents, such as Google’s Deep Research**: also Antigravity. `o3-deep-research`
+  and `o4-mini-deep-research` are models of their own and are included;
+- **models made for a lab’s own apps, such as GPT-5.3-Codex-Spark**: also
+  `gpt-5-codex-mini`, which the API changelog never lists;
+- **research projects other than GPT-1 and GPT-2, such as the first DALL·E of
+  2021**: also CLIP and Jukebox. Open weights that OpenAI or Google released for
+  developers are included, with `access` saying so;
+- **models given only to selected partners without a public page**.
+
+A year without a release shows 0 on the page. No year does today: the only model
+of 2021 is Codex, which opened in a private beta that August.
 
 ## Where it is drawn
 
@@ -89,7 +115,9 @@ chart draws the same list over one year (`/?span=year`) and over everything on
 record (`/?span=all`): one leaf per model, and a stem that rises by one for each.
 Its first view, 90 days, counts something else: releases of the coding tools.
 
-- A model that was only announced is listed as such and never counted.
+- A model that was only announced is listed as such and never counted. Neither is
+  an entry with `aliasOf`. `counts()` is the one rule for every total, bar, stem
+  and ring.
 - A date with only a month stands at the end of that month, because only then is
   the model certain to be out, and the page says that the day was not published.
 - The named rings are the first model of every new number of a lab ("GPT-4",

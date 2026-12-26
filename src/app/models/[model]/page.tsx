@@ -110,6 +110,7 @@ function CatalogProfile({ model, entry, pick, listed, storedUrl }: { model: Cata
   const specs: [string, string][] = [
     ...row("Model ID", apiId ?? "No published API ID"),
     ...row("Also called", otherIds.join(", ")),
+    ...row("Alias of", entry?.aliasOf),
     ["Context window", formatContext(context)],
     ["Maximum output", formatContext(longest)],
     ...row("API access", entry?.access),

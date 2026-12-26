@@ -34,6 +34,12 @@ const entrySchema = z.object({
   name: z.string().min(1).max(100).optional(),
   /** Other IDs the provider gave the same model. */
   aliases: z.array(modelId).optional(),
+  /**
+   * The provider says that this ID is only another way to reach that model,
+   * which is on record itself. Such an entry has its own row and page, because
+   * the provider lists the ID, but it is no model and is never counted as one.
+   */
+  aliasOf: modelId.optional(),
   /** The ID the provider's API takes, when the catalog's `id` is only the address of the provider's page. One of the aliases. */
   apiId: modelId.optional(),
   /** False for a model that was never offered through the provider's API. */
@@ -73,6 +79,7 @@ const entrySchema = z.object({
 }).strict()
   .refine((m) => !m.name || m.released, "a model that stands alone needs a release date")
   .refine((m) => !m.undated || !(m.retired || m.earliestShutdown || (m.undated === "deprecated" && m.deprecated)), "undated contradicts a recorded date")
+  .refine((m) => !m.aliasOf || ![m.id, ...(m.aliases ?? [])].includes(m.aliasOf), "an alias points at another model")
   .refine((m) => !m.apiId || (m.idPublished && m.inApi && m.aliases?.includes(m.apiId)), "apiId has to be one of the aliases of a published model")
   .refine((m) => !m.retired || !m.earliestShutdown, "a shutdown date is either fixed or the earliest possible");
 
@@ -176,6 +183,9 @@ export function lifecycleLabel({ stage, on }: Lifecycle): string | null {
   if (!on) return stage === "deprecated" ? "Deprecated" : null;
   return `${stage === "retired" ? "Retired" : stage === "retiring" ? "Shuts down" : "Deprecated"} ${formatDay(on)}`;
 }
+
+/** What a list says beside an ID that only points at another model: "Alias of gpt-5.6-sol, deprecated". */
+const aliasLabel = (aliasOf: string, state: string | null): string => `Alias of ${aliasOf}${state ? `, ${state[0].toLowerCase()}${state.slice(1)}` : ""}`;
 
 /** The recorded standard price on `today`, or null when none is recorded. `since` is the day an announced change took effect. */
 export function recordedPrice(entry: ModelHistory, today: string): { input: number; output: number; since: string | null } | null {
@@ -292,18 +302,19 @@ export function withRecordedEnd<T extends ProfileView>(view: T, today: string, e
 export function catalogListing(provider: Provider, rows: readonly Model[], stated: ReadonlyMap<string, string>, today: string): ListedModel[] {
   // The list has one date column, so a day that was only an announcement says so beside it.
   const announced = (entry: ModelHistory) => (releaseWord(entry, today) === "Announced" ? "Announced" : null);
+  const named = (entry: ModelHistory | null, status: string | null) => (entry?.aliasOf ? { aliasOf: entry.aliasOf, status: aliasLabel(entry.aliasOf, status) } : { status });
   const polled = rows.map((row): ListedModel => {
     const entry = historyFor(row.id, provider), state = entry && lifecycle(entry, today), releasedOn = stated.get(row.id);
     return {
       id: row.id, provider: row.provider, displayName: row.displayName, capabilities: row.capabilities, firstSeenAt: row.firstSeenAt,
       contextWindow: row.contextWindow ?? entry?.context ?? null,
       releasedOn: releasedOn ?? entry?.released ?? null,
-      available: state?.available ?? true, apiId: publishedId(row.id, entry, true), status: state && (lifecycleLabel(state) ?? (releasedOn ? null : announced(entry))),
+      available: state?.available ?? true, apiId: publishedId(row.id, entry, true), ...named(entry, state && (lifecycleLabel(state) ?? (releasedOn ? null : announced(entry)))),
     };
   });
   const absent = absentModels(rows.map((row) => ({ id: row.id, name: row.displayName || row.id }))).filter((entry) => entry.provider === provider);
   return [...polled, ...absent.map((entry): ListedModel => {
     const state = lifecycle(entry, today), only = announced(entry);
-    return { id: entry.id, provider, displayName: entry.name, capabilities: null, firstSeenAt: null, contextWindow: entry.context, releasedOn: entry.released, available: state.available && !only, apiId: publishedId(entry.id, entry, false), status: lifecycleLabel(state) ?? only };
+    return { id: entry.id, provider, displayName: entry.name, capabilities: null, firstSeenAt: null, contextWindow: entry.context, releasedOn: entry.released, available: state.available && !only, apiId: publishedId(entry.id, entry, false), ...named(entry, lifecycleLabel(state) ?? only) };
   })];
 }

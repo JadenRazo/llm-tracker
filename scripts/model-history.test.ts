@@ -17,6 +17,7 @@ import { comparisonRows, differingRows, type ModelView } from "@/lib/lineup/view
 import { selectModels } from "@/lib/model-catalog";
 import { CATALOG_MODEL_ID } from "@/lib/model-directory";
 import { HISTORY_FILES, MODEL_HISTORY, absentModels, catalogListing, formatRelease, historyFileSchema, historyFor, lifecycle, lifecycleLabel, loadHistory, pageIdFor, pagePrice, publishedId, recordedPrice, recordedSources, recordedView, releaseWord, withRecordedEnd, type ModelHistory } from "@/lib/model-history";
+import { LEFT_OUT, byYear, counts, landmarks, timeline } from "@/lib/model-timeline";
 import { PROVIDERS } from "@/lib/providers";
 
 // Every model the live catalog listed on the day the history was recorded.
@@ -138,9 +139,10 @@ test("an entry that contradicts itself is refused, and one bad file never breaks
   assert.equal(loadHistory(file({ checkedOn: "2027-01-01" }))[0].checkedOn, "2027-01-01");
   assert.equal(loadHistory(file({ name: "GPT-1", inApi: false }))[0].idPublished, false);
   const error = t.mock.method(console, "error", () => {});
-  const bad = [{ released: "2024-02-30" }, { released: undefined, name: "No date" }, { retired: "2027-01-01", undated: "ended" }, { deprecated: "2026-01-01", undated: "deprecated" }, { retired: "2027-01-01", earliestShutdown: "2027-01-01" }, { surprise: 1 },
+  const bad = [{ released: "2024-02-30" }, { released: undefined, name: "No date" }, { retired: "2027-01-01", undated: "ended" }, { deprecated: "2026-01-01", undated: "deprecated" }, { retired: "2027-01-01", earliestShutdown: "2027-01-01" }, { surprise: 1 }, { aliasOf: "example" }, { aliasOf: "example-1", aliases: ["example-1"] },
     { apiId: "example-1" }, { apiId: "example-1", aliases: ["example-2"] }, { apiId: "example-1", aliases: ["example-1"], idPublished: false }, { apiId: "example-1", aliases: ["example-1"], inApi: false }];
   assert.equal(loadHistory(file({ apiId: "example-1", aliases: ["example-1"] }))[0].apiId, "example-1");
+  assert.equal(loadHistory(file({ aliasOf: "example-1" }))[0].aliasOf, "example-1");
   for (const model of bad) assert.deepEqual(loadHistory(file(model)), [], JSON.stringify(model));
   assert.equal(error.mock.callCount(), bad.length);
 });
@@ -225,6 +227,48 @@ test("the listing keeps polled values, fills only gaps, and prefers the lineup's
     assert.equal(listing.length, rows.length + MODEL_HISTORY.filter((m) => m.provider === provider && m.name).length);
     assert.ok(listing.every((m) => m.provider === provider));
   }
+});
+
+/** Every model as /history and the home chart get it, from the saved catalog and the real files. */
+const listings = PROVIDERS.flatMap((provider) => catalogListing(provider, catalog.filter((m) => m.provider === provider).map((m) => row({ id: m.id, displayName: m.name, provider })), new Map(), today));
+
+test("an ID that only points at another model is listed and marked, and counted nowhere", () => {
+  const aliases = MODEL_HISTORY.filter((m) => m.aliasOf);
+  assert.ok(aliases.length > 0);
+  for (const m of aliases) {
+    // It leads to a model that is on record itself, of the same lab, in one step.
+    const target = historyFor(m.aliasOf!, m.provider);
+    assert.ok(target && target.id === m.aliasOf && !target.aliasOf, `${m.id} -> ${m.aliasOf}`);
+    const own = listings.find((one) => one.id === m.id)!;
+    assert.equal(own.aliasOf, m.aliasOf);
+    assert.ok(own.status!.startsWith(`Alias of ${m.aliasOf}`), own.status!);
+  }
+  assert.ok(listings.every((one) => !!one.aliasOf === aliases.some((m) => m.id === one.id)));
+  const { models } = timeline(listings, today), counted = models.filter(counts);
+  assert.equal(models.filter((m) => m.alias).length, aliases.length);
+  assert.equal(counted.length, models.length - aliases.length - models.filter((m) => m.announced).length);
+  assert.equal(byYear(models, 2026).reduce((sum, year) => sum + year.count, 0), counted.length);
+  // The catalog table gives such an ID a row too, and says so beside its total.
+  const table = renderToStaticMarkup(createElement(ModelTable, { models: listings.filter((one) => one.id === aliases[0].id || one.id === aliases[0].aliasOf) }));
+  assert.ok(table.includes("Showing 1 of 1 models and 1 alias<"), table.match(/Showing[^<]*/)?.[0]);
+});
+
+test("the rings of the real list are the numbers each lab reached, one after the other", () => {
+  const { models } = timeline(listings, today);
+  for (const provider of PROVIDERS) {
+    const rings = landmarks(models.filter((m) => m.provider === provider)).map((ring) => ring.name);
+    assert.ok(rings.length >= 4, provider);
+    assert.deepEqual(rings.map((name) => parseInt(name.match(/\d+/)![0], 10)), rings.map((_, i) => i + 1), rings.join(", "));
+  }
+});
+
+test("the page and the document leave out the same groups", () => {
+  const section = readFileSync("docs/model-history.md", "utf8").split("\nLeft out on purpose")[1].split("\n## ")[0];
+  assert.deepEqual([...section.matchAll(/^- \*\*([\s\S]+?)\*\*/gm)].map((match) => match[1].replace(/\s+/g, " ")), [...LEFT_OUT]);
+  assert.equal(section.match(/^- /gm)!.length, LEFT_OUT.length, "a group without its words for the page");
+  assert.match(readFileSync("src/app/history/page.tsx", "utf8"), /Left out on purpose: \{LEFT_OUT\.join\("; "\)\}\./);
+  // An ID named as left out is not on record.
+  for (const id of ["claude-1.3", "gpt-5-search-api", "gpt-5.3-codex-spark"]) { assert.ok(LEFT_OUT.some((group) => group.toLowerCase().includes(id)), id); assert.equal(historyFor(id), null, id); }
 });
 
 test("the table sorts by release, falls back to the first tracked day, and filters by availability", () => {

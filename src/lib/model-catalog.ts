@@ -19,6 +19,8 @@ export interface ListedModel
   apiId: string | null;
   /** "Retired 23 Oct 2026"; null for a model with nothing scheduled. */
   status: string | null;
+  /** The model this ID only points at. Such a row is listed and never counted. */
+  aliasOf?: string;
 }
 
 /** The fields filtering and sorting read; a bare catalog row qualifies. */

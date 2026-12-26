@@ -1,8 +1,9 @@
 // Every model the tracker knows, by release date. Pure: the reading is in
 // model-timeline-read.ts, so the rules here are tested with plain values.
 //
-// A date is never made up. A model without one is counted and listed apart, and
-// a model that was only announced is not counted as released.
+// A date is never made up. A model without one is counted and listed apart. A
+// model that was only announced is listed and not counted as released, and so
+// is an ID that only points at another model.
 
 import type { ListedModel } from "@/lib/model-catalog";
 import { MODEL_HISTORY } from "@/lib/model-history";
@@ -17,7 +18,28 @@ export interface TimelineModel {
   /** "Announced", "Retired Jan 5, 2026"; null when there is nothing to add. */
   status: string | null;
   announced: boolean;
+  /** Only another way to reach a model that is listed itself. */
+  alias: boolean;
 }
+
+/** One rule for every total, bar, stem and ring: what is not a released model of its own is not counted. */
+export const counts = ({ announced, alias }: Pick<TimelineModel, "announced" | "alias">): boolean => !announced && !alias;
+
+/**
+ * What the list leaves out on purpose, in the words the page shows. The same
+ * groups, with the details, are in docs/model-history.md; a test compares them.
+ */
+export const LEFT_OUT: readonly string[] = [
+  "dated copies, most previews and special set-ups of a model already listed",
+  "IDs whose lab gives no release date, such as claude-1.3 and gpt-5-search-api",
+  "the smaller sizes of GPT-3, Gemma and OpenAI’s first embedding models, and the special versions of Gemma",
+  "Google’s other models from before Gemini or outside its API, such as PaLM and Imagen 2",
+  "most experimental Gemini versions",
+  "agents, such as Google’s Deep Research",
+  "models made for a lab’s own apps, such as GPT-5.3-Codex-Spark",
+  "research projects other than GPT-1 and GPT-2, such as the first DALL·E of 2021",
+  "models given only to selected partners without a public page",
+];
 
 export interface Timeline {
   /** Newest first. */
@@ -27,13 +49,13 @@ export interface Timeline {
 }
 
 export function timeline(listings: readonly ListedModel[], today: string): Timeline {
-  const rows = listings.flatMap((model) => (isProvider(model.provider) ? [{ id: model.id, name: model.displayName || model.id, provider: model.provider, on: model.releasedOn, status: model.status, announced: model.status === "Announced" }] : []));
+  const rows = listings.flatMap((model) => (isProvider(model.provider) ? [{ id: model.id, name: model.displayName || model.id, provider: model.provider, on: model.releasedOn, status: model.status, announced: model.status === "Announced", alias: !!model.aliasOf }] : []));
   const repeated = new Set(rows.filter((a, i) => rows.some((b, j) => i !== j && a.name === b.name)).map((row) => row.name));
   const named = rows.map((row) => (repeated.has(row.name) ? { ...row, name: `${row.name} (${row.id})` } : row));
   return {
     models: named.filter((row): row is TimelineModel => !!row.on && row.on <= today)
       .sort((a, b) => dayOf(b.on, today).localeCompare(dayOf(a.on, today)) || PROVIDERS.indexOf(a.provider) - PROVIDERS.indexOf(b.provider) || a.name.localeCompare(b.name, "en", { numeric: true })),
-    undated: named.filter((row) => !row.on).map(({ id, name, provider, status, announced }) => ({ id, name, provider, status, announced })),
+    undated: named.filter((row) => !row.on).map(({ id, name, provider, status, announced, alias }) => ({ id, name, provider, status, announced, alias })),
   };
 }
 
@@ -49,7 +71,8 @@ export function dayOf(on: string, today: string): string {
  * The family is the word most of the lab's names start with, and the name is cut
  * behind the number, so nothing here is written down or invented.
  */
-export function landmarks(models: readonly TimelineModel[]): { id: string; name: string; on: string }[] {
+export function landmarks(listed: readonly TimelineModel[]): { id: string; name: string; on: string }[] {
+  const models = listed.filter(counts);
   const words = new Map<string, number>();
   for (const { name } of models) { const word = name.split(/[\s-]/)[0]; words.set(word, (words.get(word) ?? 0) + 1); }
   const family = [...words].sort((a, b) => b[1] - a[1])[0]?.[0];
@@ -69,7 +92,7 @@ export function landmarks(models: readonly TimelineModel[]): { id: string; name:
 /** The year of the oldest model on record, for "Since 2018". */
 export const FIRST_YEAR = Number(MODEL_HISTORY.flatMap((entry) => entry.released ?? []).reduce((a, b) => (a < b ? a : b)).slice(0, 4));
 
-export interface TimelineYear { year: number; /** Released, without models that were only announced. */ count: number; days: { on: string; models: TimelineModel[] }[] }
+export interface TimelineYear { year: number; /** What counts() counts; `days` also holds the rest. */ count: number; days: { on: string; models: TimelineModel[] }[] }
 
 /** From this year back to the oldest on record, with the empty years between: leaving one out would bend the time line. */
 export function byYear(models: readonly TimelineModel[], thisYear: number): TimelineYear[] {
@@ -77,6 +100,6 @@ export function byYear(models: readonly TimelineModel[], thisYear: number): Time
   return Array.from({ length: thisYear - oldest + 1 }, (_, i) => {
     const year = thisYear - i, own = models.filter((model) => model.on.startsWith(`${year}-`)), days = new Map<string, TimelineModel[]>();
     for (const model of own) days.set(model.on, [...(days.get(model.on) ?? []), model]);
-    return { year, count: own.filter((model) => !model.announced).length, days: [...days].map(([on, list]) => ({ on, models: list })) };
+    return { year, count: own.filter(counts).length, days: [...days].map(([on, list]) => ({ on, models: list })) };
   });
 }
