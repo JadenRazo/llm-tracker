@@ -8,6 +8,7 @@ import { ModelPicker } from "@/components/benchmarks/model-picker";
 import { BenchmarkLanes, LaneKey, otherSetup } from "@/components/benchmarks/lanes";
 import { PriceLanes } from "@/components/benchmarks/price-lanes";
 import { BenchmarkMethod } from "@/components/benchmarks/benchmark-method";
+import { staleNote } from "@/lib/benchmarks/read";
 import { loadComparison } from "@/lib/benchmarks/view";
 import { compareHref, distinctNames } from "@/lib/benchmarks/selection";
 import { historyFor, recordedView, withRecordedEnd } from "@/lib/model-history";
@@ -41,7 +42,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
   const profiles = shown.filter((m) => checked.has(m.id)), recorded = shown.filter((m) => !checked.has(m.id)), unread = selected.filter((_, i) => !looked[i]);
   const rows = comparisonRows(shown);
   const refreshed = benchmarks.sources.map((s) => s.verifiedAt).filter((v): v is string => !!v).sort()[0];
-  const degraded = benchmarks.sources.filter((s) => s.status !== "current");
+  const stale = staleNote(benchmarks.sources);
   // Models without any result in the default set are named once instead of in every row.
   const untested = selected.filter((_, i) => table.defaults.every((row) => !row.cells[i].primary && !row.cells[i].reported.length));
   const tested = selected.length > untested.length, cells = table.defaults.flatMap((row) => row.cells);
@@ -80,7 +81,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
           <div className="comparison-empty"><h3>Choose your first model.</h3><p>Add models above to see their published benchmark results side by side.</p></div>
         ) : (
           <>
-            {degraded.length > 0 && <p role="status" className="frontier-source-note needs-review">Some results may be out of date: the latest refresh of {degraded.map((s) => (s.source === "benchmarks_epoch" ? "Epoch AI’s data" : "ARC Prize’s data")).join(" and ")} did not complete. {degraded.some((s) => s.rowCount > 0) ? "Showing the last accepted results." : "No results from it have been accepted yet."}</p>}
+            {stale && <p role="status" className="frontier-source-note needs-review">{stale}</p>}
             {untested.length > 0 && <p className="bench-untested">No independent result found for <b>{either.format(untested.map((m) => m.name))}</b> on these benchmarks{tested ? ", so no leader is named" : ""}. Testers often use another name for a model or list its dated versions, and those are not merged in here.</p>}
             {tested && <>
               <LaneKey items={[["dot", "Best published result"], ["line", "Published margin"], ...(cells.some((c) => c.others.some((o) => !otherSetup(c, o))) ? [["small", "Same model, other settings"] as const] : []), ...(cells.some((c) => c.others.some((o) => otherSetup(c, o))) ? [["ring", "Another test setup, not comparable"] as const] : [])]} />
