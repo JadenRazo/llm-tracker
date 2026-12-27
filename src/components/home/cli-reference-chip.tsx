@@ -1,8 +1,7 @@
-import type { CliReference } from "@/lib/db/schema";
-import { DocPopover } from "@/components/ui/doc-popover";
+import { DocPopover, type DocItem } from "@/components/ui/doc-popover";
 
 interface CliReferenceChipProps {
-  item: CliReference;
+  item: DocItem;
   /** Tag the chip "New" — driven by the parent's freshness threshold. */
   fresh?: boolean;
 }

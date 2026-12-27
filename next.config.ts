@@ -18,6 +18,9 @@ const staticArticleRoutes = ["guides", "tips"].flatMap((section) =>
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // CloudFront compresses what leaves here. It passes on an answer that is already compressed as it is, so gzip made
+  // here kept every visitor from its Brotli, which is a third smaller.
+  compress: false,
   env: { STATIC_ARTICLE_ROUTES: JSON.stringify(staticArticleRoutes) },
   // ISR entries live in memory, not on disk: the Lambda image filesystem is
   // read-only, so the default FileSystemCache failed every revalidation with

@@ -93,6 +93,7 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
           <Link
             key={p}
             href={target}
+            prefetch={false}
             aria-current={provider === p ? "true" : undefined}
             style={getProviderStyle(p)}
             onClick={() => setOpen(false)}
@@ -113,6 +114,7 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
         <Link
           key={label}
           href={`/${linkProvider}${suffix}`}
+          prefetch={false}
           aria-current={
             provider && isSectionActive(pathname, provider, suffix)
               ? "page"
@@ -129,24 +131,26 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
   return (
     <header className="site-header" style={provider ? getProviderStyle(provider) : undefined}>
       <div className="header-inner">
-        <Link href="/" className="site-brand" aria-label="LLM Tracker home">
+        <Link href="/" prefetch={false} className="site-brand" aria-label="LLM Tracker home">
           <TrackerMark />
           LLM Tracker
         </Link>
         <div className="hidden items-center gap-7 lg:flex">
           <Link
             href="/"
+            prefetch={false}
             aria-current={pathname === "/" ? "page" : undefined}
             className={clsx("overview-link", pathname === "/" && "is-current")}
           >
             Models
           </Link>
-          <Link href="/compare" aria-current={pathname === "/compare" ? "page" : undefined} className={clsx("overview-link", pathname === "/compare" && "is-current")}>Compare</Link>
-          <Link href="/history" aria-current={pathname === "/history" ? "page" : undefined} className={clsx("overview-link", pathname === "/history" && "is-current")}>History</Link>
+          <Link href="/compare" prefetch={false} aria-current={pathname === "/compare" ? "page" : undefined} className={clsx("overview-link", pathname === "/compare" && "is-current")}>Compare</Link>
+          <Link href="/history" prefetch={false} aria-current={pathname === "/history" ? "page" : undefined} className={clsx("overview-link", pathname === "/history" && "is-current")}>History</Link>
           {providerLinks()}
         </div>
         <Link
           href="/subscribe"
+          prefetch={false}
           aria-current={pathname === "/subscribe" ? "page" : undefined}
           className="quiet-link ml-auto hidden gap-2 lg:inline-flex"
         >
@@ -218,14 +222,15 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
           </div>
           <Link
             href="/"
+            prefetch={false}
             onClick={() => setOpen(false)}
             aria-current={pathname === "/" ? "page" : undefined}
             className="mobile-overview"
           >
             Models
           </Link>
-          <Link href="/compare" onClick={() => setOpen(false)} aria-current={pathname === "/compare" ? "page" : undefined} className="mobile-overview">Compare models</Link>
-          <Link href="/history" onClick={() => setOpen(false)} aria-current={pathname === "/history" ? "page" : undefined} className="mobile-overview">Every model by date</Link>
+          <Link href="/compare" prefetch={false} onClick={() => setOpen(false)} aria-current={pathname === "/compare" ? "page" : undefined} className="mobile-overview">Compare models</Link>
+          <Link href="/history" prefetch={false} onClick={() => setOpen(false)} aria-current={pathname === "/history" ? "page" : undefined} className="mobile-overview">Every model by date</Link>
           {providerLinks(true)}
           <p className="mb-2 mt-6 text-ui-sm text-[var(--color-text-muted)]">
             Explore {getProviderMeta(linkProvider).label}
@@ -233,6 +238,7 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
           {sectionLinks(true)}
           <Link
             href="/subscribe"
+            prefetch={false}
             aria-current={pathname === "/subscribe" ? "page" : undefined}
             onClick={() => setOpen(false)}
             className="quiet-link mt-5 inline-flex gap-2"

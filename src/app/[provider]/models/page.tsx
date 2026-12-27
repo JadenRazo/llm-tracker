@@ -40,7 +40,9 @@ export async function generateMetadata({
 }: PageProps): Promise<Metadata> {
   const { provider } = await params;
   const p = parseProviderParam(provider);
-  return { title: p ? `${getProviderMeta(p).label} models` : "Not found" };
+  return p
+    ? { title: `${getProviderMeta(p).label} models`, description: `The ${getProviderMeta(p).label} models this tracker knows, from the first releases to today, with their exact IDs.` }
+    : { title: "Not found" };
 }
 
 // ISR — the model catalog changes a handful of times per year, so a 30-minute

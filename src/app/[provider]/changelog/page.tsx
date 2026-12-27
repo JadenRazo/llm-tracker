@@ -29,7 +29,7 @@ export function generateStaticParams() {
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { provider } = await params;
   const p = parseProviderParam(provider);
-  return p ? { title: `${getProviderMeta(p).label} changelog`, alternates: alternates(pageHref(`/${p}/changelog`, parsePage((await searchParams).page))) } : { title: "Not found" };
+  return p ? { title: `${getProviderMeta(p).label} changelog`, description: `Releases, documentation changes, news and status of ${getProviderMeta(p).label}, by day.`, alternates: alternates(pageHref(`/${p}/changelog`, parsePage((await searchParams).page))) } : { title: "Not found" };
 }
 
 // ISR — the fastest poller runs every 5 minutes, so a 5-minute revalidate

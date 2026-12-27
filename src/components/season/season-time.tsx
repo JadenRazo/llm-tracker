@@ -11,6 +11,8 @@ import { bestAt, dayAt, newOn, openDays, pressedDay, shortName, snap, standing, 
 const dated = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 /** How near a pointer has to come to a release to be set on it. */
 const REACH_PX = 7;
+/** Two marks this near to each other look like one: the one on top. */
+const COVERED_PX = 2;
 const useBrowserLayoutEffect = typeof window === "undefined" ? () => {} : useLayoutEffect;
 /** The last marks open for this long after the stems have arrived (season.css). */
 const LAST_MARK_MS = 300;
@@ -78,10 +80,13 @@ export function SeasonTime({ season }: { season: SeasonDays }) {
         latest.current.move(pressedDay((clientX - box.left - x0) / width, days, latest.current.open, (REACH_PX / width) * days));
       };
       // Where marks lie on each other, the one meant is the one whose middle is nearest, not the one on top.
+      // Only when both middles are nearly the same does the one on top count: the other cannot be seen there.
       const markAt = (event: PointerEvent) => {
         if (!(event.target as Element).closest("[data-tip]")) return null;
-        const far = (mark: SVGElement) => { const box = mark.querySelector(".season-reach")!.getBoundingClientRect(); return Math.hypot(box.left + box.width / 2 - event.clientX, box.top + box.height / 2 - event.clientY); };
-        return [...plot.querySelectorAll<SVGElement>("[data-tip]")].map((mark) => ({ mark, far: far(mark) })).reduce((a, b) => (b.far < a.far ? b : a)).mark;
+        const marks = [...plot.querySelectorAll<SVGElement>("[data-tip]")].map((mark) => { const box = mark.querySelector(".season-reach")!.getBoundingClientRect(); return { mark, x: box.left + box.width / 2, y: box.top + box.height / 2 }; });
+        const apart = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y), at = { x: event.clientX, y: event.clientY };
+        const nearest = marks.reduce((a, b) => (apart(b, at) < apart(a, at) ? b : a));
+        return marks.findLast((one) => apart(one, nearest) < COVERED_PX)!.mark;
       };
       const press = (event: PointerEvent) => { const mark = markAt(event); if (mark) latest.current.move(Number(mark.dataset.day)); else set(event.clientX); };
       // The browser took the gesture for a scroll, or a second finger makes it a zoom: neither chooses a day.

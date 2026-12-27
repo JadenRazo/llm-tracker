@@ -21,7 +21,7 @@
 .lane-dot { top: calc(50% - 7px); width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--provider-accent); box-shadow: 0 0 0 2px var(--color-background); }
 .lane-dot.is-open { border: 3px solid var(--provider-accent); background: var(--color-background); }
 .lane-span { top: calc(50% - 1.5px); height: 3px; border-radius: 2px; background: var(--provider-accent); }
-/* Two bars from the same zero, a gap apart. */
+/* Two bars from the same zero, a gap apart. Their length is a number: it never follows the scroll or a movement. */
 .lane-bar { left: 0; height: 8px; min-width: 2px; border-radius: 0 3px 3px 0; background: var(--provider-accent); }
 .lane-bar.is-sent { top: calc(50% - 9px); opacity: .5; }
 .lane-bar.is-written { top: calc(50% + 1px); }
@@ -84,16 +84,6 @@
 .page-fold > summary > span { margin-right: auto; font-weight: 400; font-size: 14px; letter-spacing: 0; color: var(--color-text-muted); }
 .page-fold > summary h2 { font: inherit; }
 
-@media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: view()) {
-    /* motion-ok: a line drawn out from its start, following the scroll */
-    @keyframes lane-draw { from { scale: 0 1; } }
-    /* motion-ok: the mark opens at its place on the line */
-    @keyframes lane-open { from, 45% { scale: 0; } }
-    .lane-track > * { animation-name: lane-open; animation-duration: auto; animation-timing-function: linear; animation-fill-mode: both; animation-timeline: view(); animation-range: entry 0% cover 16%; }
-    .lane-track > :is(.lane-span, .lane-bar) { transform-origin: left; animation-name: lane-draw; }
-  }
-}
 @media (prefers-reduced-motion: reduce) { .lane-dot, .lane-span { transition: none; } }
 
 @media (max-width: 899px) {
@@ -116,11 +106,13 @@
 .picker-chosen li:not(.picker-add) button { display: grid; place-items: center; width: 44px; height: 44px; margin-right: 4px; border-radius: 6px; color: var(--color-text-muted); cursor: pointer; }
 .picker-chosen li.picker-add { padding: 0; background: none; }
 .picker-add button { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; border: 1px dashed var(--color-border); border-radius: 8px; font: 500 15px/1.35 var(--font-sans); color: var(--color-leaf); cursor: pointer; }
-.picker-add button:disabled { color: var(--color-text-muted); cursor: default; }
-.picker-add button:disabled svg { display: none; }
+.picker-add button[aria-disabled="true"] { color: var(--color-text-muted); cursor: default; }
+.picker-add button[aria-disabled="true"] svg { display: none; }
 .picker-add button[aria-expanded="true"] svg { rotate: 45deg; }
 .picker-add svg { transition: rotate 180ms; }
-.picker[aria-busy="true"] .picker-chosen strong { opacity: .6; }
+/* The names are the new ones at once; the numbers under them are still those of the choice before. */
+.compare-page > .benchmark-section { transition: opacity 120ms ease-out; }
+.compare-page:has(.picker[aria-busy="true"]) > .benchmark-section { opacity: .6; }
 .picker-panel { margin-top: 12px; padding: 20px; border-radius: 8px; background: var(--color-surface); }
 .picker-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 28px; margin-top: 18px; max-height: 420px; overflow-y: auto; }
 .picker-options fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }

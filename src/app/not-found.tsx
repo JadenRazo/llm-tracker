@@ -2,8 +2,14 @@
 // segments, missing or cross-provider guide/tip slugs) renders with a real
 // 404 status instead of falling back to Next's default 200-status shell.
 
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { sharedAs } from "@/lib/sharing";
+
+const title = "Page not found", description = "There is no page at this address on LLM Tracker.";
+// One page serves every wrong address, so a shared one leads to the home page.
+export const metadata: Metadata = { title, description, openGraph: sharedAs({ title, description, url: "/" }) };
 
 const PLACES = [
   { href: "/", name: "Latest updates", about: "What Claude, OpenAI and Gemini shipped" },
@@ -23,7 +29,7 @@ export default function NotFound() {
       </header>
       <ul>
         {PLACES.map(({ href, name, about }) => (
-          <li key={href}><Link href={href}><strong>{name}</strong><span>{about}</span><ArrowRight size={18} aria-hidden /></Link></li>
+          <li key={href}><Link href={href} prefetch={false}><strong>{name}</strong><span>{about}</span><ArrowRight size={18} aria-hidden /></Link></li>
         ))}
       </ul>
     </div>

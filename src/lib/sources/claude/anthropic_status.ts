@@ -1,6 +1,7 @@
 // Polls status.claude.com for current status + active/recent incidents.
 // - Upserts one "current_status" event that reflects the aggregate indicator.
 // - Upserts one event per incident id.
+// - Ends stored incidents that the status page no longer lists as open.
 
 import { and, eq, inArray } from "drizzle-orm";
 import { tryGetDb } from "@/lib/db";
@@ -9,10 +10,13 @@ import { fetchConditional } from "@/lib/poller/conditional-fetch";
 import type { RunResult } from "@/lib/poller/runner";
 import type { Provider } from "@/lib/providers";
 import type { SourceDescriptor } from "@/lib/sources/registry";
+import { endIncidents, readIncidentList, renderIncidentBody, storedOpenIncidents, type StatusIncident } from "@/lib/sources/status-page-shared";
 
 const SOURCE_KEY = "anthropic_status";
 const PROVIDER: Provider = "claude";
 const SUMMARY_URL = "https://status.claude.com/api/v2/summary.json";
+const INCIDENTS_URL = "https://status.claude.com/api/v2/incidents.json";
+const STATUS_PAGE = "https://status.claude.com";
 
 interface StatusSummary {
   page?: { url?: string };
@@ -21,29 +25,13 @@ interface StatusSummary {
   scheduled_maintenances?: StatusIncident[];
 }
 
-interface StatusIncident {
-  id: string;
-  name: string;
-  status: string;
-  impact: string;
-  shortlink?: string;
-  created_at: string;
-  updated_at: string;
-  resolved_at?: string | null;
-  incident_updates?: { body: string; created_at: string; status: string }[];
-}
-
-function renderIncidentBody(incident: StatusIncident): string {
-  const updates = incident.incident_updates ?? [];
-  const lines = updates
-    .slice()
-    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
-    .map((u) => `- **${u.status}** (${u.created_at}): ${u.body.trim()}`);
-  return [`_Impact: ${incident.impact} · Status: ${incident.status}_`, "", ...lines].join("\n");
-}
+const incidentLink = (incident: StatusIncident) => incident.shortlink ?? STATUS_PAGE;
 
 export async function runAnthropicStatus(): Promise<RunResult> {
-  const res = await fetchConditional(SUMMARY_URL, SOURCE_KEY);
+  const db = tryGetDb();
+  // An incident stored as open may be over by now. Then the summary is read whole, even if it has not changed since.
+  const open = db ? await storedOpenIncidents(db, SOURCE_KEY) : [];
+  const res = await fetchConditional(SUMMARY_URL, SOURCE_KEY, open.length > 0 ? { cacheHeaders: {} } : {});
 
   if (res.unchanged) {
     return { inserted: 0, updated: 0, skipped: 0, status: "unchanged", etag: res.etag, lastModified: res.lastModified };
@@ -59,7 +47,6 @@ export async function runAnthropicStatus(): Promise<RunResult> {
     throw new Error("status.claude.com returned non-JSON body");
   }
 
-  const db = tryGetDb();
   if (!db) return { inserted: 0, updated: 0, skipped: 1, status: "skipped" };
 
   let inserted = 0;
@@ -83,7 +70,7 @@ export async function runAnthropicStatus(): Promise<RunResult> {
       externalId: "current",
       title: currentTitle,
       bodyMd: currentBody,
-      url: "https://status.claude.com",
+      url: STATUS_PAGE,
       provider: PROVIDER,
     });
     inserted++;
@@ -114,7 +101,7 @@ export async function runAnthropicStatus(): Promise<RunResult> {
 
     for (const incident of allIncidents) {
       const body = renderIncidentBody(incident);
-      const url = incident.shortlink ?? "https://status.claude.com";
+      const url = incidentLink(incident);
       const existing = prior.get(incident.id);
       if (!existing) {
         toInsert.push({
@@ -145,6 +132,10 @@ export async function runAnthropicStatus(): Promise<RunResult> {
       updated++;
     }
   }
+
+  const listed = new Set(allIncidents.map((i) => i.id));
+  const gone = open.filter((row) => !listed.has(row.externalId));
+  if (gone.length > 0) updated += await endIncidents(db, gone, await readIncidentList(INCIDENTS_URL, SOURCE_KEY), incidentLink);
 
   return {
     inserted,

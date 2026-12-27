@@ -16,7 +16,7 @@ import { readCatalogModel } from "@/lib/model-directory";
 import { wordRange } from "@/lib/task-cost";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Compare AI models on benchmarks", description: "Pick any tracked Claude, OpenAI or Gemini models and compare independent benchmark results side by side, with versions, settings and sources.", alternates: { canonical: "/compare" }, openGraph: { title: "Compare AI models on benchmarks", description: "Independent benchmark results for any tracked Claude, OpenAI and Gemini models, with versions, settings and sources.", url: "/compare" } };
+export const metadata: Metadata = { title: "Compare AI models on benchmarks", description: "Pick any tracked Claude, OpenAI or Gemini models and compare independent benchmark results side by side, with versions, settings and sources.", alternates: { canonical: "/compare" } };
 
 const either = new Intl.ListFormat("en-GB", { type: "disjunction" });
 
@@ -62,7 +62,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
       {view.directoryUnavailable && <p role="status" className="frontier-source-note needs-review">The model catalog is temporarily unavailable, so only models in the current lineups can be chosen right now. This is a problem on our side.</p>}
       {view.unresolved.length > 0 && <p role="status" className="frontier-source-note needs-review">{view.directoryUnavailable ? "Could not be looked up" : "Not a tracked model"}: {view.unresolved.join(", ")}.</p>}
       <ModelPicker options={view.options} selected={selected.map((m) => m.id)} defaultCount={benchmarks.unavailable || !benchmarks.rows.length ? null : view.defaultCount} />
-      <p className="benchmark-presets"><span>Quick comparisons:</span>{presets.map((preset) => <Link key={preset.href} href={preset.href}>{preset.label}</Link>)}</p>
+      <p className="benchmark-presets"><span>Quick comparisons:</span>{presets.map((preset) => <Link key={preset.href} href={preset.href} prefetch={false}>{preset.label}</Link>)}</p>
 
       {selected.length > 0 && <section className="benchmark-section" aria-labelledby="prices-heading">
         <div className="compare-section-head"><h2 id="prices-heading">What they cost</h2><p>Dollars for 1 million tokens, {wordRange()} depending on the lab. These are the standard prices each lab states.</p></div>

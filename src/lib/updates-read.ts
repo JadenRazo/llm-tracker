@@ -1,7 +1,7 @@
 // Reads the stored updates for the lists of them: home, a provider's pages and the feeds. Server only.
 
-import { and, eq, inArray, notInArray, sql, type SQL } from "drizzle-orm";
-import type { ActivityRow } from "@/lib/activity";
+import { and, eq, inArray, ne, notInArray, sql, type SQL } from "drizzle-orm";
+import { activityKey, type ActivityRow } from "@/lib/activity";
 import type { Database } from "@/lib/db";
 import { eventRecencyDesc } from "@/lib/db/order";
 import { events } from "@/lib/db/schema";
@@ -39,6 +39,16 @@ export async function withTexts(db: Database, rows: readonly ActivityRow[], char
     .from(events)
     .where(inArray(events.id, rows.map((row) => row.id)))).map((row) => [row.id, row.bodyMd]));
   return rows.map((row) => ({ ...row, bodyMd: texts.get(row.id) ?? null }));
+}
+
+/**
+ * All rows of the newest updates of a provider, or of all: a release has up to three rows, and none is left behind. What
+ * a status page says right now is no update; an incident is.
+ */
+export async function newestUpdates(db: Database, limit: number, provider?: Provider, chars?: number): Promise<ActivityRow[]> {
+  const [releases, others] = await Promise.all([releaseRows(db, provider), otherRows(db, and(of(provider), ne(events.externalId, "current")), limit)]);
+  const rows = newestFirst([...releases, ...others]), shown = new Set([...new Set(rows.map(activityKey))].slice(0, limit));
+  return withTexts(db, rows.filter((row) => shown.has(activityKey(row))), chars);
 }
 
 /** The newest rows of a provider, or of all, with their texts. */

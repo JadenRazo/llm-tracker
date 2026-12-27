@@ -1,11 +1,11 @@
 "use client";
 
 import { Input, Select } from "@/components/ui/controls";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Search, Terminal, X } from "lucide-react";
-import type { CliReference } from "@/lib/db/schema";
 import { EmptyState } from "@/components/ui/empty-state";
 import { CliReferenceChip } from "@/components/home/cli-reference-chip";
+import type { DocItem } from "@/components/ui/doc-popover";
 
 const KIND_LABEL: Record<string, string> = {
   slash: "Slash commands",
@@ -16,7 +16,10 @@ const KIND_LABEL: Record<string, string> = {
 };
 const KIND_ORDER = ["slash", "flag", "cli-subcommand", "hook-event", "skill"];
 
-export function CommandGrid({ items }: { items: CliReference[] }) {
+export type Command = DocItem & { id: string };
+
+export function CommandGrid({ items }: { items: Command[] }) {
+  const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("all");
   if (!items.length)
@@ -44,6 +47,7 @@ export function CommandGrid({ items }: { items: CliReference[] }) {
         <div className="search-field">
           <Search size={17} aria-hidden />
           <Input
+            ref={search}
             aria-label="Search commands"
             type="search"
             placeholder="Search commands, flags, or what you want to do…"
@@ -54,7 +58,7 @@ export function CommandGrid({ items }: { items: CliReference[] }) {
             <button
               type="button"
               aria-label="Clear command search"
-              onClick={() => setQuery("")}
+              onClick={() => { setQuery(""); search.current?.focus(); }}
             >
               <X size={16} aria-hidden />
             </button>
@@ -109,6 +113,7 @@ export function CommandGrid({ items }: { items: CliReference[] }) {
             onClick={() => {
               setQuery("");
               setKind("all");
+              search.current?.focus();
             }}
           >
             Reset filters

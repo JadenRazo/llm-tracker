@@ -5,6 +5,8 @@
 // claude/anthropic_status.ts exactly. If the endpoint later closes (403/non-
 // JSON), we return status "skipped" with a logged reason rather than throwing —
 // a closed upstream must not error the poller or fabricate data.
+//
+// Stored incidents that the status page no longer lists as open get their end from incidents.json.
 
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -14,10 +16,12 @@ import { fetchConditional } from "@/lib/poller/conditional-fetch";
 import type { RunResult } from "@/lib/poller/runner";
 import type { Provider } from "@/lib/providers";
 import type { SourceDescriptor } from "@/lib/sources/registry";
+import { endIncidents, readIncidentList, renderIncidentBody, statusIncidentSchema, storedOpenIncidents, type StatusIncident } from "@/lib/sources/status-page-shared";
 
 const SOURCE_KEY = "openai_status";
 const PROVIDER: Provider = "openai";
 const SUMMARY_URL = "https://status.openai.com/api/v2/summary.json";
+const INCIDENTS_URL = "https://status.openai.com/api/v2/incidents.json";
 const STATUS_PAGE = "https://status.openai.com";
 
 // Cap incidents persisted per run. Statuspage summary.json normally carries a
@@ -28,26 +32,6 @@ const MAX_INCIDENTS = 200;
 // Upstream is untrusted (open Statuspage endpoint). Validate the shape we read
 // before touching the DB; on failure we soft-skip (never throw, never write).
 // .passthrough() so unknown Statuspage fields don't reject a valid payload.
-const statusIncidentSchema = z
-  .object({
-    id: z.string(),
-    name: z.string(),
-    status: z.string(),
-    impact: z.string(),
-    shortlink: z.string().optional(),
-    created_at: z.string(),
-    updated_at: z.string(),
-    resolved_at: z.string().nullable().optional(),
-    incident_updates: z
-      .array(
-        z
-          .object({ body: z.string(), created_at: z.string(), status: z.string() })
-          .passthrough(),
-      )
-      .optional(),
-  })
-  .passthrough();
-
 const statusSummarySchema = z
   .object({
     page: z.object({ url: z.string().optional() }).passthrough().optional(),
@@ -61,19 +45,15 @@ const statusSummarySchema = z
   .passthrough();
 
 type StatusSummary = z.infer<typeof statusSummarySchema>;
-type StatusIncident = z.infer<typeof statusIncidentSchema>;
 
-function renderIncidentBody(incident: StatusIncident): string {
-  const updates = incident.incident_updates ?? [];
-  const lines = updates
-    .slice()
-    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
-    .map((u) => `- **${u.status}** (${u.created_at}): ${u.body.trim()}`);
-  return [`_Impact: ${incident.impact} · Status: ${incident.status}_`, "", ...lines].join("\n");
-}
+/** This page gives its incidents no short link, but each one has an address of its own. */
+const incidentLink = (incident: StatusIncident) => incident.shortlink ?? `${STATUS_PAGE}/incidents/${encodeURIComponent(incident.id)}`;
 
 export async function runOpenaiStatus(): Promise<RunResult> {
-  const res = await fetchConditional(SUMMARY_URL, SOURCE_KEY);
+  const db = tryGetDb();
+  // An incident stored as open may be over by now. Then the summary is read whole, even if it has not changed since.
+  const open = db ? await storedOpenIncidents(db, SOURCE_KEY) : [];
+  const res = await fetchConditional(SUMMARY_URL, SOURCE_KEY, open.length > 0 ? { cacheHeaders: {} } : {});
 
   if (res.unchanged) {
     return { inserted: 0, updated: 0, skipped: 0, status: "unchanged", etag: res.etag, lastModified: res.lastModified };
@@ -105,7 +85,6 @@ export async function runOpenaiStatus(): Promise<RunResult> {
   }
   const data: StatusSummary = parsed.data;
 
-  const db = tryGetDb();
   if (!db) return { inserted: 0, updated: 0, skipped: 1, status: "skipped" };
 
   let inserted = 0;
@@ -144,10 +123,11 @@ export async function runOpenaiStatus(): Promise<RunResult> {
   // ---- incidents (active + scheduled) ----
   // Bound the per-run set so a malformed/hostile upstream can't drive an
   // unbounded batch insert (see MAX_INCIDENTS).
-  const allIncidents: StatusIncident[] = [
+  const listed: StatusIncident[] = [
     ...(data.incidents ?? []),
     ...(data.scheduled_maintenances ?? []),
-  ].slice(0, MAX_INCIDENTS);
+  ];
+  const allIncidents = listed.slice(0, MAX_INCIDENTS);
 
   if (allIncidents.length > 0) {
     const ids = allIncidents.map((i) => i.id);
@@ -162,7 +142,7 @@ export async function runOpenaiStatus(): Promise<RunResult> {
 
     for (const incident of allIncidents) {
       const body = renderIncidentBody(incident);
-      const url = incident.shortlink ?? STATUS_PAGE;
+      const url = incidentLink(incident);
       const existing = prior.get(incident.id);
       if (!existing) {
         // Guard against a malformed upstream date (siblings fall back to null
@@ -196,6 +176,21 @@ export async function runOpenaiStatus(): Promise<RunResult> {
       await db.update(events).set({ bodyMd: u.body, detectedAt: new Date() }).where(eq(events.id, u.id));
       updated++;
     }
+  }
+
+  const listedIds = new Set(listed.map((i) => i.id));
+  const gone = open.filter((row) => !listedIds.has(row.externalId));
+  if (gone.length > 0) {
+    let list;
+    try {
+      list = await readIncidentList(INCIDENTS_URL, SOURCE_KEY);
+    } catch (err) {
+      // A closed upstream is a skip here too. Those incidents stay stored as open, so the next run tries again.
+      // eslint-disable-next-line no-console
+      console.warn(`[${SOURCE_KEY}] ended incidents stay as they are:`, err instanceof Error ? err.message : err);
+      return { inserted, updated, skipped: gone.length, status: "skipped" };
+    }
+    updated += await endIncidents(db, gone, list, incidentLink);
   }
 
   return {

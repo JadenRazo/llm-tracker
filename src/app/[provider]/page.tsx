@@ -7,13 +7,13 @@ import { tryGetDb } from "@/lib/db";
 import {
   cliReference,
   mcpServers,
-  type CliReference,
   type McpServer,
 } from "@/lib/db/schema";
 import { listGuides } from "@/lib/content";
 import { getCurrentCliVersion } from "@/lib/current-cli";
 import { stableCliVersion } from "@/lib/stable-cli";
-import { CommandGrid } from "@/components/home/command-grid";
+import { CommandGrid, type Command } from "@/components/home/command-grid";
+import { getAliases } from "@/lib/doc-aliases";
 import { McpGrid } from "@/components/home/mcp-grid";
 import { EmptyState } from "@/components/ui/empty-state";
 import { DataUnavailable } from "@/components/ui/data-unavailable";
@@ -48,7 +48,7 @@ export const dynamic = "force-dynamic";
 
 interface ProviderFeed {
   mcp: McpServer[];
-  cliRef: CliReference[];
+  commands: Command[];
   recent: ActivityRow[];
 }
 async function loadFeed(provider: Provider): Promise<ProviderFeed | null> {
@@ -60,7 +60,7 @@ async function loadFeed(provider: Provider): Promise<ProviderFeed | null> {
         ? db.select().from(mcpServers).orderBy(desc(mcpServers.rank)).limit(9)
         : Promise.resolve([] as McpServer[]),
       db
-        .select()
+        .select({ id: cliReference.id, kind: cliReference.kind, name: cliReference.name, description: cliReference.description, usage: cliReference.usage, docsUrl: cliReference.docsUrl, metadata: cliReference.metadata })
         .from(cliReference)
         .where(
           sql`${cliReference.provider} = ${provider} and ${cliReference.deprecatedAt} is null`,
@@ -69,7 +69,12 @@ async function loadFeed(provider: Provider): Promise<ProviderFeed | null> {
         .orderBy(desc(cliReference.firstSeenAt)),
       newestRows(db, 16, provider, PREVIEW_CHARS),
     ]);
-    return { mcp, cliRef, recent };
+    // Hundreds of rows go to the browser: of the notes on an entry the box shows the other names only.
+    const commands = cliRef.map(({ metadata, ...row }): Command => {
+      const aliases = getAliases(metadata);
+      return aliases.length > 0 ? { ...row, metadata: { aliases } } : row;
+    });
+    return { mcp, commands, recent };
   } catch {
     return null;
   }
@@ -94,7 +99,7 @@ export default async function ProviderHomePage({ params }: PageProps) {
       <header className="page-head provider-head">
         <h1>{meta.toolName}.</h1>
         <p>Every command, what changed, and how to get more out of it.</p>
-        <Link href={`/${provider}/releases`} className="tool-version">
+        <Link href={`/${provider}/releases`} prefetch={false} className="tool-version">
           <span>{latestCli ? "Newest version" : "Releases"}</span>
           <strong>{latestCli ?? "See all"}</strong>
           <span>Release notes <ArrowRight size={14} aria-hidden /></span>
@@ -113,7 +118,7 @@ export default async function ProviderHomePage({ params }: PageProps) {
               </span>
             }
           />
-          {feed ? <CommandGrid key={provider} items={feed.cliRef} /> : null}
+          {feed ? <CommandGrid key={provider} items={feed.commands} /> : null}
         </section>
         {guides.length > 0 ? (
           <section id="guides" className="scroll-mt-40">
@@ -138,6 +143,7 @@ export default async function ProviderHomePage({ params }: PageProps) {
             action={
               <Link
                 href={`/${provider}/changelog`}
+                prefetch={false}
                 className="quiet-link inline-flex gap-2"
               >
                 Full changelog

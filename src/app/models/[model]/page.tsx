@@ -14,6 +14,7 @@ import { ModelBenchmarks } from "@/components/benchmarks/model-benchmarks";
 import { PriceLanes } from "@/components/benchmarks/price-lanes";
 import "@/components/model/model-page.css";
 import { LABS, readCatalogModel, type CatalogModel } from "@/lib/model-directory";
+import { sharedAs } from "@/lib/sharing";
 import { capabilityLabel, formatContext, formatTrackedDate, trueCapabilities } from "@/lib/model-catalog";
 import { formatRelease, historyFor, lifecycle, lifecycleLabel, pageIdFor, pagePrice, publishedId, recordedPrice, recordedSources, withRecordedEnd, type ModelHistory, releaseWord } from "@/lib/model-history";
 import type { Provider } from "@/lib/providers";
@@ -32,7 +33,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const data = await getProfile(id);
   if (data && data !== "missing") {
     const v = profileView(data, today()), title = `${v.name}: price, limits and test results`;
-    return { title, description: describeProfile(v), alternates: { canonical: `/models/${v.id}` }, openGraph: { title, description: describeProfile(v), url: `/models/${v.id}` } };
+    return { title, description: describeProfile(v), alternates: { canonical: `/models/${v.id}` }, openGraph: sharedAs({ title, description: describeProfile(v), url: `/models/${v.id}` }) };
   }
   const catalog = await catalogModel(id);
   if (!catalog.model && !catalog.unavailable && data === "missing") {
@@ -41,14 +42,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       const limits = !!(entry.context || entry.maxOutput), price = !!recordedPrice(entry, today()), status = lifecycleLabel(lifecycle(entry, today()));
       const title = `${entry.name}: ${list(["release date", limits && "limits", price && "price", !limits && !price && "history"])}`;
       const description = `${entry.name} by ${LABS[entry.provider]}. ${releaseWord(entry, today())} ${formatRelease(entry.released)}.${status ? ` ${status}.` : ""} ${limits || price ? `With its ${list([entry.context && "context window", entry.maxOutput && "output limit", price && "price"])}, and links` : "With links"} to the sources.`;
-      return { title, description, alternates: { canonical: `/models/${entry.id}` }, openGraph: { title, description, url: `/models/${entry.id}` } };
+      return { title, description, alternates: { canonical: `/models/${entry.id}` }, openGraph: sharedAs({ title, description, url: `/models/${entry.id}` }) };
     }
     if (entry && (await recordedPage(id, entry)) === null) return UNAVAILABLE;
   }
   if (catalog.model) {
     const { id: own, provider } = catalog.model;
     const description = `${catalog.model.displayName} (${publishedId(own, historyFor(own, provider), true)}) in the tracked ${LABS[catalog.model.provider]} catalog: context window, output limit and documented capabilities.`;
-    return { title: `${catalog.model.displayName}: tracked model`, description, alternates: { canonical: `/models/${catalog.model.id}` }, openGraph: { title: `${catalog.model.displayName}: tracked model`, description, url: `/models/${catalog.model.id}` } };
+    return { title: `${catalog.model.displayName}: tracked model`, description, alternates: { canonical: `/models/${catalog.model.id}` }, openGraph: sharedAs({ title: `${catalog.model.displayName}: tracked model`, description, url: `/models/${catalog.model.id}` }) };
   }
   return data === null || catalog.unavailable ? UNAVAILABLE : { title: "Model not found", robots: { index: false } };
 }
@@ -75,7 +76,7 @@ function LifecycleNote({ entry }: { entry: ModelHistory | null }) {
     : entry.earliestShutdown ? `${lab} lists ${formatDay(entry.earliestShutdown)} as the earliest day it may shut this model down.` : null;
   if (!text) return null;
   const next = entry.replacement ? historyFor(entry.replacement, entry.provider) : null;
-  return <p role="status" className="frontier-source-note needs-review">{text}{entry.replacement && <> The replacement it names is <Link href={`/models/${entry.replacement}`} className="underline underline-offset-4">{entry.replacement}</Link>{next && !lifecycle(next, today()).available ? ", which is no longer available either" : ""}.</>}</p>;
+  return <p role="status" className="frontier-source-note needs-review">{text}{entry.replacement && <> The replacement it names is <Link href={`/models/${entry.replacement}`} prefetch={false} className="underline underline-offset-4">{entry.replacement}</Link>{next && !lifecycle(next, today()).available ? ", which is no longer available either" : ""}.</>}</p>;
 }
 
 /**
@@ -122,19 +123,19 @@ function CatalogProfile({ model, entry, pick, listed, storedUrl }: { model: Cata
     released || !model ? [word, released, ""] : ["Tracked since", tracked, "UTC"],
   ];
   return <article className="frontier-page model-page provider-scope" style={getProviderStyle(own.provider)} data-catalog-model={own.id}>
-    <Link href={`/${own.provider}/models`} className="frontier-back">← {provider} model catalog</Link>
+    <Link href={`/${own.provider}/models`} prefetch={false} className="frontier-back">← {provider} model catalog</Link>
     <header className="model-head">
       <h1>{own.name}</h1>
       <p className="model-lab"><span className="provider-dot" aria-hidden />{lab}{listed === false ? ", not in the current lineup" : ""}</p>
       <LifecycleNote entry={entry} />
       {entry?.note && <p>{entry.note}</p>}
       <p>{model ? <>These facts were read from {lab}’s documentation when the tracker first listed the model{entry ? <>, and the recorded history on {formatDay(entry.checkedOn)}</> : ""}. {official ? "They are not checked again, so look at the official page before you rely on them." : `They are not checked again, and ${lab} has removed the model’s own page.`}</> : <>Recorded on {formatDay(entry!.checkedOn)} from the sources below. The tracker does not poll this model, so nothing here updates by itself.</>}</p>
-      {pick && pick.id !== own.id && <p>Checked every two hours: <Link href={`/models/${pick.id}`} className="underline underline-offset-4">{pick.name}</Link>, the first model of the current lineup.</p>}
+      {pick && pick.id !== own.id && <p>Checked every two hours: <Link href={`/models/${pick.id}`} prefetch={false} className="underline underline-offset-4">{pick.name}</Link>, the first model of the current lineup.</p>}
     </header>
     <dl className="model-figures">{figures.map(([label, value, unit]) => <div key={label}><dt>{label}</dt><dd data-field-state={value ? undefined : "pending"}>{value ?? "Not reported"}{value && unit && <small>{unit}</small>}</dd></div>)}</dl>
     <section className="model-part" aria-labelledby="specs-heading"><h2 id="specs-heading">What it can do</h2><dl className="model-specs">{specs.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></section>
     <ModelBenchmarks model={own} />
-    <section className="model-part" aria-labelledby="sources-heading"><div><h2 id="sources-heading">Check it yourself</h2><p>{!official ? "Where the facts on this page come from." : entry ? "The official page decides what is true today. The recorded dates come from the other links." : "The official page decides what is true today."}</p></div><ul className="model-links">{sources.map((source) => <li key={source.url}><a href={source.url}>{source.label}<ArrowUpRight size={18} aria-hidden /></a></li>)}<li><Link href={`/${own.provider}/models`}>All tracked {provider} models<ArrowRight size={18} aria-hidden /></Link></li></ul></section>
+    <section className="model-part" aria-labelledby="sources-heading"><div><h2 id="sources-heading">Check it yourself</h2><p>{!official ? "Where the facts on this page come from." : entry ? "The official page decides what is true today. The recorded dates come from the other links." : "The official page decides what is true today."}</p></div><ul className="model-links">{sources.map((source) => <li key={source.url}><a href={source.url}>{source.label}<ArrowUpRight size={18} aria-hidden /></a></li>)}<li><Link href={`/${own.provider}/models`} prefetch={false}>All tracked {provider} models<ArrowRight size={18} aria-hidden /></Link></li></ul></section>
   </article>;
 }
 
@@ -154,7 +155,7 @@ export default async function ModelProfile({ params }: Props) {
       const current = provider ? [provider.flagship, ...provider.others].find((m) => m?.id === id) ?? null : null;
       return <CatalogProfile model={catalog.model} entry={entry} pick={provider?.flagship ?? null} listed={provider?.status === "listed" ? !!current : null} storedUrl={current?.url ?? null} />;
     }
-    if (data === null || catalog.unavailable || page === null) return <div className="frontier-page"><h1>Model data temporarily unavailable</h1><p>We could not look up {id}. Please try again when the tracker reconnects.</p><Link href="/compare">Compare available profiles</Link></div>;
+    if (data === null || catalog.unavailable || page === null) return <div className="frontier-page"><h1>Model data temporarily unavailable</h1><p>We could not look up {id}. Please try again when the tracker reconnects.</p><Link href="/compare" prefetch={false}>Compare available profiles</Link></div>;
     notFound();
   }
   const v = withRecordedEnd(profileView(data, today()), today());
@@ -169,14 +170,14 @@ export default async function ModelProfile({ params }: Props) {
   const released = availability?.releasedOn ?? history?.released, longest = v.fields.output;
   const sources = [...v.sources, ...(v.archived ? history?.sources ?? [] : []).filter((source) => !v.sources.some((own) => own.url === source.url))];
   return <article className="frontier-page model-page provider-scope" style={getProviderStyle(v.provider)} data-model-id={v.id} data-flagship={v.flagship ? "true" : undefined}>
-    <Link href="/" className="frontier-back">← All models</Link>
+    <Link href="/" prefetch={false} className="frontier-back">← All models</Link>
     <header className="model-head">
       <h1>{v.name}</h1>
       <p className="model-lab"><span className="provider-dot" aria-hidden />{lab}{v.archived ? ", no longer in the current lineup" : v.flagship ? " flagship" : ""}</p>
       {v.tagline && <p>{v.tagline}</p>}
       {v.archived && <p role="status" className="frontier-source-note needs-review">{lab} no longer lists this model in its current lineup. The values below are the last the tracker verified, each with its own date; they are not checked again.</p>}
       <LifecycleNote entry={history} />
-      <Link href={compareHref([v.id, ...against.map((m) => m.id)])} className="frontier-button">Compare {v.name} <ArrowRight size={18} aria-hidden /></Link>
+      <Link href={compareHref([v.id, ...against.map((m) => m.id)])} prefetch={false} className="frontier-button">Compare {v.name} <ArrowRight size={18} aria-hidden /></Link>
     </header>
     <dl className="model-figures">
       <div><dt>Price per 1M tokens</dt><dd data-field-state={row.price.state} title={row.price.title}>{row.price.parts ? row.price.parts.join(" / ") : row.price.text}{row.price.parts && <small>sent / written{row.condition ? `, ${row.condition.charAt(0).toLowerCase()}${row.condition.slice(1)}` : ""}</small>}</dd></div>
@@ -185,7 +186,7 @@ export default async function ModelProfile({ params }: Props) {
       <div><dt>Released</dt><dd data-field-state={availability?.releasedOn ? v.fields.availability.state : released ? undefined : "pending"}>{released ? formatRelease(released) : "Not stated"}</dd></div>
     </dl>
     <section className="model-part" aria-labelledby="price-heading">
-      <div><h2 id="price-heading">What it costs</h2>{jobs && <p>{jobs} <Link href="/#cost-heading">See every job, and what we assume</Link></p>}<p {...fieldProps(price)}>{price.conditions ? `${price.conditions} ` : ""}Chat subscriptions are priced separately.{price.dated ? ` Price ${price.dated}.` : ""}</p>{price.state === "kept" && <p className="field-caveat">{price.note}</p>}</div>
+      <div><h2 id="price-heading">What it costs</h2>{jobs && <p>{jobs} <Link href="/#cost-heading" prefetch={false}>See every job, and what we assume</Link></p>}<p {...fieldProps(price)}>{price.conditions ? `${price.conditions} ` : ""}Chat subscriptions are priced separately.{price.dated ? ` Price ${price.dated}.` : ""}</p>{price.state === "kept" && <p className="field-caveat">{price.note}</p>}</div>
       <PriceLanes models={family} asOf={today()} current={family.length > 1 ? v.id : undefined} />
     </section>
     <section className="model-part" aria-labelledby="specs-heading">
@@ -195,7 +196,7 @@ export default async function ModelProfile({ params }: Props) {
     <ModelBenchmarks model={{ id: v.id, name: v.name, provider: v.provider }} />
     <section className="model-part" aria-labelledby="sources-heading">
       <div><h2 id="sources-heading">Check it yourself</h2><p>The lab’s own documentation decides what is true today.</p></div>
-      <ul className="model-links">{sources.map((source) => <li key={source.url}><a href={source.url}>{source.label}<ArrowUpRight size={18} aria-hidden /></a></li>)}<li><Link href={`/${v.provider}/models`}>All tracked {getProviderMeta(v.provider).label} models<ArrowRight size={18} aria-hidden /></Link></li></ul>
+      <ul className="model-links">{sources.map((source) => <li key={source.url}><a href={source.url}>{source.label}<ArrowUpRight size={18} aria-hidden /></a></li>)}<li><Link href={`/${v.provider}/models`} prefetch={false}>All tracked {getProviderMeta(v.provider).label} models<ArrowRight size={18} aria-hidden /></Link></li></ul>
     </section>
     <LineupSourceNote models={[v]} />
   </article>;

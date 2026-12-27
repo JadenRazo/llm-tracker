@@ -37,7 +37,7 @@ function Row({ row }: { row: BoardRow }) {
   return (
     <tr className={`board-row${row.flagship ? " is-flagship" : ""}`} data-model-id={row.id} data-flagship={row.flagship ? "true" : "false"}>
       <th scope="row">
-        <Link href={`/models/${row.id}`}>{row.name}</Link>
+        <Link href={`/models/${row.id}`} prefetch={false}>{row.name}</Link>
         {row.tagline && <p className="board-tagline" title={row.tagline}>{row.tagline}</p>}
         {row.context.state !== "pending" && <p className="board-size" aria-hidden>{row.context.text} tokens at once</p>}
         {row.longPrice && <p className="board-long">{row.longPrice}</p>}

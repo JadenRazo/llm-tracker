@@ -7,10 +7,15 @@ import type { ReactNode } from "react";
 import type { CliReference } from "@/lib/db/schema";
 import { Badge } from "@/components/ui/badge";
 import { useDocOverlay } from "@/components/ui/use-anchored-popover";
+import { getAliases } from "@/lib/doc-aliases";
 import { webLink } from "@/lib/web-link";
 
+/** What the box shows of an entry. A page with hundreds of them sends only this. */
+export type DocItem = Pick<CliReference, "kind" | "name" | "description" | "usage" | "docsUrl"> &
+  Partial<Pick<CliReference, "deprecatedAt" | "metadata">>;
+
 interface DocPopoverProps {
-  item: CliReference;
+  item: DocItem;
   /** Tag the trigger "New" — driven by the caller's freshness threshold. */
   fresh?: boolean;
   /**
@@ -38,14 +43,8 @@ function formatDate(d: Date): string {
   });
 }
 
-function getAliases(metadata: CliReference["metadata"]): string[] {
-  const raw = (metadata as Record<string, unknown> | null)?.aliases;
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((a): a is string => typeof a === "string" && a.length > 0);
-}
-
 /** The shared body — identical content for the anchored panel and the sheet. */
-function PopoverBody({ item, fresh }: { item: CliReference; fresh: boolean }) {
+function PopoverBody({ item, fresh }: { item: DocItem; fresh: boolean }) {
   const docs = webLink(item.docsUrl);
   const deprecated = Boolean(item.deprecatedAt);
   const kindLabel = KIND_LABEL[item.kind] ?? item.kind;
@@ -196,6 +195,7 @@ export function DocPopover({
           >
             <div
               {...sheetProps}
+              aria-label={item.name}
               aria-describedby={`${sheetProps.id}-body`}
               className="relative z-10 w-full max-w-lg max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-2xl border-t border-[var(--color-border)] bg-[var(--color-surface-raised)] px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-[var(--shadow-modal)] transition-transform duration-200 ease-[var(--ease-pop)] translate-y-0 motion-reduce:duration-0"
             >
@@ -224,12 +224,7 @@ export function DocPopover({
     variant === "inline" ? (
       <button
         {...triggerProps}
-        className={clsx(
-          "cursor-pointer rounded-sm border-b border-dashed border-[var(--color-ring)]/50 bg-[var(--color-surface-raised)] px-1 py-0.5 font-mono text-[0.95em] transition-colors hover:border-[var(--color-ring)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]",
-          deprecated
-            ? "text-[var(--color-text-muted)] line-through decoration-[var(--color-text-muted)]/60"
-            : "text-[var(--color-highlight)]",
-        )}
+        className={clsx("doc-inline", deprecated && "is-gone")}
       >
         {children ?? item.name}
         {item.description ? (
@@ -239,12 +234,7 @@ export function DocPopover({
     ) : (
       <button
         {...triggerProps}
-        className={clsx(
-          "inline-flex max-w-[min(16rem,calc(100vw-32px))] cursor-pointer items-center gap-2 truncate rounded-md border border-[var(--color-border)] bg-[var(--color-surface-raised)] px-2 py-1 font-mono text-ui-sm transition-colors hover:border-[var(--color-ring)]/50 focus-visible:border-[var(--color-src-gh-cc)] focus-visible:text-[var(--color-src-gh-cc)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]",
-          deprecated
-            ? "text-[var(--color-text-muted)] line-through decoration-[var(--color-text-muted)]/60"
-            : "text-[var(--color-text-primary)]",
-        )}
+        className={clsx("doc-chip", deprecated && "is-gone")}
       >
         <span className="truncate">{children ?? item.name}</span>
         {fresh ? (

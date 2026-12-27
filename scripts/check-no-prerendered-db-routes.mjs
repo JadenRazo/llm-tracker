@@ -28,6 +28,7 @@ const ALLOWED = [
   // Source-owned metadata assets contain no database reads.
   /^\/icon\.svg$/,
   /^\/opengraph-image$/,
+  /^\/robots\.txt$/,
   // RSS instructions and feed URLs are source-owned; this page reads no DB.
   /^\/subscribe$/,
   // Concrete paths from `routes`.

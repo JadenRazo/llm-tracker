@@ -42,7 +42,7 @@ export function generateStaticParams() {
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { provider } = await params;
   const p = parseProviderParam(provider);
-  return p ? { title: `${getProviderMeta(p).label} status`, alternates: alternates(pageHref(`/${p}/status`, parsePage((await searchParams).page))) } : { title: "Not found" };
+  return p ? { title: `${getProviderMeta(p).label} status`, description: `The state of ${getProviderMeta(p).label} right now, from its own status page, and its latest incidents.`, alternates: alternates(pageHref(`/${p}/status`, parsePage((await searchParams).page))) } : { title: "Not found" };
 }
 
 // ISR — the status source is polled every 10 or 30 minutes, but a fresh incident

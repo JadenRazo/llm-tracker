@@ -16,6 +16,7 @@ import type { ListedModel } from "@/lib/model-catalog";
 import { catalogListing, historyFor } from "@/lib/model-history";
 import { byYear, dayOf, landmarks, timeline } from "@/lib/model-timeline";
 import { knownTimeline } from "@/lib/model-timeline-read";
+import { getProviderStyle } from "@/lib/provider-meta";
 import { PROVIDERS, type Provider } from "@/lib/providers";
 import { COMPACT, GROWTH, SPANS, WIDE, bestAt, dayAt, growsAt, newOn, openDays, pressedDay, records, season, seasonDays, seasonPlot, shortName, snap, spanFrom, spanHref, standing, valueOn, type Measured, type SeasonLab } from "@/lib/season";
 import { measuredLabs, scoresById, scoresNote } from "@/lib/season-read";
@@ -23,7 +24,7 @@ import { measuredLabs, scoresById, scoresNote } from "@/lib/season-read";
 const css = (file: string) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 /** The declarations of the first rule with exactly this selector. */
 const rule = (sheet: string, selector: string) => {
-  const found = sheet.match(new RegExp(`(?:^|[}\\n])\\s*${selector.replace(/[.:\-[\]]/g, "\\$&")}\\s*\\{([^}]*)\\}`));
+  const found = sheet.match(new RegExp(`(?:^|[}\\n])\\s*${selector.replace(/[.:\-[\]()]/g, "\\$&")}\\s*\\{([^}]*)\\}`));
   assert.ok(found, `no rule for ${selector}`);
   return found[1];
 };
@@ -196,7 +197,9 @@ test("no name stands on a stem or on another name, however many models come at o
       // Every other run has models beside the lines too.
       const plot = seasonPlot(season(span, labs, NOW, run % 2 ? offered : undefined), size), all = plot.stems.flatMap((stem) => [...stem.marks, ...stem.others]), most = Math.floor((plot.right - plot.left) / size.share);
       const boxes = all.flatMap((mark) => { const half = (mark.label?.text.length ?? 0) * 3.1; return mark.label ? [{ name: mark.name, mark, x: mark.label.x + (mark.label.anchor === "end" ? -half : half), y: mark.label.y, half }] : []; });
-      assert.ok(boxes.filter(({ mark }) => !mark.best && plot.stems.some((stem) => stem.marks.includes(mark))).length <= most, "more names than a glance can take");
+      // One more for each lab whose line would have no name at all.
+      const alone = plot.stems.filter((stem) => [...stem.marks, ...stem.others].filter((mark) => mark.label).length === 1).length;
+      assert.ok(boxes.filter(({ mark }) => !mark.best && plot.stems.some((stem) => stem.marks.includes(mark))).length <= most + alone, "more names than a glance can take");
       for (const { name, mark, x, y, half } of boxes) {
         assert.ok(x - half > -4 && x + half < size.width && y > 5, `run ${run}: ${name} is cut off`);
         const lane = mark.label!.leader?.match(/^M[\d.-]+ [\d.-]+(?:H([\d.-]+))?V([\d.-]+)$/);
@@ -237,9 +240,22 @@ test("the newest models are in the drawing with their names, also when they are 
   for (const labs of [LATE, live]) for (const size of [WIDE, COMPACT]) for (const span of SPANS) {
     const plot = seasonPlot(season(span, labs, NOW, OFFERED), size), named = plot.stems.flatMap((stem) => [...stem.marks, ...stem.others]).flatMap((mark) => mark.label?.text ?? []);
     for (const name of ["Opus 5.6", "Sonnet 5.6"]) assert.ok(named.includes(name), `${name} has no name over ${span}, ${size.width} wide: ${named}`);
+    for (const stem of plot.stems) assert.ok([...stem.marks, ...stem.others].some((mark) => mark.label), `nothing says that this line is ${stem.label}'s over ${span}, ${size.width} wide: ${named}`);
     const height = (score: number, shown = season(span, labs, NOW, OFFERED)) => plot.ground - ((score - shown.floor) / (shown.top - shown.floor)) * (plot.ground - size.top);
     for (const mark of plot.stems.flatMap((stem) => stem.others)) assert.ok(Math.abs(mark.y - height(mark.score)) < .1 && !mark.best, `${mark.name} stands at another score`);
   }
+});
+
+test("where two labs are level, the line of the newer model lies on top, and the key has the colours of the lines", () => {
+  const html = renderToStaticMarkup(createElement(SeasonChart, { season: season("year", LATE, NOW, OFFERED), note: null }));
+  const stems = html.match(/<svg[^>]*class="season-stems"[\s\S]*?<\/svg>/)![0], colours = [...stems.matchAll(/--provider-accent:([^;"]+)/g)].map((hit) => hit[1]);
+  const colour = (provider: Provider) => (getProviderStyle(provider) as Record<string, string>)["--provider-accent"];
+  // Gemini Neon is from November, GPT-6.3 Astra from 11 and Claude Opus 5.6 from 21 December.
+  assert.deepEqual(colours, (["gemini", "openai", "claude"] as const).map(colour));
+  const sheet = css("src/components/season/season.css");
+  assert.match(rule(sheet, ":is(.season-ends, .season-standing) .provider-dot"), /background: var\(--provider-accent\)/);
+  // The cover begins above the drawing's own top edge: without a layer of its own the title is cut while the lines grow.
+  assert.match(rule(sheet, ".season-scale"), /position: relative; z-index: 1/);
 });
 
 test("beside the lines stand only models a lab offers today: all of 90 days, else those of its newest day", () => {

@@ -2,7 +2,8 @@
 
 import { Input, Select } from "@/components/ui/controls";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Search, X } from "lucide-react";
 import { UpdateDays } from "@/components/updates/update-days";
 import { filterActivity, type ActivityItem } from "@/lib/activity";
@@ -26,6 +27,8 @@ export function ActivityFeed({ items, today }: { items: ActivityItem[]; today: s
   const [query, setQuery] = useState("");
   const [prereleases, setPrereleases] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE);
+  // A button that does its work and is gone would leave the keyboard at the top of the page.
+  const feed = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null);
   const filtered = useMemo(
     () => filterActivity(items, provider, category, query, prereleases),
     [items, provider, category, query, prereleases],
@@ -36,9 +39,14 @@ export function ActivityFeed({ items, today }: { items: ActivityItem[]; today: s
     setQuery("");
     setPrereleases(false);
     setVisibleCount(PAGE);
+    search.current?.focus();
+  };
+  const showMore = () => {
+    flushSync(() => setVisibleCount(visibleCount + PAGE));
+    if (filtered.length <= visibleCount + PAGE) feed.current?.querySelectorAll(".activity-item")[visibleCount]?.querySelector("a")?.focus();
   };
   return (
-    <div>
+    <div ref={feed}>
       <div
         className="feed-provider-tabs"
         role="group"
@@ -63,6 +71,7 @@ export function ActivityFeed({ items, today }: { items: ActivityItem[]; today: s
         <div className="search-field">
           <Search size={17} aria-hidden />
           <Input
+            ref={search}
             aria-label="Search recent updates"
             placeholder="Search recent updates…"
             type="search"
@@ -73,7 +82,7 @@ export function ActivityFeed({ items, today }: { items: ActivityItem[]; today: s
             <button
               type="button"
               aria-label="Clear update search"
-              onClick={() => setQuery("")}
+              onClick={() => { setQuery(""); search.current?.focus(); }}
             >
               <X size={16} aria-hidden />
             </button>
@@ -123,7 +132,7 @@ export function ActivityFeed({ items, today }: { items: ActivityItem[]; today: s
         <button
           type="button"
           className="load-more"
-          onClick={() => setVisibleCount((count) => count + PAGE)}
+          onClick={showMore}
         >
           Show more updates <span>{filtered.length - visibleCount} more</span>
         </button>
