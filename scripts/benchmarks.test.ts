@@ -11,6 +11,7 @@ import type { Database } from "@/lib/db";
 import { parseCsv, unzipFiles } from "@/lib/benchmarks/archive";
 import { EFFORT_NOT_STATED, EPOCH_ARCHIVE_FILES, parseArcPrize, parseEpochArchive, splitEpochLabel, wilsonInterval, type BenchmarkRow } from "@/lib/benchmarks/feeds";
 import { canonicalModelKey, modelMatcher } from "@/lib/benchmarks/identity";
+import { historyFor } from "@/lib/model-history";
 import { benchmarkCell, compareBenchmark, comparison, coverage, formatInterval, formatScore, resultsByModel, settingLabel, type ComparedModel } from "@/lib/benchmarks/compare";
 import { BENCHMARKS, DEFAULT_BENCHMARKS, benchmark } from "@/lib/benchmarks/registry";
 import { laneScale } from "@/lib/benchmarks/scale";
@@ -40,7 +41,8 @@ const tracked: ComparedModel[] = [
   { id: "gemini-4-carbon", name: "Gemini 4 Carbon", provider: "gemini" }, { id: "gemini-4-argon", name: "Gemini 4 Argon", provider: "gemini" },
 ];
 const model = (id: string) => tracked.find((m) => m.id === id)!;
-const byModel = resultsByModel(rows, tracked);
+// The index is matched by day too, so these models need the days on record.
+const byModel = resultsByModel(rows, tracked, tracked.map((m) => ({ ...m, on: historyFor(m.id)?.released })));
 const row = (key: Parameters<typeof benchmark>[0], ...ids: string[]) => compareBenchmark(key, ids.map(model), byModel);
 
 /** A ZIP archive written by hand: method 0 stores a file as it is, 8 deflates it. */
@@ -119,6 +121,7 @@ test("an index file without its days is refused, and a single missing day costs 
   assert.match(header, /(^|,)date(,|\r?$)/);
   assert.throws(() => read((csv) => csv.replace(header, header.replace(/(^|,)date/, "$1Date"))), /has no "date" column/);
   assert.throws(() => read((csv) => csv.replace(/\b(20\d\d)-(\d\d)-(\d\d)\b/g, "$2/$3/$1")), /has no day for \d+ of \d+ rows/);
+  assert.throws(() => read((csv) => csv.replace(/\b(20\d\d)-(\d\d)-(\d\d)\b/g, "$1-$3-$2")), /has no day for \d+ of \d+ rows/, "day and month in the wrong order");
   const one = read((csv) => csv.replace(/^.*Gemini 3\.1 Flash-Lite.*$/m, (line) => line.replace(/\b20\d\d-\d\d-\d\d\b/, "")));
   assert.deepEqual(one.filter((row) => row.benchmark === "eci" && !row.released).map((row) => row.label), ["Gemini 3.1 Flash-Lite"]);
   assert.equal(one.length, epochRows.length);

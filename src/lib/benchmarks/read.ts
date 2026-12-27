@@ -14,7 +14,7 @@ export interface BenchmarkSourceState { source: string; rowCount: number; verifi
 export interface BenchmarkData {
   rows: BenchmarkRow[];
   sources: BenchmarkSourceState[];
-  /** The read failed; nothing can be said about what exists. */
+  /** The read failed, or nothing of what is stored could be read; nothing can be said about what exists. */
   unavailable: boolean;
 }
 
@@ -35,7 +35,7 @@ export async function readBenchmarks(db: Database | null = tryGetDb(), now = Dat
         status: !stored.length || !snapshot.contentHash ? "missing" : snapshot.error || parsed.length < stored.length ? "failed" : !verifiedAt || now - Date.parse(verifiedAt) >= BENCHMARK_MAX_AGE_MS ? "stale" : "current",
       };
     }).sort((a, b) => a.source.localeCompare(b.source));
-    return { rows, sources, unavailable: false };
+    return { rows, sources, unavailable: !rows.length && sources.some(({ status }) => status === "failed") };
   } catch {
     return { rows: [], sources: [], unavailable: true };
   }

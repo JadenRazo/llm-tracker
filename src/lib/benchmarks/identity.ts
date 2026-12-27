@@ -66,16 +66,14 @@ const hasName = (model: TrackedModel, label: string) => key(plainName(model)) ==
 const isRelease = ({ id, on }: TrackedModel, released: string) => !!on
   && (id.endsWith(`-${released.replaceAll("-", "")}`) || (on.length === 7 ? released.startsWith(on) : Math.abs(Date.parse(released) - Date.parse(on)) <= DAYS_APART * DAY));
 
-/** The release a single result is about, and whether its day said so. */
-function releaseOf<M extends TrackedModel>(models: readonly M[], result: IndexResult): { model: M; byDay: boolean } | null {
-  const own = models.filter((model) => !model.provider || isFromLab(model.provider, result)), named = own.filter((model) => hasId(model, result.model) || hasName(model, result.model));
-  if (result.released) {
-    // A name that is the ID of one model means no other.
-    const exact = named.filter((model) => hasId(model, result.model)), meant = exact.length ? exact : named, fitting = meant.filter((model) => isRelease(model, result.released!));
-    if (fitting.length === 1 && meant.every((model) => model.on)) return { model: fitting[0], byDay: true };
-  }
-  // Without one of the two days only the name is left, and it has to be the name of a single model and of no version.
-  return named.length === 1 && !(result.released && named[0].on) && !DATED.test(result.model) ? { model: named[0], byDay: false } : null;
+/** The release a result is about. Its day has to say so: a name without a day may belong to a version that nobody here knows of. */
+function releaseOf<M extends TrackedModel>(models: readonly M[], result: IndexResult): M | null {
+  const { model: label, released } = result;
+  if (!released) return null;
+  const own = models.filter((model) => !model.provider || isFromLab(model.provider, result)), exact = own.filter((model) => hasId(model, label));
+  // A name that is the ID of one model means no other.
+  const meant = exact.length ? exact : own.filter((model) => hasName(model, label)), fitting = meant.filter((model) => isRelease(model, released));
+  return fitting.length === 1 && meant.every((model) => model.on) ? fitting[0] : null;
 }
 
 /**
@@ -85,8 +83,8 @@ function releaseOf<M extends TrackedModel>(models: readonly M[], result: IndexRe
  */
 export function indexReleases<M extends TrackedModel>(models: readonly M[], results: readonly IndexResult[]): (M | null)[] {
   const claims = results.map((result) => releaseOf(models, result));
-  // Two results for one release: one of them is about another version, and nothing says which. A day says more than a name.
-  return claims.map((claim) => (claim && claims.filter((other) => other?.model === claim.model && (other.byDay || !claim.byDay)).length === 1 ? claim.model : null));
+  // Two results for one release: one of them is about another version, and nothing says which.
+  return claims.map((model) => (claims.indexOf(model) === claims.lastIndexOf(model) ? model : null));
 }
 
 /** Whether a label carries the ID or the name of this model, whatever stands behind it in brackets: "GPT-Ada (preview)". */

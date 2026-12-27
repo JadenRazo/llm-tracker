@@ -291,15 +291,18 @@ const ARC = JSON.parse(readFileSync("scripts/fixtures/benchmarks/arcprize-2026-1
 const ALL_ROWS = [...EPOCH, ...parseArcPrize(JSON.stringify(ARC.evaluations), JSON.stringify(ARC.models))];
 const compared = (rows: BenchmarkRow[]) => trackedModels(CATALOG.map((model) => ({ ...model, firstSeenAt: "" })), null, rows, TODAY).byModel;
 
-test("without a day, only a name that no other model carries gets the score, and a result with a day goes first", () => {
+test("without a day no model gets the score, whatever the catalog holds", () => {
   const without = (label: string) => INDEX.map((row) => (row.label === label ? { ...row, released: null } : row)), scores = (rows: BenchmarkRow[]) => [...compared(rows)].flatMap(([id, own]) => own.filter((row) => row.benchmark === "eci").map((row) => [id, Math.round(row.score)] as const)).sort();
   const all = scores(INDEX);
   // The preview and the stable model share this name, and the name is the ID of the stable one.
   assert.deepEqual(scores(without("Gemini 3.1 Flash-Lite")), all);
-  assert.deepEqual(scores(without("GPT-5.5")), all, "nothing else is called GPT-5.5");
-  assert.deepEqual(scores(without("GPT-4 (Mar 2023)")), all.filter(([id]) => id !== "gpt-4"), "a version named by its month needs its day");
+  assert.deepEqual(scores(without("GPT-5.5")), all.filter(([id]) => id !== "gpt-5.5"));
+  // The catalog may have dropped the preview: the stable model still does not get its score.
+  const alone = CATALOG.filter(({ id }) => id !== "gemini-3.1-flash-lite-preview").map((model) => ({ ...model, firstSeenAt: "" }));
+  assert.equal(alone.length, CATALOG.length - 1);
+  for (const rows of [INDEX, without("Gemini 3.1 Flash-Lite")]) assert.equal(trackedModels(alone, null, rows, TODAY).byModel.has("gemini-3.1-flash-lite"), false);
   assert.deepEqual(scores([...INDEX, result("GPT-5.5", "OpenAI", null, 199)]), all, "the one with the day stands");
-  for (const rows of [without("Gemini 3.1 Flash-Lite"), without("GPT-5.5"), without("GPT-4 (Mar 2023)"), [...INDEX, result("GPT-5.5", "OpenAI", null, 199)]]) assert.deepEqual([...scoresById(measuredLabs(REAL, rows, NOW))].sort(), scores(rows), "the chart and the history say the same");
+  for (const rows of [without("Gemini 3.1 Flash-Lite"), without("GPT-5.5"), [...INDEX, result("GPT-5.5", "OpenAI", null, 199)]]) assert.deepEqual([...scoresById(measuredLabs(REAL, rows, NOW))].sort(), scores(rows), "the chart and the history say the same");
 });
 
 test("a model that so far only the lineup lists counts on every page", () => {
@@ -322,9 +325,9 @@ test("Compare and the model pages give each model the index score the history gi
   const lineup = [["nova-preview", "2026-12-24"], ["nova", "2026-12-27"]].map(([id, releasedOn]) => ({ id, name: "Nova", provider: "openai", values: { availability: { releasedOn } } }));
   const planned = (released: string) => [...trackedModels([], [{ provider: "openai", flagship: lineup[0], others: [lineup[1]] }] as unknown as Parameters<typeof trackedModels>[1], [result("Nova", "OpenAI", released, 199)], TODAY).byModel.keys()];
   assert.deepEqual([planned("2026-12-25"), planned("2026-11-02")], [["nova"], []]);
-  // A model whose day nobody recorded yet, and a result without a day, are matched by the name alone.
+  // A model whose day nobody recorded yet, and a result without a day, are matched to nothing.
   const [named, undated] = [compared([result("GPT-4o Transcribe Diarize", "OpenAI", "2026-01-01", 99)]), compared([result("GPT-5.5", "OpenAI", null, 160)])];
-  assert.deepEqual([[...named.keys()], [...undated.keys()]], [["gpt-4o-transcribe-diarize"], ["gpt-5.5"]]);
+  assert.deepEqual([[...named.keys()], [...undated.keys()]], [[], []]);
 });
 
 test("a tester's ID says the version by itself, whatever day stands beside it", () => {
@@ -395,7 +398,8 @@ test("one bad stored row costs neither the page nor the other rows", async () =>
   for (const nothing of [null, {}, []]) assert.deepEqual([(await read(nothing)).rows, (await read(nothing)).sources[0].status], [[], "missing"]);
   // Results that are there but cannot be read are not "none yet".
   const unread = await read([{}]);
-  assert.deepEqual([unread.rows, unread.sources[0].status, scoresNote(unread)], [[], "failed", GONE]);
+  assert.deepEqual([unread.rows, unread.sources[0].status, unread.unavailable, scoresNote(unread)], [[], "failed", true, GONE]);
+  assert.deepEqual([(await read([])).unavailable, broken.unavailable], [false, false]);
   assert.match(staleNote(unread.sources)!, /cannot be shown right now\.$/);
   assert.match(staleNote((await read([])).sources)!, /No results from it have been accepted yet\.$/);
 });

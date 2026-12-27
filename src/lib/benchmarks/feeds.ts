@@ -57,7 +57,7 @@ function number(raw: string | undefined, what: string): number {
   return value;
 }
 const optional = (raw: string | undefined): number | null => (raw === undefined || raw.trim() === "" || !Number.isFinite(Number(raw)) ? null : Number(raw));
-const date = (raw: string | undefined): string | null => (raw && /^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : null);
+const date = (raw = ""): string | null => (/^\d{4}-\d{2}-\d{2}/.test(raw) && realDay(raw.slice(0, 10)) ? raw.slice(0, 10) : null);
 
 /**
  * Epoch writes `<model>_<effort>`, `<model>_unknown`, or `<model>_64K` for a

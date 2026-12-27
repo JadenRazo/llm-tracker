@@ -118,9 +118,9 @@ not the ID that was measured. There the release day has to fit as well
 [model-history.md](model-history.md#where-it-is-drawn)), so Compare, the model pages,
 `/history` and the home chart give a model the same score. All of them match against the
 same models: those of the catalog, the lineups and our records, also planned, announced
-and undated ones (`knownTimeline` and `releasable`). The name alone counts only where one
-of the two days is unknown and no other model carries that name. A file of the index
-whose day column is missing or mostly empty is refused, and the last accepted scores
+and undated ones (`knownTimeline` and `releasable`). Where one of the two days is unknown
+no model gets the score: the name alone may be that of a version nobody here knows of.
+A file of the index whose day column is missing or mostly empty is refused, and the last accepted scores
 stay. The other feeds state the tester's own ID, and
 the day beside it decides nothing: Epoch gives the day a model was first shown (its
 GPQA runs of `gemini-3.1-flash-lite` are from August 2026, dated like the preview that
