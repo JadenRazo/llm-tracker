@@ -437,6 +437,18 @@ test("each mark opens when the growing stems reach it, by the easing the style s
   for (let t = 0; t < 1; t += 0.05) assert.ok(growsAt(t + 0.05) >= growsAt(t));
 });
 
+test("the graphics card alone moves the drawing: a box that grows is cut on whole pixels, and that looks like a stutter", () => {
+  const sheet = css("src/components/season/season.css");
+  assert.match(sheet, /@keyframes season-grow \{ from \{ transform: none; \} \}/);
+  assert.ok(rule(sheet, ".season-cover").includes("transform: translateX(calc(var(--t) * 100%))"), "at rest the cover has left the drawing, and the slider moves it by the same rule");
+  assert.doesNotMatch(sheet, /@property/, "a number the style sheet animates is worked out on the page's own thread");
+  // The moving edge lies within the cover's picture: only so can it stand between two pixels.
+  assert.ok(rule(sheet, ".season-cover").includes("border-left: 1px solid transparent") && rule(sheet, ".season-cover").includes("padding-box"));
+  // The scale lies on the cover, or its lines would grow too. Twice: the wide and the compact drawing.
+  const html = renderToStaticMarkup(createElement(SeasonChart, { season: season("year", REAL_LABS, NOW), note: null }));
+  assert.equal(html.match(/<div class="season-cover"><\/div><\/div><ol class="season-levels"/g)?.length, 2);
+});
+
 test("no mark is waiting for a script: before it opens it is not drawn, and after it the plain rules hold", () => {
   const sheet = css("src/components/season/season.css");
   assert.match(sheet, /@keyframes season-open \{ from \{ scale: 0; \} \}/);

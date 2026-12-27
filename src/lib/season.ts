@@ -109,11 +109,11 @@ const monthName = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "
 type Box = { x: number; y: number; w: number; h: number };
 const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-/** How the drawing grows: the easing of its stems, as in season.css. */
+/** How the drawing grows: the easing of the cover that slides off its stems, as in season.css. */
 export const GROWTH = [0.35, 0.05, 0.3, 1] as const;
 /**
- * The moment, as a share of the growth, at which the stems pass a place on the ground. Each leaf and name then opens by
- * itself, with a delay. Following the stems' own number instead would restyle every one of them on every frame.
+ * The moment, as a share of the growth, at which the stems pass a place on the ground. Each mark and name then opens by
+ * itself, with a delay. Following one shared number instead would restyle every one of them on every frame.
  */
 export function growsAt(place: number): number {
   const [x1, y1, x2, y2] = GROWTH, curve = (a: number, b: number, u: number) => 3 * a * u * (1 - u) ** 2 + 3 * b * u ** 2 * (1 - u) + u ** 3;

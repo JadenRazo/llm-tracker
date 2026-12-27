@@ -26,18 +26,17 @@ export function SeasonSpans({ span }: { span: SpanKey }) {
 /** What a pointer resting on a mark is told. */
 const told = (mark: Mark) => [mark.name, `${Math.round(mark.score)}${mark.low !== null && mark.high !== null ? `, likely ${Math.round(mark.low)} to ${Math.round(mark.high)}` : ""}`, day.format(new Date(`${mark.on}T00:00:00Z`))].join("|");
 
-/** One drawing. --t is the share of the season that has passed: the stems follow it, and so does every mark once it is set by hand. */
+/** One drawing. --t is the share of the season that has passed: the cover on the stems follows it, and so does every mark once it is set by hand. */
 function Drawing({ season, size, name }: { season: Season; size: PlotSize; name: "wide" | "compact" }) {
   const plot = seasonPlot(season, size), box = `0 0 ${plot.width} ${plot.height}`, dot = season.span === "all" ? 3 : 4;
   const share = (x: number) => `${(x / plot.width) * 100}%`, top = (y: number) => `${(y / plot.height) * 100}%`;
   return (
     <div className={`season-plot is-${name}`} data-season-plot style={{ "--x0": share(plot.left), "--x1": share(plot.right), aspectRatio: `${plot.width} / ${plot.height}` } as CSSProperties}>
+      <svg viewBox={box} className="season-stems" aria-hidden="true">
+        {plot.stems.map((stem) => <path key={stem.provider} d={stem.path} style={getProviderStyle(stem.provider)} />)}
+      </svg>
+      <div className="season-ahead" aria-hidden="true"><div className="season-cover" /></div>
       <ol className="season-levels" aria-hidden="true">{plot.levels.map((level) => <li key={level.label} style={{ top: top(level.y) }}><span>{level.label}</span></li>)}</ol>
-      <div className="season-stems">
-        <svg viewBox={box} aria-hidden="true">
-          {plot.stems.map((stem) => <path key={stem.provider} d={stem.path} style={getProviderStyle(stem.provider)} />)}
-        </svg>
-      </div>
       <svg viewBox={box} className="season-parts" aria-hidden="true">
         {plot.stems.map((stem) => (
           <g key={stem.provider} style={getProviderStyle(stem.provider)}>
