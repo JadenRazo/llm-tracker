@@ -17,7 +17,7 @@ import { catalogListing, historyFor } from "@/lib/model-history";
 import { byYear, dayOf, landmarks, timeline } from "@/lib/model-timeline";
 import { knownTimeline } from "@/lib/model-timeline-read";
 import { PROVIDERS, type Provider } from "@/lib/providers";
-import { COMPACT, GROWTH, SPANS, WIDE, bestAt, dayAt, growsAt, openDays, records, season, seasonDays, seasonPlot, snap, spanFrom, spanHref, standing, valueOn, type Measured, type SeasonLab } from "@/lib/season";
+import { COMPACT, GROWTH, SPANS, WIDE, bestAt, dayAt, growsAt, openDays, records, season, seasonDays, seasonPlot, shortName, snap, spanFrom, spanHref, standing, valueOn, type Measured, type SeasonLab } from "@/lib/season";
 import { measuredLabs, scoresById, scoresNote } from "@/lib/season-read";
 
 const css = (file: string) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -148,8 +148,6 @@ test("height is the score: a line passes through every record and never falls", 
         assert.ok(Math.abs(mark.y - height(mark.score)) < .1, `${mark.name} stands at another score`);
         assert.ok(points.some((point) => Math.hypot(point.x - mark.x, point.y - mark.y) < 1), `the stem misses ${mark.name}`);
         if (mark.label) assert.ok(mark.label.x >= 0 && mark.label.x <= size.width && mark.label.y > 0 && mark.label.y < plot.ground, `${mark.name} stands outside the drawing`);
-        // The best of a lab has its name beside or below the drawing, so it is not written twice.
-        if (mark.best) assert.equal(mark.label, null);
       }
       for (let i = 1; i < points.length; i++) assert.ok(points[i].y <= points[i - 1].y + .01, `the stem of ${stem.provider} falls`);
       assert.ok(Math.abs(points.at(-1)!.y - height(stem.best!.score)) < .1);
@@ -188,25 +186,75 @@ test("on every day a line stands at the best score the lab had on that day, and 
 
 test("no name stands on a stem or on another name, however many models come at once", () => {
   let seed = 7, named = 0, wanted = 0; const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const names = ["Claude Opus 5.6", "GPT-6.3 Astra", "Gemini Hydrogen", "Claude Fable 5.2", "GPT-6", "Gemini 3.5 Flash-Lite"];
+  const names = ["Claude Opus 5.6", "GPT-6.3 Astra", "Gemini Hydrogen", "Claude Fable 5.2", "GPT-6", "Gemini 3.5 Flash-Lite"], offered = new Set(names);
   for (let run = 0; run <= 40; run++) {
     // The last run is the real index, over all three spans.
     const labs = run === 40 ? REAL_LABS : (["claude", "openai", "gemini"] as const).map((provider) => ({ provider, label: provider, models: Array.from({ length: 3 + Math.floor(random() * 7) }, (_, n) => {
       const day = random() * 88; return measured(names[Math.floor(random() * names.length)], new Date(Date.parse("2026-09-29T00:00:00Z") + day * 86_400_000).toISOString().slice(0, 10), 150 + day / 5 + random() * 12, { key: `${provider}-${n}` });
     }) }));
     for (const size of [WIDE, COMPACT]) for (const span of run === 40 ? SPANS : (["days"] as const)) {
-      const plot = seasonPlot(season(span, labs, NOW), size), boxes = plot.stems.flatMap((stem) => stem.marks.flatMap((mark) => { const half = mark.name.length * 3.1; return mark.label ? [{ name: mark.name, x: mark.label.x + (mark.label.anchor === "end" ? -half : half), y: mark.label.y, half }] : []; })), most = Math.floor((plot.right - plot.left) / size.share);
-      assert.ok(boxes.length <= most, "more names than a glance can take");
-      if (size === WIDE) { named += boxes.length; wanted += Math.min(most, plot.stems.flatMap((stem) => stem.marks.filter((mark) => !mark.best)).length); }
+      // Every other run has models beside the lines too.
+      const plot = seasonPlot(season(span, labs, NOW, run % 2 ? offered : undefined), size), all = plot.stems.flatMap((stem) => [...stem.marks, ...stem.others]), most = Math.floor((plot.right - plot.left) / size.share);
+      const boxes = all.flatMap((mark) => { const half = (mark.label?.text.length ?? 0) * 3.1; return mark.label ? [{ name: mark.name, mark, x: mark.label.x + (mark.label.anchor === "end" ? -half : half), y: mark.label.y, half }] : []; });
+      assert.ok(boxes.filter(({ mark }) => !mark.best && plot.stems.some((stem) => stem.marks.includes(mark))).length <= most, "more names than a glance can take");
+      for (const { name, mark, x, y, half } of boxes) {
+        assert.ok(x - half > -4 && x + half < size.width && y > 5, `run ${run}: ${name} is cut off`);
+        const lane = mark.label!.leader?.match(/^M[\d.-]+ [\d.-]+(?:H([\d.-]+))?V([\d.-]+)$/);
+        assert.equal(!!mark.label!.leader, !!lane);
+        if (!lane) continue;
+        const at = mark.x + Number(lane[1] ?? 0), [low, high] = [mark.y, mark.y + Number(lane[2])].sort((a, b) => a - b);
+        assert.ok(at > x - half - 6 && at < x + half + 6, `run ${run}: the thin line of ${name} misses its name`);
+        for (const other of all) if (other !== mark) assert.ok(Math.abs(other.x - at) > 3 || other.y < low - 3 || other.y > high + 3, `run ${run}: the thin line of ${name} goes through ${other.name}`);
+        for (const other of boxes) if (other.mark !== mark) assert.ok(Math.abs(other.x - at) > other.half || other.y < low - 4 || other.y > high + 4, `run ${run}: the thin line of ${name} goes through the name ${other.name}`);
+      }
+      if (size === WIDE) { named += boxes.filter(({ mark }) => !mark.best).length; wanted += Math.min(most, plot.stems.flatMap((stem) => stem.marks.filter((mark) => !mark.best)).length); }
       for (const [i, a] of boxes.entries()) {
         for (const b of boxes.slice(i + 1)) assert.ok(Math.abs(a.x - b.x) >= a.half + b.half - 1 || Math.abs(a.y - b.y) >= 10, `run ${run}: ${a.name} on ${b.name}`);
         for (const stem of plot.stems) for (const point of walk(stem.path)) assert.ok(Math.abs(point.x - a.x) > a.half - 2 || Math.abs(point.y - a.y) > 4.5, `run ${run}: ${a.name} on the stem of ${stem.provider}`);
-        for (const mark of plot.stems.flatMap((stem) => stem.marks)) assert.ok(Math.abs(mark.x - a.x) > a.half + 2 || Math.abs(mark.y - a.y) > 9, `run ${run}: ${a.name} on the mark of ${mark.name}`);
+        for (const mark of all) assert.ok(Math.abs(mark.x - a.x) > a.half + 2 || Math.abs(mark.y - a.y) > 9, `run ${run}: ${a.name} on the mark of ${mark.name}`);
       }
     }
   }
   // A name that finds no clear place is left out; the pointer, the slider and the list still have it.
   assert.ok(named / wanted > .5, `only ${named} names of ${wanted} possible ones`);
+});
+
+/** The end of 2026 as it was live when the owner missed two models: Opus 5.6 stood in the drawing without its name, Sonnet 5.6 not at all. */
+const LATE: SeasonLab[] = [
+  { provider: "claude", label: "Claude", models: [measured("Claude 2", "2023-07-11", 118), measured("Claude Opus 4.5", "2025-11-24", 151.3), measured("Claude Opus 4.6", "2026-02-05", 156), measured("Claude Fable 5", "2026-06-09", 163.7), measured("Claude Opus 5", "2026-07-24", 164.3), measured("Claude Sonnet 5.5", "2026-09-28", 166), measured("Claude Haiku 5.5", "2026-10-07", 160.1), measured("Claude Fable 5.2", "2026-11-09", 172.2), measured("Claude Opus 5.6", "2026-12-21", 174.7), measured("Claude Sonnet 5.6", "2026-12-21", 169)] },
+  { provider: "openai", label: "OpenAI", models: [measured("GPT-4", "2023-03-14", 123), measured("GPT-5.2 Pro", "2025-12-11", 157.3), measured("GPT-5.5 Pro", "2026-04-24", 163.1), measured("GPT-6 Astra", "2026-09-03", 169.5), measured("GPT-6 Luna", "2026-09-22", 157), measured("GPT-6.1 Terra", "2026-10-26", 167.6), measured("GPT-6.2 Astra", "2026-11-17", 171.1), measured("GPT-6.2 Sol", "2026-11-17", 169.4), measured("GPT-6.3 Astra", "2026-12-11", 174.7), measured("GPT-Ada", "2026-12-21", 177, { announced: true })] },
+  { provider: "gemini", label: "Gemini", models: [measured("Gemini 1.0", "2023-12-06", 115), measured("Gemini 3 Pro", "2025-11-18", 152.8), measured("Gemini 3.7 Flash", "2026-08-13", 158.4), measured("Gemini 4 Argon", "2026-10-13", 166.6), measured("Gemini Carbon", "2026-11-10", 169.7), measured("Gemini Hydrogen", "2026-11-12", 165.7), measured("Gemini Neon", "2026-11-18", 171), measured("Gemini Helium", "2026-12-18", 166.8)] },
+];
+const OFFERED = new Set(["Claude Fable 5.2", "Claude Opus 5.6", "Claude Sonnet 5.6", "Claude Haiku 5.5", "GPT-6.3 Astra", "GPT-6.2 Sol", "GPT-6.1 Terra", "GPT-6 Luna", "GPT-Ada", "Gemini Carbon", "Gemini Neon", "Gemini Helium", "Gemini Hydrogen"]);
+
+test("the newest models are in the drawing with their names, also when they are not the best of their lab", () => {
+  // The saved index ends in November. With what came later, at its real scores, the last days are as crowded as they were live.
+  const later: Record<Provider, Measured[]> = {
+    claude: [measured("Claude Opus 5.6", "2026-12-21", 174.7), measured("Claude Sonnet 5.6", "2026-12-21", 168.94)], openai: [measured("GPT-6.2 Astra", "2026-11-17", 171.04), measured("GPT-6.2 Sol", "2026-11-17", 169.33), measured("GPT-6.3 Astra", "2026-12-11", 174.66)],
+    gemini: [measured("Gemini Carbon", "2026-11-10", 169.61), measured("Gemini Hydrogen", "2026-11-12", 165.63), measured("Gemini Neon", "2026-11-18", 170.89), measured("Gemini Helium", "2026-12-18", 166.72)],
+  };
+  const live = REAL_LABS.map((one) => ({ ...one, models: [...one.models.filter((model) => !later[one.provider].some((known) => known.name === model.name)), ...later[one.provider]] }));
+  for (const labs of [LATE, live]) for (const size of [WIDE, COMPACT]) for (const span of SPANS) {
+    const plot = seasonPlot(season(span, labs, NOW, OFFERED), size), named = plot.stems.flatMap((stem) => [...stem.marks, ...stem.others]).flatMap((mark) => mark.label?.text ?? []);
+    for (const name of ["Opus 5.6", "Sonnet 5.6"]) assert.ok(named.includes(name), `${name} has no name over ${span}, ${size.width} wide: ${named}`);
+    const height = (score: number, shown = season(span, labs, NOW, OFFERED)) => plot.ground - ((score - shown.floor) / (shown.top - shown.floor)) * (plot.ground - size.top);
+    for (const mark of plot.stems.flatMap((stem) => stem.others)) assert.ok(Math.abs(mark.y - height(mark.score)) < .1 && !mark.best, `${mark.name} stands at another score`);
+  }
+});
+
+test("beside the lines stand only models a lab offers today: all of 90 days, else those of its newest day", () => {
+  const beside = (span: "days" | "year" | "all", current?: Set<string>) => season(span, LATE, NOW, current).labs.map((one) => one.others.map((model) => model.name));
+  assert.deepEqual(beside("days", OFFERED), [["Claude Haiku 5.5", "Claude Sonnet 5.6"], ["GPT-6.1 Terra", "GPT-6.2 Sol"], ["Gemini Hydrogen", "Gemini Helium"]], "none that is only announced, and none from before these days");
+  for (const span of ["year", "all"] as const) assert.deepEqual(beside(span, OFFERED), [["Claude Sonnet 5.6"], ["GPT-6.2 Sol"], ["Gemini Helium"]]);
+  assert.deepEqual(beside("days"), [[], [], []], "without a list of what is offered there is nothing beside the lines");
+  const gone = new Set([...OFFERED].filter((name) => name !== "Claude Sonnet 5.6"));
+  assert.deepEqual(beside("year", gone)[0], ["Claude Haiku 5.5"], "a model that is no longer offered leaves the drawing");
+  const lines = (current?: Set<string>) => seasonPlot(season("year", LATE, NOW, current), WIDE).stems.map((stem) => stem.path);
+  assert.deepEqual(lines(OFFERED), lines(), "the lines stay what they were: a lab's best");
+});
+
+test("only the lab's own name is left out in the drawing", () => {
+  assert.deepEqual(["Claude Opus 5.6", "Claude 3 Opus", "GPT-6.3 Astra", "Gemini Neon"].map(shortName), ["Opus 5.6", "Claude 3 Opus", "GPT-6.3 Astra", "Gemini Neon"]);
 });
 
 const result = (model: string, organization: string, released: string | null, score: number, benchmark = "eci") => ({ benchmark, label: model, model, organization, released, score, low: null, high: null }) as unknown as BenchmarkRow;
@@ -425,7 +473,7 @@ test("without JavaScript no slider, and a menu link that opens the menu in the p
 test("on a past day neither a mark nor a name from later is shown", () => {
   const sheet = css("src/components/season/season.css"), shown = "clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, 1)";
   assert.ok(rule(sheet, ".season[data-held] .season-bud").includes(`scale: ${shown}`));
-  assert.ok(rule(sheet, ".season[data-held] .season-parts text").includes(`opacity: ${shown}`));
+  assert.ok(sheet.includes(`.season[data-held] :is(.season-leader, .season-parts text) { opacity: ${shown}; }`));
 });
 
 test("each mark opens when the growing stems reach it, by the easing the style sheet uses", () => {

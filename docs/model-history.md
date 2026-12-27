@@ -132,11 +132,16 @@ and the model pages too, and `src/lib/season.ts` draws it over 90 days
   any day the index gives it, also with an addition such as "(preview)", and never
   raises a line.
 - A line is the best released model a lab had by then. It is level until the day a
-  better one comes out, goes straight up on that day and never falls. Every other
-  model is on `/history` only: with all of them the chart took longer to read than
-  its answer is worth.
-- A few names stand in the drawing: the models that took the lead by the largest
-  steps. Today's best of each lab is named beside it, or below it on a phone.
+  better one comes out, goes straight up on that day and never falls.
+- Beside the lines stand models a lab offers today (its lineup) that are not its best,
+  because visitors look for the newest model first: all of them over 90 days, and those
+  of each lab's newest such day over a longer time. Every other model is on `/history`
+  only: with all of them the chart took longer to read than its answer is worth.
+- Names stand in the drawing in this order while there is room: each lab's best, the
+  models beside the lines from the newest on, and those that took the lead by the
+  largest steps. A model of the last 30 days may have its name at the end of a thin
+  line. "Claude" is left out there. Each lab's best is also named beside the drawing, or
+  below it on a phone.
 - The page states scores, not winners, and says that a few points apart is no clear
   lead: the published intervals overlap there.
 - When the last check of the scores failed or is overdue, the chart and `/history` say
