@@ -130,7 +130,7 @@ test("an index file without its days is refused, and a single missing day costs 
 test("a change in what a row says comes with a new parser version", () => {
   // Without it a publisher that answers "304 Not Modified" keeps the rows the older parser stored.
   // When this fails: bump BENCHMARK_PARSER_VERSION in sync.ts, then update all three values.
-  assert.deepEqual([BENCHMARK_PARSER_VERSION, rowsHash(epochRows).slice(0, 12), rowsHash(arcRows).slice(0, 12)], ["2026-12-25.1", "3a2b1b4fa8c0", "c3f20889c6a0"]);
+  assert.deepEqual([BENCHMARK_PARSER_VERSION, rowsHash(epochRows).slice(0, 12), rowsHash(arcRows).slice(0, 12)], ["2026-12-26.1", "3a2b1b4fa8c0", "c3f20889c6a0"]);
 });
 
 test("ARC Prize rows keep harness, effort and coverage notes apart", () => {
