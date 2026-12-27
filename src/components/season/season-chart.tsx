@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { getProviderStyle } from "@/lib/provider-meta";
-import { COMPACT, SEASON_DAYS, SPANS, WIDE, growsAt, seasonDays, seasonPlot, spanHref, type Mark, type PlotSize, type Season, type SpanKey } from "@/lib/season";
+import { COMPACT, SEASON_DAYS, SPANS, WIDE, growsAt, seasonDays, seasonPlot, spanHref, valueOn, type Mark, type PlotSize, type Season, type SpanKey } from "@/lib/season";
 import { SeasonTime } from "./season-time";
 import { SpanName } from "./span-name";
 import "./season.css";
@@ -40,7 +40,7 @@ function Drawing({ season, size, name }: { season: Season; size: PlotSize; name:
       <svg viewBox={box} className="season-parts" aria-hidden="true">
         {/* The newest lies on top: two labs can be a few days and less than a point apart. */}
         {plot.stems.flatMap((stem) => [...stem.others, ...stem.marks].map((mark) => ({ ...mark, provider: stem.provider }))).sort((a, b) => Number(a.best) - Number(b.best) || a.at - b.at).map((mark) => (
-          <g key={`${mark.provider} ${mark.key}`} transform={`translate(${mark.x} ${mark.y})`} data-tip={told(mark)} style={getProviderStyle(mark.provider)}>
+          <g key={`${mark.provider} ${mark.key}`} transform={`translate(${mark.x} ${mark.y})`} data-tip={told(mark)} data-day={valueOn(season, mark.on)} style={getProviderStyle(mark.provider)}>
             {mark.label?.leader && <path className="season-leader" d={mark.label.leader} style={at(mark.at)} />}
             <circle className={mark.best ? "season-bud is-best" : "season-bud"} r={mark.best ? 6 : dot} style={at(mark.at)} />
             <circle className="season-reach" r="11" />
