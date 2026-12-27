@@ -17,7 +17,7 @@ import { catalogListing, historyFor } from "@/lib/model-history";
 import { byYear, dayOf, landmarks, timeline } from "@/lib/model-timeline";
 import { knownTimeline } from "@/lib/model-timeline-read";
 import { PROVIDERS, type Provider } from "@/lib/providers";
-import { COMPACT, GROWTH, SPANS, WIDE, bestAt, dayAt, growsAt, openDays, records, season, seasonDays, seasonPlot, shortName, snap, spanFrom, spanHref, standing, valueOn, type Measured, type SeasonLab } from "@/lib/season";
+import { COMPACT, GROWTH, SPANS, WIDE, bestAt, dayAt, growsAt, newOn, openDays, pressedDay, records, season, seasonDays, seasonPlot, shortName, snap, spanFrom, spanHref, standing, valueOn, type Measured, type SeasonLab } from "@/lib/season";
 import { measuredLabs, scoresById, scoresNote } from "@/lib/season-read";
 
 const css = (file: string) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -251,6 +251,32 @@ test("beside the lines stand only models a lab offers today: all of 90 days, els
   assert.deepEqual(beside("year", gone)[0], ["Claude Haiku 5.5"], "a model that is no longer offered leaves the drawing");
   const lines = (current?: Set<string>) => seasonPlot(season("year", LATE, NOW, current), WIDE).stems.map((stem) => stem.path);
   assert.deepEqual(lines(OFFERED), lines(), "the lines stay what they were: a lab's best");
+});
+
+test("pressing any point names the model that stands there, also beside the lines", () => {
+  for (const span of SPANS) {
+    const shown = season(span, LATE, NOW, OFFERED), days = seasonDays(shown), open = openDays(days);
+    for (const { provider, records: lines, others } of shown.labs) for (const model of [...lines, ...others]) {
+      const value = valueOn(days, model.on), here = newOn(days, value);
+      assert.equal(snap(value, open, 7), value, `a press on ${model.name} lands on another day over ${span}`);
+      assert.deepEqual(here.filter((one) => one.name === model.name).map((one) => [one.provider, one.best]), [[provider, lines.includes(model)]]);
+      assert.deepEqual(here.map((one) => one.score), here.map((one) => one.score).sort((a, b) => b - a), "the best stands first");
+    }
+  }
+  // The middle of a mark, and three pixels beside it, belong to that mark and not to the day before.
+  for (const size of [WIDE, COMPACT]) for (const span of SPANS) {
+    const shown = season(span, LATE, NOW, OFFERED), plot = seasonPlot(shown, size), days = seasonDays(shown), open = openDays(days), width = plot.right - plot.left, marks = plot.stems.flatMap((stem) => [...stem.marks, ...stem.others]);
+    for (const mark of marks) for (const off of [-3, 0, 3]) {
+      const x = mark.x + off, nearest = Math.min(...marks.map((one) => Math.abs(one.x - x))), value = pressedDay((x - plot.left) / width, days.days, open, 7 / width * days.days);
+      if (value === days.days) continue;
+      assert.ok(newOn(days, value).some((one) => Math.abs(marks.find((other) => other.name === one.name)!.x - x) < nearest + .11), `a press ${off} beside ${mark.name} opens ${dayAt(days, value)} over ${span}, ${size.width} wide`);
+    }
+  }
+  assert.deepEqual([pressedDay(-1, 90, [], 1), pressedDay(0, 90, [1], 1), pressedDay(.5, 90, [], 1), pressedDay(1, 90, [90], 1), pressedDay(2, 90, [], 1)], [0, 1, 45, 90, 90]);
+  const days = seasonDays(season("days", LATE, NOW, OFFERED)), on = (day: string) => newOn(days, valueOn(days, day)).map((model) => model.name);
+  assert.deepEqual([on("2026-10-07"), on("2026-10-26"), on("2026-12-21")], [["Claude Haiku 5.5"], ["GPT-6.1 Terra"], ["Claude Opus 5.6", "Claude Sonnet 5.6"]]);
+  assert.deepEqual(on("2026-12-20"), []);
+  assert.equal(bestAt(days.labs[0], valueOn(days, "2026-10-07"))!.name, "Claude Sonnet 5.5", "a model beside the line leads nowhere");
 });
 
 test("only the lab's own name is left out in the drawing", () => {

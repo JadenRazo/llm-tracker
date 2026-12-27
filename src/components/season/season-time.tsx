@@ -6,7 +6,7 @@ import { Slider } from "@/components/ui/controls";
 import Link from "next/link";
 import { getProviderStyle } from "@/lib/provider-meta";
 import { keep, readKept } from "@/lib/kept-state";
-import { bestAt, dayAt, openDays, snap, standing, valueOn, type SeasonDays } from "@/lib/season";
+import { bestAt, dayAt, newOn, openDays, pressedDay, shortName, snap, standing, valueOn, type SeasonDays } from "@/lib/season";
 
 const dated = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 /** How near a pointer has to come to a release to be set on it. */
@@ -24,11 +24,12 @@ export function SeasonTime({ season }: { season: SeasonDays }) {
   const open = useMemo(() => openDays(season), [season]);
   const today = day === days, date = dated.format(new Date(`${dayAt(season, day)}T00:00:00Z`));
 
-  const here = labs.flatMap((lab) => lab.records.filter((model) => model.v === day).map((model) => ({ provider: lab.provider, ...model })));
+  const here = newOn(season, day), named = (models: typeof here) => models.map((model) => `${model.name} ${Math.round(model.score)}`).join(", ");
+  const bests = named(here.filter((model) => model.best)), others = named(here.filter((model) => !model.best));
   const before = open.filter((value) => value < day).pop(), after = open.find((value) => value > day);
   const best = labs.map((lab) => ({ provider: lab.provider, label: lab.label, model: bestAt(lab, day) })).sort((a, b) => (b.model?.score ?? 0) - (a.model?.score ?? 0));
   const rest = standing(best.flatMap(({ model }) => model ?? []), !today) || "No model had a score yet.";
-  const spoken = today ? `Today. ${rest}` : `${date}. ${here.length ? `New best: ${here.map((model) => `${model.name} ${Math.round(model.score)}`).join(", ")}. ` : ""}${rest}`;
+  const spoken = today ? `Today. ${rest}` : `${date}. ${bests && `New best: ${bests}. `}${others && `${bests ? "Also new" : "New"}: ${others}. `}${rest}`;
 
   function move(value: number, byButton = false) {
     setDay(value);
@@ -65,38 +66,45 @@ export function SeasonTime({ season }: { season: SeasonDays }) {
   }, [span, days, from]);
 
   // The whole drawing answers to a press or a sideways drag, not only the seed. A finger that moves up or down still scrolls the page.
-  const latest = useRef({ day, move, near });
-  useEffect(() => { latest.current = { day, move, near }; });
+  const latest = useRef({ day, move, open });
+  useEffect(() => { latest.current = { day, move, open }; });
   useEffect(() => {
     const plots = slider.current?.closest("[data-season]")?.querySelectorAll<HTMLElement>("[data-season-plot]") ?? [];
     const stop = new AbortController(), { signal } = stop;
     for (const plot of plots) {
-      let from: { id: number; x: number; day: number; dragging: boolean } | null = null;
+      let from: { id: number; x: number; day: number; mouse: boolean; dragging: boolean } | null = null;
       const set = (clientX: number) => {
         const box = plot.getBoundingClientRect(), edge = (name: string) => parseFloat(plot.style.getPropertyValue(name)) / 100 * box.width, x0 = edge("--x0"), width = edge("--x1") - x0;
-        latest.current.move(latest.current.near(Math.round(Math.min(1, Math.max(0, (clientX - box.left - x0) / width)) * days), width));
+        latest.current.move(pressedDay((clientX - box.left - x0) / width, days, latest.current.open, (REACH_PX / width) * days));
       };
+      // Where marks lie on each other, the one meant is the one whose middle is nearest, not the one on top.
+      const markAt = (event: PointerEvent) => {
+        if (!(event.target as Element).closest("[data-tip]")) return null;
+        const far = (mark: SVGElement) => { const box = mark.querySelector(".season-reach")!.getBoundingClientRect(); return Math.hypot(box.left + box.width / 2 - event.clientX, box.top + box.height / 2 - event.clientY); };
+        return [...plot.querySelectorAll<SVGElement>("[data-tip]")].map((mark) => ({ mark, far: far(mark) })).reduce((a, b) => (b.far < a.far ? b : a)).mark;
+      };
+      const press = (event: PointerEvent) => { const mark = markAt(event); if (mark) latest.current.move(Number(mark.dataset.day)); else set(event.clientX); };
       // The browser took the gesture for a scroll, or a second finger makes it a zoom: neither chooses a day.
-      const undo = () => { if (from?.dragging) latest.current.move(from.day); from = null; };
+      const undo = () => { if (from?.mouse || from?.dragging) latest.current.move(from.day); from = null; };
       // In Safari a drag that leaves the drawing selects the text beside it, unless the press itself is taken.
       plot.addEventListener("mousedown", (event) => { if (!(event.target as Element).closest("a")) event.preventDefault(); }, { signal });
       plot.addEventListener("pointerdown", (event) => {
         if (!event.isPrimary) return undo();
         if (event.button !== 0 || (event.target as Element).closest("a")) return;
-        from = { id: event.pointerId, x: event.clientX, day: latest.current.day, dragging: event.pointerType === "mouse" };
-        if (from.dragging) { plot.setPointerCapture(event.pointerId); set(event.clientX); }
+        from = { id: event.pointerId, x: event.clientX, day: latest.current.day, mouse: event.pointerType === "mouse", dragging: false };
+        if (from.mouse) { plot.setPointerCapture(event.pointerId); press(event); }
       }, { signal });
       plot.addEventListener("pointermove", (event) => {
         if (event.pointerId !== from?.id) return;
-        if (!from.dragging && Math.abs(event.clientX - from.x) < 8) return;
+        if (!from.dragging && Math.abs(event.clientX - from.x) < (from.mouse ? 3 : 8)) return;
         from.dragging = true;
         set(event.clientX);
       }, { signal });
-      plot.addEventListener("pointerup", (event) => { if (event.pointerId === from?.id) { if (!from.dragging) set(event.clientX); from = null; } }, { signal });
+      plot.addEventListener("pointerup", (event) => { if (event.pointerId === from?.id) { if (!from.dragging && !from.mouse) press(event); from = null; } }, { signal });
       // A mouse resting on a mark is told which model it is.
       const tip = plot.querySelector<HTMLElement>(".season-tip")!;
       plot.addEventListener("pointerover", (event) => {
-        const mark = event.pointerType === "mouse" ? (event.target as Element).closest<SVGElement>("[data-tip]") : null;
+        const mark = event.pointerType === "mouse" ? markAt(event) : null;
         tip.hidden = !mark;
         if (!mark) return;
         const at = mark.querySelector(".season-reach")!.getBoundingClientRect(), box = plot.getBoundingClientRect(), x = at.left + at.width / 2 - box.left, words = mark.dataset.tip!.split("|");
@@ -131,7 +139,7 @@ export function SeasonTime({ season }: { season: SeasonDays }) {
         <p className="season-date">{today ? "Today" : date}</p>
         <p className="season-new">
           {today ? "Drag across the chart to go back in time." : here.length === 0 ? "No new best model on this day."
-            : <>New best: {here.map((model) => { const inside = <><span className="provider-dot" aria-hidden />{model.name} <b>{Math.round(model.score)}</b></>; return model.id ? <Link key={model.name} href={`/models/${model.id}`} prefetch={false} style={getProviderStyle(model.provider)}>{inside}</Link> : <span key={model.name} style={getProviderStyle(model.provider)}>{inside}</span>; })}</>}
+            : <>New: {here.map((model) => { const inside = <><span className="provider-dot" aria-hidden />{shortName(model.name)} <b>{Math.round(model.score)}</b></>; return model.id ? <Link key={model.name} href={`/models/${model.id}`} prefetch={false} style={getProviderStyle(model.provider)}>{inside}</Link> : <span key={model.name} style={getProviderStyle(model.provider)}>{inside}</span>; })}</>}
         </p>
       </div>
       <ol className="season-standing">

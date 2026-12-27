@@ -80,13 +80,14 @@ export function season(span: SpanKey, labs: SeasonLab[], now: Date, current: Rea
   return { span, from: new Date(from).toISOString(), to: new Date(to).toISOString(), days: Math.round((to - from) / DAY), floor, top, labs: cut };
 }
 
-/** What the slider needs: every record at the slider's value for its day, 1 to `days`. */
+/** What the slider needs: every model in the drawing at the slider's value for its day, 1 to `days`. */
 export interface DayModel { name: string; id: string | null; score: number }
-export interface SeasonDays { span: SpanKey; from: string; days: number; labs: { provider: Provider; label: string; before: DayModel | null; records: (DayModel & { v: number })[] }[] }
+export type OnDay = DayModel & { v: number };
+export interface SeasonDays { span: SpanKey; from: string; days: number; labs: { provider: Provider; label: string; before: DayModel | null; records: OnDay[]; /** Beside the line. */ others: OnDay[] }[] }
 
 export function seasonDays({ span, from, days, labs }: Season): SeasonDays {
-  const small = ({ name, id, score }: Measured): DayModel => ({ name, id, score });
-  return { span, from, days, labs: labs.map(({ provider, label, before, records }) => ({ provider, label, before: before && small(before), records: records.map((model) => ({ ...small(model), v: valueOn({ from, days }, model.on) })) })) };
+  const small = ({ name, id, score }: Measured): DayModel => ({ name, id, score }), onDay = (model: Measured): OnDay => ({ ...small(model), v: valueOn({ from, days }, model.on) });
+  return { span, from, days, labs: labs.map(({ provider, label, before, records, others }) => ({ provider, label, before: before && small(before), records: records.map(onDay), others: others.map(onDay) })) };
 }
 
 /** The best model a lab had on the day of that slider value. */
@@ -98,13 +99,26 @@ export const dayAt = ({ from }: Pick<SeasonDays, "from">, value: number) => new 
 /** The other way round: the slider value of a day. A day outside the drawing is its nearest end. */
 export const valueOn = ({ from, days }: Pick<SeasonDays, "from" | "days">, on: string) => clamp(Math.round((Date.parse(on) - Date.parse(from)) / DAY) + 1, 0, days);
 
-/** The slider values on which a lab got better, in order. */
-export const openDays = ({ labs }: SeasonDays) => [...new Set(labs.flatMap((lab) => lab.records.map((model) => model.v)))].sort((a, b) => a - b);
+/** The slider values on which a model in the drawing came out, in order. */
+export const openDays = ({ labs }: SeasonDays) => [...new Set(labs.flatMap((lab) => [...lab.records, ...lab.others].map((model) => model.v)))].sort((a, b) => a - b);
+
+/** The models in the drawing that came out on that day, highest score first. `best`: it was the new best of its lab. */
+export const newOn = ({ labs }: SeasonDays, value: number) =>
+  labs.flatMap(({ provider, records, others }) => [...records.map((model) => ({ provider, best: true, ...model })), ...others.map((model) => ({ provider, best: false, ...model }))]).filter((model) => model.v === value).sort((a, b) => b.score - a.score);
 
 /** `value` itself, or the nearest day with a release when one lies within `reach` days: on a long span one pixel is several days. */
 export function snap(value: number, open: readonly number[], reach: number): number {
   const near = open.reduce((best, day) => (Math.abs(day - value) < Math.abs(best - value) ? day : best), Infinity);
   return Math.abs(near - value) <= reach ? near : value;
+}
+
+/**
+ * The slider value for a press at `place`, 0 to 1 across the drawing. A mark stands in the middle of its day and a value is
+ * the end of its day, so half a day lies between them: without it a press on a mark could open the day before.
+ */
+export function pressedDay(place: number, days: number, open: readonly number[], reach: number): number {
+  const plain = Math.round(clamp(place, 0, 1) * days), near = snap(place * days + .5, open, reach);
+  return plain < days && open.includes(near) ? near : plain;
 }
 
 /** Who is ahead, or was, in one sentence. Scores that round to the same number are level: the publisher's margin is far wider than that. */

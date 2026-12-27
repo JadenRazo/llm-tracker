@@ -142,6 +142,9 @@ and the model pages too, and `src/lib/season.ts` draws it over 90 days
   largest steps. A model of the last 30 days may have its name at the end of a thin
   line. "Claude" is left out there. Each lab's best is also named beside the drawing, or
   below it on a phone.
+- A press on a point opens the day of that model and names every model in the drawing that
+  came out on it, also those beside the lines. A mark stands in the middle of its day, the
+  slider's value is the end of it: `pressedDay` holds the half day between them.
 - The page states scores, not winners, and says that a few points apart is no clear
   lead: the published intervals overlap there.
 - When the last check of the scores failed or is overdue, the chart and `/history` say
