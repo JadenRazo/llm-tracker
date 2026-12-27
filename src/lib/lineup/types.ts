@@ -97,6 +97,7 @@ export interface DiscoveryResult {
 const count = z.number().int().positive().max(100_000_000);
 /** A published paid rate. Zero is a free tier, which is access, not a price. */
 const rate = z.number().positive().max(100_000);
+const multiplier = z.number().positive().max(100);
 export const MODALITIES = ["text", "image", "audio", "video", "pdf", "document"] as const;
 const modality = z.enum(MODALITIES);
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((v) => new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v);
@@ -113,16 +114,26 @@ export const fieldSchemas = {
   pricing: z.object({
     /** USD per million tokens, standard tier, exactly as published. */
     input: rate, output: rate,
+    /**
+     * USD per million tokens of text the model reads again from the cache: not the price of writing or
+     * storing it. Absent when the page does not state one that could be read, and in values stored
+     * before 26 December 2026. Never a reason to refuse the price it belongs to.
+     */
+    cachedInput: rate.optional(),
     /** True when the provider prefixes the rate with "From": the rate is a floor, not the single price. */
     startingAt: z.boolean().optional(),
-    changes: z.array(z.object({ effectiveAt: isoDay, input: rate, output: rate }).strict()).max(4)
+    changes: z.array(z.object({ effectiveAt: isoDay, input: rate, output: rate, cachedInput: rate.optional() }).strict()).max(4)
       .refine((v) => v.every((c, i) => i === 0 || c.effectiveAt > v[i - 1].effectiveAt), "Price changes must be strictly chronological"),
     /**
      * Long-context pricing exactly as published: dollar rates when the page
      * states dollars, multipliers when it states multipliers. Never converted.
      */
-    longContext: z.object({ above: count, input: rate.optional(), output: rate.optional(), inputMultiplier: z.number().positive().max(100).optional(), outputMultiplier: z.number().positive().max(100).optional() }).strict()
-      .refine((v) => (v.input !== undefined && v.output !== undefined) !== (v.inputMultiplier !== undefined && v.outputMultiplier !== undefined), "Long-context price must be stated as dollars or as multipliers").optional(),
+    longContext: z.object({
+      above: count, input: rate.optional(), output: rate.optional(), cachedInput: rate.optional(),
+      inputMultiplier: multiplier.optional(), outputMultiplier: multiplier.optional(), cachedInputMultiplier: multiplier.optional(),
+    }).strict()
+      .refine((v) => (v.input !== undefined && v.output !== undefined) !== (v.inputMultiplier !== undefined && v.outputMultiplier !== undefined), "Long-context price must be stated as dollars or as multipliers")
+      .refine((v) => (v.cachedInput === undefined || v.input !== undefined) && (v.cachedInputMultiplier === undefined || v.inputMultiplier !== undefined), "Long-context cached price must be stated in the form of the input price").optional(),
     note: z.string().min(1).max(1000),
   }).strict(),
   access: z.string().min(1).max(300),
