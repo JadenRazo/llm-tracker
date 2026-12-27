@@ -33,7 +33,6 @@ export const metadata: Metadata = {
   },
   description:
     "Understand the frontier models from Claude, OpenAI, and Gemini. Compare strengths, tradeoffs, capabilities, and pricing, then follow the latest releases.",
-  openGraph: { title: "LLM Tracker: compare frontier AI models", description: "Explore the models. Understand the tradeoffs. Choose for your work." },
 };
 
 // Live DB reads; bounded caching remains owned by next.config.ts.
@@ -83,13 +82,13 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <div className="season-hero-words">
           <h1 id="season-heading">Watch the frontier grow.</h1>
           <p>See how Claude, OpenAI and Gemini compare, and how fast that changes. Then find the model that fits your work.</p>
-          <div className="season-hero-actions"><Link href="/compare" className="frontier-button">Compare models <ArrowRight size={18} aria-hidden /></Link><a href="#latest-updates" className="frontier-secondary">Latest updates</a></div>
+          <div className="season-hero-actions"><Link href="/compare" prefetch={false} className="frontier-button">Compare models <ArrowRight size={18} aria-hidden /></Link><a href="#latest-updates" className="frontier-secondary">Latest updates</a></div>
           <SeasonSpans span={span} />
         </div>
         <SeasonPanel span={span} />
       </section>
       <FrontierOpening asOf={asOf} />
-      <div className="frontier-updates-heading" id="latest-updates"><h2 id="activity-heading">Latest updates</h2><Link href="/subscribe" className="intro-subscribe"><Rss size={16} aria-hidden />Follow the feed <ArrowUpRight size={16} aria-hidden /></Link></div>
+      <div className="frontier-updates-heading" id="latest-updates"><h2 id="activity-heading">Latest updates</h2><Link href="/subscribe" prefetch={false} className="intro-subscribe"><Rss size={16} aria-hidden />Follow the feed <ArrowUpRight size={16} aria-hidden /></Link></div>
       <LatestUpdates asOf={asOf} />
     </div>
   );
@@ -147,13 +146,13 @@ async function LatestUpdates({ asOf }: { asOf: string }) {
                 return (
                   <li key={provider} style={getProviderStyle(provider)}>
                     <p>
-                      <Link href={`/${provider}`}><span className="provider-dot" aria-hidden />{toolName}</Link>
-                      <Link href={`/${provider}/releases`} className="toolkit-version" aria-label={`${toolName} releases${versions[i] ? `, newest is ${versions[i]}` : ""}`}>{versions[i] ?? "Releases"}</Link>
+                      <Link href={`/${provider}`} prefetch={false}><span className="provider-dot" aria-hidden />{toolName}</Link>
+                      <Link href={`/${provider}/releases`} prefetch={false} className="toolkit-version" aria-label={`${toolName} releases${versions[i] ? `, newest is ${versions[i]}` : ""}`}>{versions[i] ?? "Releases"}</Link>
                     </p>
                     <nav aria-label={`${label} resources`}>
-                      <Link href={`/${provider}`}>Commands</Link>
-                      <Link href={`/${provider}/models`}>Models</Link>
-                      <Link href={`/${provider}/status`}>Status</Link>
+                      <Link href={`/${provider}`} prefetch={false}>Commands</Link>
+                      <Link href={`/${provider}/models`} prefetch={false}>Models</Link>
+                      <Link href={`/${provider}/status`} prefetch={false}>Status</Link>
                     </nav>
                   </li>
                 );

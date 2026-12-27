@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Search, X } from "lucide-react";
 import { Input } from "@/components/ui/controls";
@@ -19,18 +19,27 @@ export function ModelPicker({ options, selected, defaultCount }: { options: read
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<boolean | null>(null);
   const add = useRef<HTMLButtonElement>(null);
-  const chosen = selected.map((id) => options.find((o) => o.id === id)).filter((o): o is PickerOption => !!o);
+  // What was asked for, before its page is here. Each press starts from this: one made during the wait would else undo the one before it.
+  const [wanted, setWanted] = useOptimistic(selected);
+  const chosen = wanted.map((id) => options.find((o) => o.id === id)).filter((o): o is PickerOption => !!o);
   const full = chosen.length >= MAX_COMPARED;
   const shows = !full && (open ?? chosen.length < 2);
-  const go = (ids: string[]) => startTransition(() => router.push(compareHref(ids), { scroll: false }));
+  const go = (ids: string[]) => startTransition(() => { setWanted(ids); router.push(compareHref(ids), { scroll: false }); });
 
   const groups = useMemo(() => {
-    const matches = matchingOptions(options, query, selected);
+    const matches = matchingOptions(options, query, wanted);
     return PROVIDERS.map((provider) => ({ provider, lab: options.find((o) => o.provider === provider)?.lab ?? provider, models: matches.filter((o) => o.provider === provider) })).filter((g) => g.models.length);
-  }, [options, query, selected]);
+  }, [options, query, wanted]);
   const shown = groups.reduce((n, g) => n + g.models.length, 0);
 
-  const remove = (id: string) => { go(selected.filter((other) => other !== id)); add.current?.focus(); };
+  // The button that was pressed is gone afterwards. The next step is this one; it can take the focus also while four are chosen.
+  const remove = (id: string) => { go(wanted.filter((other) => other !== id)); add.current?.focus(); };
+  const choose = (id: string, byPointer: boolean) => {
+    setQuery("");
+    go([...wanted, id]);
+    if (wanted.length + 1 >= MAX_COMPARED) setOpen(false);
+    add.current?.focus({ preventScroll: byPointer });
+  };
 
   return (
     <section className="picker" aria-labelledby="picker-heading" aria-busy={pending}>
@@ -42,7 +51,7 @@ export function ModelPicker({ options, selected, defaultCount }: { options: read
             <button type="button" onClick={() => remove(model.id)} aria-label={`Remove ${model.name}`}><X size={16} aria-hidden /></button>
           </li>
         ))}
-        <li className="picker-add"><button ref={add} type="button" aria-expanded={shows} aria-controls="picker-options" disabled={full} onClick={() => setOpen(!shows)}><Plus size={16} aria-hidden />{full ? "Four is the most" : "Add a model"}</button></li>
+        <li className="picker-add"><button ref={add} type="button" aria-expanded={shows} aria-controls="picker-options" aria-disabled={full} onClick={() => { if (!full) setOpen(!shows); }}><Plus size={16} aria-hidden />{full ? "Four is the most" : "Add a model"}</button></li>
       </ul>
       <p className="sr-only" role="status" aria-live="polite">{pending ? "Updating the comparison…" : `${chosen.length} of ${MAX_COMPARED} selected${full ? ". Remove one to add another." : ""}`}</p>
       <div id="picker-options" className="picker-panel" hidden={!shows}>
@@ -54,12 +63,12 @@ export function ModelPicker({ options, selected, defaultCount }: { options: read
         {shown === 0 ? <p className="picker-none">No tracked model matches “{query}”.</p> : (
           <div className="picker-options">
             {groups.map((group) => (
-              <fieldset key={group.provider} style={getProviderStyle(group.provider)} disabled={pending}>
+              <fieldset key={group.provider} style={getProviderStyle(group.provider)}>
                 <legend><span className="provider-dot" aria-hidden />{group.lab}</legend>
                 <ul>
                   {group.models.map((model) => (
                     <li key={model.id}>
-                      <button type="button" onClick={() => { setQuery(""); go([...selected, model.id]); if (selected.length + 1 >= MAX_COMPARED) setOpen(false); }}>
+                      <button type="button" onClick={(event) => choose(model.id, event.detail > 0)}>
                         <strong>{model.name}</strong>
                         <small>{optionNote(model, defaultCount)}</small>
                       </button>

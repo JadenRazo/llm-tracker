@@ -182,12 +182,12 @@ export function seasonPlot({ span: kind, from, to, floor, top, labs }: Season, s
   const strokes = lines.flatMap((line) => line.slice(1).map((to, i): Box => ({ x: line[i].x, y: to.y, w: to.x - line[i].x, h: line[i].y - to.y })));
   let taken: Box[] = [];
   const blocked = (room: Box, mark: Mark) => [...taken, ...strokes].some((other) => overlap(room, other)) || all.some((other) => other !== mark && overlap(room, { x: other.x - 5, y: other.y - 5, w: 10, h: 10 }));
-  /** `wanted`: a name that is looked for may also stand beside its mark, and that of a new model further off at the end of a thin line. */
-  const place = (mark: Mark, wanted = false): Mark["label"] => {
+  /** `wanted`: a name that is looked for may also stand beside its mark, and that of a new model (`apart`) further off at the end of a thin line. */
+  const place = (mark: Mark, wanted = false, apart = Date.parse(mark.on) >= start + span - NEW_DAYS * DAY): Mark["label"] => {
     const text = shortName(mark.name), w = room(text) * size.letter + 4, h = 15, right = Math.max(mark.x + 6, x0 + w), edge = Math.min(right, x1 + 4), far = Math.min(Math.max(mark.x + w / 2, x0 + w), x1 + 4);
     // Up and to the left nothing is in the way of a leader. In the corner behind a step is the free side of the last one.
     const near = [{ x: right - w, y: mark.y - 13 - h / 2 - 4 }, { x: mark.x + 8, y: mark.y + 7 }];
-    const more = [{ x: edge - w, y: mark.y - 24.5 }, { x: mark.x - 11 - w, y: mark.y - h / 2 }, { x: mark.x + 11, y: mark.y - h / 2 }, { x: edge - w, y: mark.y + 9 }, ...(Date.parse(mark.on) < start + span - NEW_DAYS * DAY ? [] : [22, 34, 46, 60, 76, 92]).flatMap((d) => [0, 8].flatMap((aside) => [{ x: far - w, y: mark.y - 24.5 - d, aside }, { x: far - w, y: mark.y + 9 + d, aside }]))];
+    const more = [{ x: edge - w, y: mark.y - 24.5 }, { x: mark.x - 11 - w, y: mark.y - h / 2 }, { x: mark.x + 11, y: mark.y - h / 2 }, { x: edge - w, y: mark.y + 9 }, ...(apart ? [22, 34, 46, 60, 76, 92] : []).flatMap((d) => [0, 8].flatMap((aside) => [{ x: far - w, y: mark.y - 24.5 - d, aside }, { x: far - w, y: mark.y + 9 + d, aside }]))];
     for (const spot of wanted ? [...near, ...more] : near) {
       const box = { x: spot.x, y: spot.y, w, h };
       if (box.y < 0 || box.y + h > ground - 6 || box.x < x0 - 4 || box.x + w > x1 + 4) continue;
@@ -216,6 +216,12 @@ export function seasonPlot({ span: kind, from, to, floor, top, labs }: Season, s
   const steps = marks.flat().sort((a, b) => a.on.localeCompare(b.on) || b.score - a.score).map((mark) => { const step = mark.score - lead; lead = Math.max(lead, mark.score); return { mark, step }; });
   let names = Math.floor((x1 - x0) / size.share);
   for (const { mark } of steps.filter(({ mark, step }) => !mark.best && (step > 0 || kind === "days")).sort((a, b) => b.step - a.step)) if (names && (mark.label = place(mark))) names--;
+  // A lab that never led may have no name by now, and nothing would say whose line that is: it gets one, at its own largest step with room.
+  marks.forEach((own, i) => {
+    if ([...own, ...others[i]].some((mark) => mark.label)) return;
+    const rises = own.map((mark, n) => ({ mark, step: mark.score - (own[n - 1] ?? labs[i].before ?? mark).score })).sort((a, b) => b.step - a.step);
+    for (const [wanted, apart] of [[false, false], [true, false], [true, true]]) for (const { mark } of rises) if ((mark.label = place(mark, wanted, apart))) return;
+  });
 
   const step = top - floor > 50 ? 20 : 10;
   return {

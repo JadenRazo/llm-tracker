@@ -15,6 +15,7 @@ import gemini from "../../content/model-history/gemini.json";
 import openai from "../../content/model-history/openai.json";
 import { canonicalModelKey } from "@/lib/benchmarks/identity";
 import type { Model } from "@/lib/db/schema";
+import { formatRelease } from "@/lib/format-day";
 import { formatDay, usd, type FieldView, type ModelView, type ProfileView } from "@/lib/lineup/view";
 import { formatContext, trueCapabilities, type ListedModel } from "@/lib/model-catalog";
 import { catalogPrice, officialModelPage, type CatalogModel } from "@/lib/model-directory";
@@ -150,9 +151,7 @@ export function absentModels(known: readonly { id: string; name: string }[], his
     ![entry.id, ...entry.aliases].some((id) => ids.has(id)) && !keys.has(canonicalModelKey(entry.id)) && !keys.has(canonicalModelKey(entry.name)));
 }
 
-const monthFormat = new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
-/** "3 Dec 2026", or "Jun 2026" when only the month is known. */
-export const formatRelease = (value: string): string => (value.length === 7 ? monthFormat.format(new Date(`${value}-01T00:00:00Z`)) : formatDay(value));
+export { formatRelease };
 
 export interface Lifecycle {
   /** Requests still reach the model on the day asked about. */

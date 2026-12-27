@@ -15,7 +15,7 @@ const Out = ({ href, children }: { href: string; children: ReactNode }) => <a hr
 export function Lane({ model, children, value, note, lead, quiet }: { model: ComparedModel; children?: ReactNode; value: ReactNode; note?: ReactNode; lead?: boolean; quiet?: boolean }) {
   return (
     <li className={`lane${lead ? " is-lead" : ""}${quiet ? " is-quiet" : ""}`} style={getProviderStyle(model.provider)}>
-      <Link href={`/models/${model.id}`} className="lane-name">{model.name}</Link>
+      <Link href={`/models/${model.id}`} prefetch={false} className="lane-name">{model.name}</Link>
       <span className="lane-track" aria-hidden="true">{children}</span>
       <span className="lane-value">{value}{lead && <em>Leads</em>}{note && <span className="lane-note">{note}</span>}</span>
     </li>

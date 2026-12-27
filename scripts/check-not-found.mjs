@@ -50,8 +50,10 @@ try {
     assert.doesNotMatch(await response.text(), /<h1[^>]*>Page not found<\/h1>/, route);
   }
   assert.equal((await request("/icon.svg")).status, 200);
-  // The feeds have an address, and without a database they say that they cannot be read.
-  for (const route of ["/rss.xml", "/claude/rss.xml"]) {
+  assert.match(await (await request("/robots.txt")).text(), /^Sitemap: https:\/\/\S+\/sitemap\.xml$/m);
+  assert.match(await (await request(unknown[0])).text(), /<title>Page not found \| LLM Tracker<\/title>/);
+  // The feeds and the list of pages have an address, and without a database they say that they cannot be read.
+  for (const route of ["/rss.xml", "/claude/rss.xml", "/sitemap.xml"]) {
     const response = await request(route);
     assert.deepEqual([response.status, response.headers.get("cache-control")], [503, "no-store"], route);
   }

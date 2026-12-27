@@ -17,7 +17,7 @@ export function TaskGuide({ tasks }: { tasks: TaskGuidance[] }) {
         <div className="task-buttons" role="group" aria-label="Choose a task">
           {tasks.map((item, i) => <button key={item.label} type="button" aria-pressed={i === active} onClick={() => setActive(i)}>{item.label}</button>)}
         </div>
-        <div className="task-answer" aria-live="polite" aria-atomic="true"><h3>{task.title}</h3><p>{task.body}</p><Link href={compareHref(task.ids)}>Compare for this task <ArrowRight size={16} aria-hidden /></Link></div>
+        <div className="task-answer" aria-live="polite" aria-atomic="true"><h3>{task.title}</h3><p>{task.body}</p><Link href={compareHref(task.ids)} prefetch={false}>Compare for this task <ArrowRight size={16} aria-hidden /></Link></div>
       </div>
     </section>
   );

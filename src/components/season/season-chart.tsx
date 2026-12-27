@@ -33,7 +33,8 @@ function Drawing({ season, size, name }: { season: Season; size: PlotSize; name:
   return (
     <div className={`season-plot is-${name}`} data-season-plot style={{ "--x0": share(plot.left), "--x1": share(plot.right), aspectRatio: `${plot.width} / ${plot.height}` } as CSSProperties}>
       <svg viewBox={box} className="season-stems" aria-hidden="true">
-        {plot.stems.map((stem) => <path key={stem.provider} d={stem.path} style={getProviderStyle(stem.provider)} />)}
+        {/* Where two labs are level one line covers the other: the lab with the newest best model lies on top, like its mark. */}
+        {[...plot.stems].sort((a, b) => (a.best?.on ?? "").localeCompare(b.best?.on ?? "")).map((stem) => <path key={stem.provider} d={stem.path} style={getProviderStyle(stem.provider)} />)}
       </svg>
       <div className="season-ahead" aria-hidden="true"><div className="season-cover" /></div>
       <ol className="season-levels" aria-hidden="true">{plot.levels.map((level) => <li key={level.label} style={{ top: top(level.y) }}><span>{level.label}</span></li>)}</ol>

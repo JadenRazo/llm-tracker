@@ -5,6 +5,7 @@
 // date. Nothing here names a model, a family or a naming pattern; names,
 // taglines and notes come from the provider's documents and are plain text.
 
+import { formatDay } from "@/lib/format-day";
 import type { Provider } from "@/lib/providers";
 import { PROVIDERS } from "@/lib/providers";
 import { fieldDisplay, type FieldDisplay } from "./merge";
@@ -71,12 +72,7 @@ export interface ProfileView extends ModelView { archived: boolean; firstListedA
 
 // ---- Formatting -------------------------------------------------------------
 
-const dayFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-/** "3 Dec 2026". An ISO timestamp or a YYYY-MM-DD day. */
-export function formatDay(iso: string): string {
-  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00Z` : iso);
-  return Number.isNaN(date.getTime()) ? iso : dayFormat.format(date);
-}
+export { formatDay };
 const count = (n: number) => n.toLocaleString("en-US");
 const tokens = (n: number) => `${count(n)} tokens`;
 /** 272K, 1M; anything that is not a whole thousand or million is written out. */

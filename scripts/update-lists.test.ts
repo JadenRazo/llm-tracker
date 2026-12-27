@@ -13,6 +13,7 @@ import type { Event, McpServer } from "@/lib/db/schema";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { GET as allFeed } from "@/app/rss.xml/route";
 import { GET as providerFeed } from "@/app/[provider]/rss.xml/route";
+import { GET as sitemap } from "@/app/sitemap.xml/route";
 import { eventRecencyDesc } from "@/lib/db/order";
 import { pageHref } from "@/lib/paging";
 import { getProviderMeta } from "@/lib/provider-meta";
@@ -76,8 +77,8 @@ test("a release has one day on the home page, its provider's pages and in the fe
     const ladder = await html(ReleasesPage(props("claude")));
     for (const [version, on] of Object.entries(right)) assert.equal(ladder.split(`<h2>${version}</h2>`)[1]?.match(/dateTime="(\d{4}-\d\d-\d\d)/)?.[1], on, version);
     for (const provider of [undefined, "claude"] as const) {
-      const items = [...(await xml(provider)).matchAll(/<title>v([\d.]+)<\/title>[\s\S]*?<pubDate>(.*?)<\/pubDate>/g)].map(([, version, date]) => `${version} ${day(new Date(date!))}`);
-      assert.deepEqual(items, shown ? [...Array(3).fill(`9.9.9 ${day(first)}`), "0.2.6 2025-02-24"] : []);
+      const items = [...(await xml(provider)).matchAll(/<title>Claude Code ([\d.]+)<\/title>[\s\S]*?<pubDate>(.*?)<\/pubDate>/g)].map(([, version, date]) => `${version} ${day(new Date(date!))}`);
+      assert.deepEqual(items, shown ? [`9.9.9 ${day(first)}`, "0.2.6 2025-02-24"] : []);
     }
   }
 });
@@ -92,7 +93,7 @@ test("a release without a stated day stands under the first day it was seen, and
       assert.deepEqual(days(text, "Claude Code 99.0.1"), shown ? [day(seen)] : []);
       assert.equal(text.includes("date not stated"), shown);
     }
-    for (const provider of [undefined, "claude"]) assert.deepEqual([...(await xml(provider)).matchAll(/<title>v99[\s\S]*?<pubDate>(.*?)<\/pubDate>/g)].map((hit) => day(new Date(hit[1]!))), shown ? [day(seen), day(seen)] : []);
+    for (const provider of [undefined, "claude"]) assert.deepEqual([...(await xml(provider)).matchAll(/<title>Claude Code 99[\s\S]*?<pubDate>(.*?)<\/pubDate>/g)].map((hit) => day(new Date(hit[1]!))), shown ? [day(seen)] : []);
   }
   assert.deepEqual(days(await html(ChangelogPage(props("claude", { page: "2" }))), "Claude Code 99.0.1"), [day(seen)]);
 });
@@ -134,7 +135,7 @@ test("a feed of the worst stored texts stays far below the response limit, and s
   // Characters XML does not allow are left out, such as the colour codes of a terminal and half an emoji.
   store([row({ source: "anthropic_news", title: "Red\u0000\u000b", bodyMd: "\u001b[31mRed\u001b[0m\ttab\nline 🚀\ud83d.\uffff", publishedAt: now })]);
   const plain = await xml();
-  assert.ok(plain.includes("<title>Red</title>") && plain.includes("<description>[31mRed[0m\ttab\nline 🚀.</description>"));
+  assert.ok(plain.includes("<title>Red</title>") && plain.includes("<description>[31mRed[0m tab line 🚀.</description>"));
   // Rows of one moment are cut in one order.
   assert.match(new PgDialect().sqlToQuery(eventRecencyDesc).sql, /desc, "events"\."id" desc$/);
 });
@@ -190,6 +191,47 @@ test("only a web address becomes a link, on the pages and in the feeds", async (
   assert.ok(links.includes("https://example.com/good?a=1&amp;b=2"));
   assert.ok(links.includes("https://llm.raizhost.com/gemini/changelog"), "an entry without an address leads to its own provider");
   assert.ok(links.every((link) => /^https:\/\//.test(link!) && !link!.includes("example.com/a")), links.join(" "));
+});
+
+test("an entry of a feed says what it is about, once, and in plain words", async () => {
+  const entries = (text: string) => [...text.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(([, item]) => (name: string) => item!.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`))?.[1] ?? null);
+  const changelog = release("7.0.1", "claude_code_changelog", null, { bodyMd: "## What's changed\n\n- Fixed `--resume` with **long** sessions\n- Added a [new list](https://example.com/a) & more", url: "https://example.com/changelog" });
+  const incident = (title: string, status: string) => row({ source: "anthropic_status", title, bodyMd: `_Impact: critical · Status: ${status}_\n\n- **investigating** (2026-12-07T09:00:00.000Z): We are looking into it.\n- **${status}** (2026-12-07T09:51:00.000Z): This incident has been resolved.`, publishedAt: ago(1), url: "https://example.com/incident" });
+  store([
+    release("7.0.1", "npm_claude_code", now, { url: "https://example.com/npm" }), changelog,
+    incident("Errors on many requests", "resolved"),
+    row({ source: "anthropic_status", externalId: "current", title: "All Systems Operational", publishedAt: now }),
+  ]);
+  const [first, second, ...more] = entries(await xml());
+  assert.equal(more.length, 0, "one entry for a release with two sources, and none for how a lab stands right now");
+  assert.equal(first!("title"), "Claude Code 7.0.1");
+  assert.equal(first!("link"), "https://example.com/changelog", "it leads to the notes it shows");
+  assert.match(first!("source")!, /, /);
+  assert.equal(first!("description"), "Fixed --resume with long sessions&lt;br&gt;\nAdded a new list &amp;amp; more");
+  assert.equal(second!("title"), "Claude incident: Errors on many requests");
+  assert.match(second!("description")!, /^Resolved Dec 7 after 51 minutes\. Critical impact\./);
+
+  // A source that lists the release later adds to the entry: a reader does not get it a second time.
+  const guids = [];
+  for (const later of [[], [release("7.0.1", "github_releases_claude_code", now, { bodyMd: "A longer text. ".repeat(20) })]]) {
+    store([changelog, ...later]);
+    guids.push(...entries(await xml()).map((entry) => entry("guid")));
+  }
+  assert.deepEqual(guids, Array(2).fill("https://llm.raizhost.com/e/claude_code_changelog/7.0.1"));
+});
+
+test("the list of pages names every page once, and is not given out without the models", async () => {
+  store([]);
+  const read = database.read;
+  database.read = async (query: Query) => (query.table === "models" ? [{ id: "claude-test-9", name: "Claude Test 9", provider: "claude" }] : read(query));
+  const response = await sitemap(), pages = [...(await response.text()).matchAll(/<loc>https:\/\/llm\.raizhost\.com(.*?)<\/loc>/g)].map((hit) => hit[1]!);
+  assert.deepEqual([response.status, response.headers.get("content-type")], [200, "application/xml; charset=utf-8"]);
+  assert.equal(new Set(pages).size, pages.length);
+  for (const page of ["/", "/compare", "/history", "/claude", "/openai/releases", "/gemini/status"]) assert.ok(pages.includes(page), page);
+  assert.ok(pages.some((page) => page.startsWith("/models/")) && pages.every((page) => /^\/[\w./-]*$/.test(page)), pages.join(" "));
+  database.read = async () => { throw new Error("unavailable"); };
+  const failed = await sitemap();
+  assert.deepEqual([failed.status, failed.headers.get("cache-control")], [503, "no-store"]);
 });
 
 test("two test builds stay two entries, on the changelog and on the release ladder", async () => {

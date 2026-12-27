@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono, Playfair_Display } from "next/font/google";
 import "./globals.css";
 import { alternates } from "@/lib/alternates";
+import { SITE_NAME } from "@/lib/sharing";
 import { GoingLine } from "@/components/going-line";
 import { Header } from "@/components/header";
 import { providersWithContent } from "@/lib/content";
@@ -36,7 +37,7 @@ const playfair = Playfair_Display({
 
 export const metadata: Metadata = {
   title: {
-    default: "LLM Tracker: what's shipping across Claude, OpenAI & Gemini",
+    default: "LLM Tracker: compare frontier AI models",
     template: "%s | LLM Tracker",
   },
   description:
@@ -44,14 +45,8 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   // Relative on purpose: every page without its own is canonical at its own address, not at the home page.
   alternates: alternates("./"),
-  openGraph: {
-    title: "LLM Tracker: what's shipping across Claude, OpenAI & Gemini",
-    description:
-      "Follow releases, model catalogs, developer tools, and provider status across Claude, OpenAI, and Gemini.",
-    url: SITE_URL,
-    siteName: "LLM Tracker",
-    type: "website",
-  },
+  // No title, description or fixed address: Next.js then takes those of the page, and a shared link names what it opens.
+  openGraph: { url: "./", siteName: SITE_NAME, type: "website" },
 };
 
 export const viewport: Viewport = {

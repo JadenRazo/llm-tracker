@@ -11,7 +11,7 @@ test("new routes pass middleware while unknown profiles and nested comparison pa
 
 
 test("not-found guard preserves real metadata and feed routes, including dots", () => {
-  for (const path of ["/icon.svg", "/opengraph-image", "/rss.xml", "/claude/rss.xml", "/openai/rss.xml", "/gemini/rss.xml", "/not-found-page"]) assert.equal(isUnknownPath(path), false, path);
+  for (const path of ["/icon.svg", "/opengraph-image", "/robots.txt", "/sitemap.xml", "/rss.xml", "/claude/rss.xml", "/openai/rss.xml", "/gemini/rss.xml", "/not-found-page"]) assert.equal(isUnknownPath(path), false, path);
   for (const path of ["/missing.fixture", "/unknown-operational-fixture", "/claude/nonexistent"]) assert.equal(isUnknownPath(path), true, path);
 });
 

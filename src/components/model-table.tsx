@@ -5,6 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, Search } from "lucide-react";
 import "@/components/model/model-table.css";
+import { formatDay, formatRelease } from "@/lib/format-day";
 import {
   capabilityLabel,
   capabilityOptions,
@@ -17,7 +18,23 @@ import {
   type ModelSort,
 } from "@/lib/model-catalog";
 
+/** The name and, right under it, the ID a developer copies. */
 function ModelIdentity({ model }: { model: ListedModel }) {
+  return (
+    <div className="model-identity">
+      <Link href={`/models/${model.id}`} prefetch={false} className="model-name-link">
+        {model.displayName || model.id}
+      </Link>
+      {model.apiId ? (
+        <code className="model-id">{model.apiId}</code>
+      ) : (
+        <span className="model-id">No published API ID</span>
+      )}
+    </div>
+  );
+}
+
+function ModelActions({ model }: { model: ListedModel }) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">(
     "idle",
   );
@@ -43,48 +60,26 @@ function ModelIdentity({ model }: { model: ListedModel }) {
     timer.current = setTimeout(() => setCopyState("idle"), 4000);
   }
   return (
-    <div className="min-w-0">
-      <p className="font-medium text-[var(--color-text-primary)] [overflow-wrap:anywhere]">
-        <Link href={`/models/${model.id}`} className="model-name-link">
-          {model.displayName || model.id}
-        </Link>
-      </p>
-      <div className="mt-1 flex items-center gap-2">
-        {model.apiId ? (
-          <code className="model-id min-w-0 flex-1 whitespace-normal break-all">
-            {model.apiId}
-          </code>
-        ) : (
-          <span className="min-w-0 flex-1 text-sm text-[var(--color-text-muted)]">
-            No published API ID
-          </span>
-        )}
-        <Link href={`/compare?models=${encodeURIComponent(model.id)}`} className="compare-model-link" aria-label={`Compare ${model.displayName || model.id} on benchmarks`}>
-          Compare
-        </Link>
-        {model.apiId && (
-          <button
-            type="button"
-            className="copy-model-id"
-            aria-label={`Copy model ID ${model.apiId}`}
-            onClick={copyId}
-          >
-            {copyState === "copied" ? (
-              <Check size={15} aria-hidden />
-            ) : (
-              <Copy size={15} aria-hidden />
-            )}
-          </button>
-        )}
-      </div>
-      <span
-        role="status"
-        className={
-          copyState === "idle"
-            ? "sr-only"
-            : "text-xs text-[var(--color-text-muted)]"
-        }
-      >
+    <div className="model-actions">
+      <Link href={`/compare?models=${encodeURIComponent(model.id)}`} prefetch={false} className="compare-model-link" aria-label={`Compare ${model.displayName || model.id} on benchmarks`}>
+        Compare
+      </Link>
+      {model.apiId && (
+        <button
+          type="button"
+          className="copy-model-id"
+          aria-label={`Copy model ID ${model.apiId}`}
+          onClick={copyId}
+        >
+          {copyState === "copied" ? (
+            <Check size={15} aria-hidden />
+          ) : (
+            <Copy size={15} aria-hidden />
+          )}
+        </button>
+      )}
+      {/* The tick says it to the eye; a failure needs words. */}
+      <span role="status" className={copyState === "failed" ? "model-copy-failed" : "sr-only"}>
         {copyState === "copied"
           ? "Model ID copied"
           : copyState === "failed"
@@ -99,7 +94,7 @@ function Capabilities({ model }: { model: ListedModel }) {
   const keys = trueCapabilities(model.capabilities);
   if (!keys.length) {
     return (
-      <span className="text-sm text-[var(--color-text-muted)]">
+      <span className="block text-sm text-[var(--color-text-muted)]">
         None reported
       </span>
     );
@@ -124,10 +119,10 @@ function ModelDates({ model }: { model: ListedModel }) {
   return (
     <>
       {model.releasedOn ? (
-        <time dateTime={model.releasedOn}>{model.releasedOn}</time>
+        <time dateTime={model.releasedOn}>{formatRelease(model.releasedOn)}</time>
       ) : tracked ? (
         <span>
-          First tracked <time dateTime={tracked}>{tracked}</time>
+          First tracked <time dateTime={tracked}>{formatDay(tracked)}</time>
         </span>
       ) : (
         <span>Not reported</span>
@@ -160,11 +155,14 @@ export function ModelTable({ models }: { models: readonly ListedModel[] }) {
     availability !== "all" ||
     sort !== "newest";
 
+  const search = useRef<HTMLInputElement>(null);
   function reset() {
     setQuery("");
     setCapability(null);
     setAvailability("all");
     setSort("newest");
+    // The button is switched off now, and the keyboard would start again at the top of the page.
+    search.current?.focus();
   }
 
   return (
@@ -177,6 +175,7 @@ export function ModelTable({ models }: { models: readonly ListedModel[] }) {
           <div className="search-field">
             <Search className="size-4 shrink-0" aria-hidden="true" />
             <Input
+              ref={search}
               id={`${id}-search`}
               type="search"
               value={query}
@@ -273,7 +272,7 @@ export function ModelTable({ models }: { models: readonly ListedModel[] }) {
       ) : (
         <>
           <ul
-            className="model-mobile-list space-y-3 lg:hidden"
+            className="grid gap-3.5 md:hidden"
             aria-label="Models"
           >
             {visible.map((model) => (
@@ -281,7 +280,10 @@ export function ModelTable({ models }: { models: readonly ListedModel[] }) {
                 key={model.id}
                 className="model-mobile-card min-w-0 space-y-3"
               >
-                <ModelIdentity model={model} />
+                <div className="model-mobile-head">
+                  <ModelIdentity model={model} />
+                  <ModelActions model={model} />
+                </div>
                 <p className="text-sm">
                   Context: {formatContext(model.contextWindow)}
                 </p>
@@ -293,40 +295,34 @@ export function ModelTable({ models }: { models: readonly ListedModel[] }) {
               </li>
             ))}
           </ul>
-          <div className="hidden lg:block">
+          <div className="hidden md:block">
             <div className="model-table-wrap overflow-x-auto">
               <table className="model-table w-full text-left text-sm">
                 <caption className="sr-only">Filtered model catalog</caption>
                 <thead>
                   <tr>
-                    <th scope="col" className="w-[32%] px-4 py-3">
-                      Model
-                    </th>
-                    <th scope="col" className="w-[20%] px-4 py-3">
-                      Context
-                    </th>
-                    <th scope="col" className="w-[30%] px-4 py-3">
-                      Capabilities
-                    </th>
-                    <th scope="col" className="w-[18%] px-4 py-3">
-                      Released
-                    </th>
+                    <th scope="col">Model</th>
+                    <th scope="col">Context</th>
+                    <th scope="col">Capabilities</th>
+                    <th scope="col">Released</th>
+                    <th scope="col"><span className="sr-only">Compare or copy the ID</span></th>
                   </tr>
                 </thead>
                 <tbody>
                   {visible.map((model) => (
                     <tr key={model.id}>
-                      <td className="px-4 py-3 align-top">
+                      <td>
                         <ModelIdentity model={model} />
                       </td>
-                      <td className="px-4 py-3 align-top">
-                        {formatContext(model.contextWindow)}
-                      </td>
-                      <td className="px-4 py-3 align-top">
+                      <td>{formatContext(model.contextWindow)}</td>
+                      <td>
                         <Capabilities model={model} />
                       </td>
-                      <td className="px-4 py-3 align-top text-[var(--color-text-muted)]">
+                      <td className="model-dates">
                         <ModelDates model={model} />
+                      </td>
+                      <td>
+                        <ModelActions model={model} />
                       </td>
                     </tr>
                   ))}

@@ -40,7 +40,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   const p = parseProviderParam(provider);
   if (!p) return { title: "Not found" };
   const { page, pre } = await searchParams;
-  return { title: `${getProviderMeta(p).toolName} releases`, alternates: alternates(pageHref(`/${p}/releases${[pre].flat().includes("1") ? "?pre=1" : ""}`, parsePage(page))) };
+  return { title: `${getProviderMeta(p).toolName} releases`, description: `Every version of ${getProviderMeta(p).toolName}, newest first, with the notes of every source that lists it.`, alternates: alternates(pageHref(`/${p}/releases${[pre].flat().includes("1") ? "?pre=1" : ""}`, parsePage(page))) };
 }
 
 // Rendered per request (no ISR). This app runs as a Lambda container image with a

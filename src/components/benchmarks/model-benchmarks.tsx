@@ -69,7 +69,7 @@ export async function ModelBenchmarks({ model }: { model: Model }) {
       </section>
       <section className="model-part" aria-labelledby="compare-heading">
         <div><h2 id="compare-heading">Compare it</h2><p>Prices, scores and limits side by side.</p></div>
-        <ul className="model-links">{links.map((link) => <li key={link.href}><Link href={link.href}><span className="sr-only">Compare {model.name} with </span>{link.label}<ArrowRight size={18} aria-hidden /></Link></li>)}</ul>
+        <ul className="model-links">{links.map((link) => <li key={link.href}><Link href={link.href} prefetch={false}><span className="sr-only">Compare {model.name} with </span>{link.label}<ArrowRight size={18} aria-hidden /></Link></li>)}</ul>
       </section>
     </>
   );

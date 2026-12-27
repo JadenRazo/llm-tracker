@@ -22,7 +22,9 @@ export async function generateMetadata({
 }: PageProps): Promise<Metadata> {
   const { provider } = await params;
   const p = parseProviderParam(provider);
-  return { title: p ? `${getProviderMeta(p).label} tips` : "Not found" };
+  return p
+    ? { title: `${getProviderMeta(p).label} tips`, description: `Short tips for ${getProviderMeta(p).toolName}, one idea at a time, each a minute to read.` }
+    : { title: "Not found" };
 }
 
 export default async function TipsPage({ params }: PageProps) {

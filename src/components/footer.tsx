@@ -5,9 +5,9 @@ export function Footer() {
     <footer className="site-foot">
       <div>
         <nav aria-label="More">
-          <Link href="/compare">Compare models</Link>
-          <Link href="/history">Every model by date</Link>
-          <Link href="/subscribe">Subscribe</Link>
+          <Link href="/compare" prefetch={false}>Compare models</Link>
+          <Link href="/history" prefetch={false}>Every model by date</Link>
+          <Link href="/subscribe" prefetch={false}>Subscribe</Link>
           {/* /api/health is a route handler, not a page, so next/link does not
               apply. Labelled "Status JSON", not "API": it is a liveness probe,
               not a public API. */}
