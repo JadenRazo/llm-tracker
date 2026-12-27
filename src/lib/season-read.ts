@@ -15,7 +15,8 @@ export async function readSeason(span: SpanKey, lineups: ProviderLineup[] | null
   const [known, results] = await Promise.all([getTimeline(), getBenchmarkData()]);
   if (!known) return null;
   const labs = measuredLabs(known, results.rows, now);
-  return labs.every((lab) => lab.models.length) ? { season: season(span, labs, now), note: scoresNote(results) } : null;
+  const current = new Set(lineups.flatMap((lineup) => lineup.entries.map((entry) => entry.model.id)));
+  return labs.every((lab) => lab.models.length) ? { season: season(span, labs, now, current), note: scoresNote(results) } : null;
 }
 
 export interface Scores { byId: ReadonlyMap<string, number>; note: string | null }

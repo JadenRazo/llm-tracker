@@ -1,10 +1,11 @@
 // The growing chart on the home page. Pure: no database and no React, so the
 // drawing can be tested with plain values.
 //
-// Three lines and nothing else: height is performance, on one published scale
-// (the Epoch Capabilities Index), and a line is the best model a lab had by then.
-// It is level until the day a better one comes out, goes straight up on that day and
-// never falls. Every other model is in the list on /history.
+// Three lines: height is performance, on one published scale (the Epoch Capabilities
+// Index), and a line is the best model a lab had by then. It is level until the day a
+// better one comes out, goes straight up on that day and never falls.
+// Beside the lines stand a few dots: models a lab offers today that are not its best.
+// Somebody who looks for the newest model must find it. The rest is on /history.
 
 import type { Provider } from "@/lib/providers";
 
@@ -15,6 +16,8 @@ export const spanHref = (span: SpanKey) => (span === "year" ? "/" : `/?span=${sp
 
 export const SEASON_DAYS = 90;
 const YEAR_DAYS = 365, DAY = 86_400_000;
+/** So long a model counts as new: its name may stand away from its mark when there is no room beside it. */
+const NEW_DAYS = 30;
 
 export interface Measured {
   /** The publisher's label, one per result. */
@@ -36,12 +39,12 @@ export interface Season {
   span: SpanKey; from: string; to: string; days: number;
   /** The scores at the ground and at the top of the drawing. */
   floor: number; top: number;
-  /** The best model from before these days, and every one since that beat it. */
-  labs: { provider: Provider; label: string; before: Measured | null; records: Measured[] }[];
+  /** The best model from before these days, every one since that beat it, and models offered today that did not. */
+  labs: { provider: Provider; label: string; before: Measured | null; records: Measured[]; others: Measured[] }[];
 }
 
-export interface Mark { key: string; name: string; score: number; low: number | null; high: number | null; on: string; x: number; y: number; at: number; best: boolean; label: { x: number; y: number; anchor: "start" | "end" } | null }
-export interface Stem { provider: Provider; label: string; path: string; marks: Mark[]; best: Measured | null; labelY: number }
+export interface Mark { key: string; name: string; score: number; low: number | null; high: number | null; on: string; x: number; y: number; at: number; best: boolean; label: { text: string; x: number; y: number; anchor: "start" | "end"; /** The path from the mark, at 0 0, to a name that stands further off. */ leader: string | null } | null }
+export interface Stem { provider: Provider; label: string; path: string; marks: Mark[]; /** Beside the line. */ others: Mark[]; best: Measured | null; labelY: number }
 export interface SeasonPlot { width: number; height: number; left: number; right: number; ground: number; stems: Stem[]; levels: { y: number; label: string }[]; ticks: { x: number; label: string }[] }
 export interface PlotSize { width: number; height: number; left: number; right: number; top: number; bottom: number; /** Width of one letter of a name. */ letter: number; /** Room each name should have to itself. */ share: number; endGap: number; everyMonth: boolean }
 
@@ -57,12 +60,21 @@ export function records(models: readonly Measured[]): Measured[] {
   return models.filter((model) => !model.announced).sort((a, b) => a.on.localeCompare(b.on) || b.score - a.score).filter((model) => model.score > best && ((best = model.score), true));
 }
 
-export function season(span: SpanKey, labs: SeasonLab[], now: Date): Season {
-  const today = now.toISOString().slice(0, 10), to = Date.parse(today) + DAY, known = labs.map(({ provider, label, models }) => ({ provider, label, all: records(models.filter((model) => model.on <= today)) }));
+/**
+ * The models beside the line: offered today (`current`, by the lab's own list), released in these days, and no record. In
+ * 90 days there is room for all of them. A longer drawing takes those of the newest such day of each lab.
+ */
+function besides(span: SpanKey, models: readonly Measured[], lines: readonly Measured[], start: string, current: ReadonlySet<string>): Measured[] {
+  const open = models.filter((model) => !model.announced && model.on >= start && !!model.id && current.has(model.id) && !lines.includes(model)), newest = open.reduce((day, model) => (model.on > day ? model.on : day), "");
+  return (span === "days" ? open : open.filter((model) => model.on === newest)).sort((a, b) => a.on.localeCompare(b.on) || b.score - a.score);
+}
+
+export function season(span: SpanKey, labs: SeasonLab[], now: Date, current: ReadonlySet<string> = new Set()): Season {
+  const today = now.toISOString().slice(0, 10), to = Date.parse(today) + DAY, known = labs.map(({ provider, label, models }) => { const out = models.filter((model) => model.on <= today); return { provider, label, out, all: records(out) }; });
   const first = Math.min(to, ...known.flatMap((lab) => lab.all.map((model) => Date.parse(model.on))));
   const from = span === "all" ? Date.UTC(new Date(first).getUTCFullYear(), 0, 1) : to - (span === "days" ? SEASON_DAYS : YEAR_DAYS) * DAY, start = new Date(from).toISOString().slice(0, 10);
-  const cut = known.map(({ all, ...lab }) => ({ ...lab, before: all.filter((model) => model.on < start).at(-1) ?? null, records: all.filter((model) => model.on >= start) }));
-  const scores = cut.flatMap((lab) => [...(lab.before ? [lab.before] : []), ...lab.records]).map((model) => model.score);
+  const cut = known.map(({ all, out, ...lab }) => ({ ...lab, before: all.filter((model) => model.on < start).at(-1) ?? null, records: all.filter((model) => model.on >= start), others: besides(span, out, all, start, current) }));
+  const scores = cut.flatMap((lab) => [...(lab.before ? [lab.before] : []), ...lab.records, ...lab.others]).map((model) => model.score);
   // A little air under the lowest line, so that no lab seems to begin at nothing.
   const low = Math.min(...scores), high = Math.max(...scores), top = scores.length ? Math.ceil((high + 1) / 10) * 10 : 10, floor = scores.length ? round(low - Math.max(2, (high - low) * .18)) : 0;
   return { span, from: new Date(from).toISOString(), to: new Date(to).toISOString(), days: Math.round((to - from) / DAY), floor, top, labs: cut };
@@ -105,6 +117,11 @@ export function standing(labs: readonly { name: string; score: number }[], past 
   return `${start}${groups.length ? `, then ${list(groups)}` : ""}.`;
 }
 
+/** How many letters of full width a name takes: "i" and "." are narrow. */
+const room = (text: string) => [...text].reduce((sum, letter) => sum + (/[ .,:'il1tfjr()-]/.test(letter) ? .62 : 1.06), 0);
+/** In the drawing "Opus 5.6" is enough, next to the colour of its lab. "Claude 3" stays whole. */
+export const shortName = (name: string) => name.replace(/^Claude (?=\p{L})/u, "");
+
 const monthName = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
 type Box = { x: number; y: number; w: number; h: number };
 const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -135,10 +152,11 @@ export function seasonPlot({ span: kind, from, to, floor, top, labs }: Season, s
     }
     return corners.length ? [...corners, { x: x1, y: corners.at(-1)!.y }] : [];
   });
-  const marks = labs.map(({ records }) => records.map((model, n): Mark => {
+  const markOf = (model: Measured, best: boolean): Mark => {
     const t = at(model.on);
-    return { key: model.key, name: model.name, score: model.score, low: model.low, high: model.high, on: model.on, x: round(x(t)), y: round(rise(model.score)), at: Math.round(t * 1e4) / 1e4, best: n === records.length - 1, label: null };
-  }));
+    return { key: model.key, name: model.name, score: model.score, low: model.low, high: model.high, on: model.on, x: round(x(t)), y: round(rise(model.score)), at: Math.round(t * 1e4) / 1e4, best, label: null };
+  };
+  const marks = labs.map(({ records }) => records.map((model, n) => markOf(model, n === records.length - 1))), others = labs.map((lab) => lab.others.map((model) => markOf(model, false))), all = [...marks, ...others].flat();
 
   // The names of the labs at the right end keep a fixed distance, however close the stems end.
   const ends = lines.map((line) => line.at(-1)?.y ?? ground);
@@ -146,21 +164,39 @@ export function seasonPlot({ span: kind, from, to, floor, top, labs }: Season, s
   const lift = Math.max(0, 18 - Math.min(...ends));
   ends.forEach((y, i) => { ends[i] = round(y + lift); });
 
-  // Few names, each right beside its mark. The best of a lab is named at the end of its stem, or below the drawing on a phone.
+  // Few names, each right beside its mark.
   const strokes = lines.flatMap((line) => line.slice(1).map((to, i): Box => ({ x: line[i].x, y: to.y, w: to.x - line[i].x, h: line[i].y - to.y })));
-  const taken: Box[] = [];
-  const place = (mark: Mark): Mark["label"] => {
-    const w = mark.name.length * size.letter + 4, h = 15, right = Math.max(mark.x + 6, x0 + w);
+  let taken: Box[] = [];
+  const blocked = (room: Box, mark: Mark) => [...taken, ...strokes].some((other) => overlap(room, other)) || all.some((other) => other !== mark && overlap(room, { x: other.x - 5, y: other.y - 5, w: 10, h: 10 }));
+  /** `wanted`: a name that is looked for may also stand beside its mark, and that of a new model further off at the end of a thin line. */
+  const place = (mark: Mark, wanted = false): Mark["label"] => {
+    const text = shortName(mark.name), w = room(text) * size.letter + 4, h = 15, right = Math.max(mark.x + 6, x0 + w), edge = Math.min(right, x1 + 4), far = Math.min(Math.max(mark.x + w / 2, x0 + w), x1 + 4);
     // Up and to the left nothing is in the way of a leader. In the corner behind a step is the free side of the last one.
-    for (const box of [{ x: right - w, y: mark.y - 13 - h / 2 - 4, w, h }, { x: mark.x + 8, y: mark.y + 7, w, h }]) {
-      if (box.y < 0 || box.y + h > ground - 6 || box.x + w > x1 + 4) continue;
-      const room = { x: box.x - 6, y: box.y - 3, w: w + 12, h: h + 6 };
-      if ([...taken, ...strokes].some((other) => overlap(room, other)) || marks.flat().some((other) => other !== mark && overlap(room, { x: other.x - 5, y: other.y - 5, w: 10, h: 10 }))) continue;
-      taken.push(room);
-      return box.x < mark.x ? { x: round(box.x + w), y: round(box.y + h / 2), anchor: "end" } : { x: round(box.x), y: round(box.y + h / 2), anchor: "start" };
+    const near = [{ x: right - w, y: mark.y - 13 - h / 2 - 4 }, { x: mark.x + 8, y: mark.y + 7 }];
+    const more = [{ x: edge - w, y: mark.y - 24.5 }, { x: mark.x - 11 - w, y: mark.y - h / 2 }, { x: mark.x + 11, y: mark.y - h / 2 }, { x: edge - w, y: mark.y + 9 }, ...(Date.parse(mark.on) < start + span - NEW_DAYS * DAY ? [] : [22, 34, 46, 60, 76, 92]).flatMap((d) => [0, 8].flatMap((aside) => [{ x: far - w, y: mark.y - 24.5 - d, aside }, { x: far - w, y: mark.y + 9 + d, aside }]))];
+    for (const spot of wanted ? [...near, ...more] : near) {
+      const box = { x: spot.x, y: spot.y, w, h };
+      if (box.y < 0 || box.y + h > ground - 6 || box.x < x0 - 4 || box.x + w > x1 + 4) continue;
+      const clear = { x: box.x - 6, y: box.y - 3, w: w + 12, h: h + 6 };
+      if (blocked(clear, mark)) continue;
+      // The thin line goes straight up or down, or first a little aside where another mark is in the way. It touches nothing.
+      const off = mark.best ? 9 : 6, up = box.y < mark.y, aside = "aside" in spot ? spot.aside ? Math.min(mark.x + off + 2, x1 + 5) - mark.x : 0 : null;
+      if (aside !== null && aside !== 0 && aside < off) continue;
+      const from = aside === null ? 0 : aside ? mark.y : mark.y + (up ? -off : off), to = up ? box.y + h + 1 : box.y - 1;
+      const lane = aside === null ? null : { x: mark.x + aside - 1, y: Math.min(from, to), w: 2, h: Math.abs(to - from) };
+      if (lane && (lane.x < box.x || lane.x > box.x + w || blocked(lane, mark))) continue;
+      taken.push(clear, ...(lane ? [lane] : []));
+      const leader = aside === null ? null : aside ? `M${off} 0H${round(aside)}V${round(to - mark.y)}` : `M0 ${up ? -off : off}V${round(to - mark.y)}`;
+      return { text, ...(box.x < mark.x ? { x: round(box.x + w), y: round(box.y + h / 2), anchor: "end" as const } : { x: round(box.x), y: round(box.y + h / 2), anchor: "start" as const }), leader };
     }
     return null;
   };
+  // What a visitor looks for first: the best model of each lab, and then the newest ones beside the lines. From left to right
+  // the names lie best. Where that leaves none for the newest, those come first: the other labs' best are named beside the drawing too.
+  const best = marks.flat().filter((one) => one.best).sort((a, b) => a.at - b.at || a.y - b.y), beside = others.flat().sort((a, b) => b.at - a.at || a.y - b.y), newest = best.at(-1);
+  const nameAll = (order: Mark[]) => { taken = []; for (const mark of order) mark.label = place(mark, true); };
+  nameAll([...best, ...beside]);
+  if (newest && !(newest.label && (!beside[0] || beside[0].label))) nameAll([newest, ...beside, ...best.slice(0, -1).reverse()]);
   // First the models that took the lead, the largest step first. In 90 days there is room for the others too.
   let lead = Math.max(0, ...labs.map((lab) => lab.before?.score ?? 0));
   const steps = marks.flat().sort((a, b) => a.on.localeCompare(b.on) || b.score - a.score).map((mark) => { const step = mark.score - lead; lead = Math.max(lead, mark.score); return { mark, step }; });
@@ -170,7 +206,7 @@ export function seasonPlot({ span: kind, from, to, floor, top, labs }: Season, s
   const step = top - floor > 50 ? 20 : 10;
   return {
     width: size.width, height: size.height, left: x0, right: x1, ground,
-    stems: labs.map((lab, i) => ({ provider: lab.provider, label: lab.label, path: lines[i].map((corner, n) => `${n ? "L" : "M"}${round(corner.x)} ${round(corner.y)}`).join(""), marks: marks[i], best: lab.records.at(-1) ?? lab.before, labelY: ends[i] })),
+    stems: labs.map((lab, i) => ({ provider: lab.provider, label: lab.label, path: lines[i].map((corner, n) => `${n ? "L" : "M"}${round(corner.x)} ${round(corner.y)}`).join(""), marks: marks[i], others: others[i], best: lab.records.at(-1) ?? lab.before, labelY: ends[i] })),
     levels: Array.from({ length: Math.floor((top - floor) / step) + 1 }, (_, i) => top - i * step).filter((score) => score > floor).map((score) => ({ y: round(rise(score)), label: String(score) })),
     ticks: ticks(kind, start, span, !size.everyMonth).map((tick) => ({ x: round(x(tick.at)), label: tick.label })),
   };

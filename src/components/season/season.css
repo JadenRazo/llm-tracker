@@ -49,16 +49,18 @@
 .season-stems path { fill: none; stroke: var(--provider-accent); stroke-width: 2.4; stroke-linejoin: round; }
 .season-parts { position: relative; }
 /* motion-ok: each part of the drawing once, as the stems reach it */
-.season-bud, .season-parts text { transform-origin: 0 0; animation: season-open 260ms cubic-bezier(.2, .7, .3, 1) calc(var(--wait) + var(--when) * var(--grow)) backwards; }
+.season-bud, .season-leader, .season-parts text { transform-origin: 0 0; animation: season-open 260ms cubic-bezier(.2, .7, .3, 1) calc(var(--wait) + var(--when) * var(--grow)) backwards; }
 .season-bud { fill: var(--provider-accent); }
 /* Today's best of each lab. */
 .season-bud.is-best { fill: var(--color-background); stroke: var(--provider-accent); stroke-width: 3; }
 .season-reach { fill: transparent; }
 .season-parts text { fill: var(--color-text-secondary); font: 500 12.5px/1 var(--font-sans); paint-order: stroke; stroke: var(--color-background); stroke-width: 5px; stroke-linejoin: round; animation-name: season-name; }
+/* From a mark to a name that found no room beside it. */
+.season-leader { fill: none; stroke: var(--color-text-muted); stroke-width: 1; animation-name: season-name; }
 /* Set by hand, nothing grows: what was released by the chosen day stands open, the rest is not there yet. */
-.season:is([data-held], [data-grown]) :is(.season-cover, .season-bud, text) { animation-name: none; }
+.season:is([data-held], [data-grown]) :is(.season-cover, .season-bud, .season-leader, text) { animation-name: none; }
 .season[data-held] .season-bud { scale: clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, 1); }
-.season[data-held] .season-parts text { opacity: clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, 1); }
+.season[data-held] :is(.season-leader, .season-parts text) { opacity: clamp(0, (var(--t) - var(--at)) * var(--days) * 100 + .5, 1); }
 
 .season-tip { position: absolute; z-index: 2; display: grid; gap: 1px; margin: 0; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-surface-raised); translate: -50% calc(-100% - 4px); font: 400 13px/1.45 var(--font-sans); color: var(--color-text-secondary); white-space: nowrap; pointer-events: none; }
 .season-tip[hidden] { display: none; }
@@ -130,5 +132,5 @@
 @keyframes season-show { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .season { animation: season-show 200ms ease-out; }
-  .season :is(.season-cover, .season-bud, text) { animation-name: none; }
+  .season :is(.season-cover, .season-bud, .season-leader, text) { animation-name: none; }
 }

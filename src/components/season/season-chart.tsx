@@ -38,17 +38,15 @@ function Drawing({ season, size, name }: { season: Season; size: PlotSize; name:
       <div className="season-ahead" aria-hidden="true"><div className="season-cover" /></div>
       <ol className="season-levels" aria-hidden="true">{plot.levels.map((level) => <li key={level.label} style={{ top: top(level.y) }}><span>{level.label}</span></li>)}</ol>
       <svg viewBox={box} className="season-parts" aria-hidden="true">
-        {plot.stems.map((stem) => (
-          <g key={stem.provider} style={getProviderStyle(stem.provider)}>
-            {stem.marks.map((mark) => (
-              <g key={mark.key} transform={`translate(${mark.x} ${mark.y})`} data-tip={told(mark)}>
-                <circle className={mark.best ? "season-bud is-best" : "season-bud"} r={mark.best ? 6 : dot} style={at(mark.at)} />
-                <circle className="season-reach" r="11" />
-              </g>
-            ))}
+        {/* The newest lies on top: two labs can be a few days and less than a point apart. */}
+        {plot.stems.flatMap((stem) => [...stem.others, ...stem.marks].map((mark) => ({ ...mark, provider: stem.provider }))).sort((a, b) => Number(a.best) - Number(b.best) || a.at - b.at).map((mark) => (
+          <g key={`${mark.provider} ${mark.key}`} transform={`translate(${mark.x} ${mark.y})`} data-tip={told(mark)} style={getProviderStyle(mark.provider)}>
+            {mark.label?.leader && <path className="season-leader" d={mark.label.leader} style={at(mark.at)} />}
+            <circle className={mark.best ? "season-bud is-best" : "season-bud"} r={mark.best ? 6 : dot} style={at(mark.at)} />
+            <circle className="season-reach" r="11" />
           </g>
         ))}
-        {plot.stems.flatMap((stem) => stem.marks).map((mark) => mark.label && <text key={mark.key} x={mark.label.x} y={mark.label.y + 4} textAnchor={mark.label.anchor} style={at(mark.at)}>{mark.name}</text>)}
+        {plot.stems.flatMap((stem) => [...stem.marks, ...stem.others]).map((mark) => mark.label && <text key={mark.key} x={mark.label.x} y={mark.label.y + 4} textAnchor={mark.label.anchor} style={at(mark.at)}>{mark.label.text}</text>)}
       </svg>
       {name === "wide" && <ul className="season-ends">
         {plot.stems.map((stem) => (
@@ -75,7 +73,7 @@ export function SeasonChart({ season, note }: { season: Season; note: string | n
       <Drawing season={season} size={COMPACT} name="compact" />
       <SeasonTime season={seasonDays(season)} />
       <figcaption>
-        <p>The best model each lab has released, by the <a href="https://epoch.ai/eci" target="_blank" rel="noopener noreferrer">Epoch Capabilities Index</a> of Epoch AI (CC BY 4.0). A few points apart is no clear lead.{note && <strong> {note}</strong>}</p>
+        <p>Each line is the best model a lab has released. The dots beside it are {season.span === "days" ? "the others" : "the newest others"} it offers. Scores: <a href="https://epoch.ai/eci" target="_blank" rel="noopener noreferrer">Epoch Capabilities Index</a> of Epoch AI (CC BY 4.0). A few points apart is no clear lead.{note && <strong> {note}</strong>}</p>
         <Link href="/history" prefetch={false}>Every model by date <ArrowRight size={16} aria-hidden /></Link>
       </figcaption>
     </figure>
