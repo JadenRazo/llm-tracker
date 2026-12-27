@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono, Playfair_Display } from "next/font/google";
 import "./globals.css";
+import { alternates } from "@/lib/alternates";
 import { GoingLine } from "@/components/going-line";
 import { Header } from "@/components/header";
 import { providersWithContent } from "@/lib/content";
@@ -41,18 +42,8 @@ export const metadata: Metadata = {
   description:
     "Track releases, models, commands, and status across Claude, OpenAI, and Gemini, with links to the original sources.",
   metadataBase: new URL(SITE_URL),
-  alternates: {
-    // Relative on purpose: every page without its own is canonical at its own address, not at the home page.
-    canonical: "./",
-    types: {
-      "application/rss+xml": [
-        { url: "/rss.xml", title: "LLM Tracker: all providers" },
-        { url: "/claude/rss.xml", title: "LLM Tracker: Claude" },
-        { url: "/openai/rss.xml", title: "LLM Tracker: OpenAI" },
-        { url: "/gemini/rss.xml", title: "LLM Tracker: Gemini" },
-      ],
-    },
-  },
+  // Relative on purpose: every page without its own is canonical at its own address, not at the home page.
+  alternates: alternates("./"),
   openGraph: {
     title: "LLM Tracker: what's shipping across Claude, OpenAI & Gemini",
     description:
@@ -68,6 +59,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: "#111611",
+  // Dark before any stylesheet is read.
+  colorScheme: "dark",
 };
 
 export default function RootLayout({

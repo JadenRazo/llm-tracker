@@ -6,13 +6,18 @@
 // fuzzy or version-family matching, so "GPT-6 Astra" can never be read as
 // GPT-6.2 Astra, and a label that could mean two tracked models means neither.
 
+import type { Provider } from "@/lib/providers";
+
 export const canonicalModelKey = (label: string): string => label.toLowerCase().replace(/[^a-z0-9]+/g, "");
 
 export interface TrackedModel {
   id: string;
   name: string;
+  provider?: Provider;
   /** Other IDs the provider gave the same model. */
   aliases?: readonly string[];
+  /** The day it came out, or the month when the lab published no day. Left out when nobody recorded one. */
+  on?: string | null;
 }
 
 export function modelMatcher(tracked: readonly TrackedModel[]): (label: string) => string | null {
@@ -34,4 +39,56 @@ export function modelMatcher(tracked: readonly TrackedModel[]): (label: string) 
   const taken = new Set(byKey.keys());
   for (const model of tracked) for (const alias of model.aliases ?? []) if (!taken.has(canonicalModelKey(alias))) claim(canonicalModelKey(alias), model.id);
   return (label) => byKey.get(canonicalModelKey(label)) ?? null;
+}
+
+// The Epoch Capabilities Index gives a model's name and day, not the ID that was measured, and the versions of a model
+// share its name. There the day has to agree too. Every other feed states the ID the tester ran, which says the version by
+// itself; the day beside it is often another one (the first preview at Epoch, a later day at ARC Prize) and decides nothing.
+
+/** "GPT-4 (Mar 2023)": the versions of one model are told apart by month. */
+const DATED = / \((?:[A-Z][a-z]+\.? )?\d{4}\)$/;
+/** "Nano Banana Pro (gemini-3-pro-image)": our list adds the ID where two models share a name. */
+const WITH_ID = / \([a-z0-9][a-z0-9.-]+\)$/;
+/** The index often has the day of the announcement and we the day in the API. The versions of one model lie further apart than this. */
+const DAYS_APART = 3, DAY = 86_400_000;
+const LAB: Record<Provider, RegExp> = { claude: /\bAnthropic\b/, openai: /\bOpenAI\b/, gemini: /\bGoogle\b/ };
+type IndexResult = { model: string; organization: string; released: string | null };
+
+export const isFromLab = (provider: Provider, { organization }: Pick<IndexResult, "organization">) => LAB[provider].test(organization);
+
+export const plainName = ({ name }: Pick<TrackedModel, "name">) => name.replace(WITH_ID, "");
+const key = (label: string) => canonicalModelKey(label.replace(DATED, ""));
+
+const hasId = (model: TrackedModel, label: string) => canonicalModelKey(model.id) === key(label);
+const hasName = (model: TrackedModel, label: string) => key(plainName(model)) === key(label);
+
+/** Whether a result of that day is about this very release: the day is the same or in the ID. */
+const isRelease = ({ id, on }: TrackedModel, released: string) => !!on
+  && (id.endsWith(`-${released.replaceAll("-", "")}`) || (on.length === 7 ? released.startsWith(on) : Math.abs(Date.parse(released) - Date.parse(on)) <= DAYS_APART * DAY));
+
+/** The release a result is about. Its day has to say so: a name without a day may belong to a version that nobody here knows of. */
+function releaseOf<M extends TrackedModel>(models: readonly M[], result: IndexResult): M | null {
+  const { model: label, released } = result;
+  if (!released) return null;
+  const own = models.filter((model) => !model.provider || isFromLab(model.provider, result)), exact = own.filter((model) => hasId(model, label));
+  // A name that is the ID of one model means no other.
+  const meant = exact.length ? exact : own.filter((model) => hasName(model, label)), fitting = meant.filter((model) => isRelease(model, released));
+  return fitting.length === 1 && meant.every((model) => model.on) ? fitting[0] : null;
+}
+
+/**
+ * For each result of the index the one release it is certainly about, else null. `models` holds every model that may be
+ * meant (`releasable`), also those that are planned, only announced or without a day: without them their score would go
+ * to a preview of the same name.
+ */
+export function indexReleases<M extends TrackedModel>(models: readonly M[], results: readonly IndexResult[]): (M | null)[] {
+  const claims = results.map((result) => releaseOf(models, result));
+  // Two results for one release: one of them is about another version, and nothing says which.
+  return claims.map((model) => (claims.indexOf(model) === claims.lastIndexOf(model) ? model : null));
+}
+
+/** Whether a label carries the ID or the name of this model, whatever stands behind it in brackets: "GPT-Ada (preview)". */
+export function carriesName({ id, name }: TrackedModel, label: string): boolean {
+  const bare = (text: string) => canonicalModelKey(text.replace(/(?<=\S)\s*[([{].*$/, ""));
+  return [id, name].some((own) => bare(own) === bare(label));
 }

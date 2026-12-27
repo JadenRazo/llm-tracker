@@ -4,20 +4,23 @@
 // are shown as plain text within one budget for the page, each with a link to
 // its source: see src/lib/release-ladder.ts for why.
 
-import { eq, sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { tryGetDb } from "@/lib/db";
 import { events } from "@/lib/db/schema";
-import { eventRecencyDesc } from "@/lib/db/order";
 import { ReleaseLadder } from "@/components/release-ladder";
-import { MAX_VERSIONS, RELEASE_NOTE_CHARS, groupByVersion, ladderView, type ReleaseRow } from "@/lib/release-ladder";
+import { RELEASE_NOTE_CHARS, VERSIONS_PER_PAGE, groupByVersion, ladderView, type GroupView } from "@/lib/release-ladder";
+import { releaseRows } from "@/lib/updates-read";
+import { isPrerelease } from "@/lib/version";
+import { alternates } from "@/lib/alternates";
+import { isPageAddress, pageHref, pageSlice, parsePage, type PageSlice } from "@/lib/paging";
 import { Container } from "@/components/ui/container";
 import { EmptyState } from "@/components/ui/empty-state";
 import { DataUnavailable } from "@/components/ui/data-unavailable";
-import type { LoadResult } from "@/lib/load-result";
+import { Pager } from "@/components/ui/pager";
 import { PageHeader } from "@/components/ui/page-header";
 import { PROVIDERS, type Provider } from "@/lib/providers";
 import { parseProviderParam } from "@/lib/provider-route";
@@ -25,20 +28,19 @@ import { getProviderMeta } from "@/lib/provider-meta";
 
 interface PageProps {
   params: Promise<{ provider: string }>;
-  searchParams: Promise<{ versions?: string | string[] }>;
+  searchParams: Promise<{ page?: string | string[]; pre?: string | string[] }>;
 }
-
-/** Versions shown before a reader asks for the rest. All of them come to more than a megabyte. */
-const FIRST_VERSIONS = 15;
 
 export function generateStaticParams() {
   return PROVIDERS.map((provider) => ({ provider }));
 }
 
-export async function generateMetadata({ params }: Pick<PageProps, "params">): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { provider } = await params;
   const p = parseProviderParam(provider);
-  return { title: p ? `${getProviderMeta(p).toolName} releases` : "Not found" };
+  if (!p) return { title: "Not found" };
+  const { page, pre } = await searchParams;
+  return { title: `${getProviderMeta(p).toolName} releases`, alternates: alternates(pageHref(`/${p}/releases${[pre].flat().includes("1") ? "?pre=1" : ""}`, parsePage(page))) };
 }
 
 // Rendered per request (no ISR). This app runs as a Lambda container image with a
@@ -50,39 +52,26 @@ export async function generateMetadata({ params }: Pick<PageProps, "params">): P
 // bounded Cache-Control set for this path in next.config.ts.
 export const dynamic = "force-dynamic";
 
-async function loadReleases(provider: Provider): Promise<LoadResult<ReleaseRow>> {
+/**
+ * One page of versions. The versions of every stored row are read first, without
+ * their notes, because a page is a cut of the merged list: no single source
+ * knows where its fifteenth version stands. The notes are read for that page
+ * only, and only their start: the page shows them as plain text within a budget.
+ */
+async function loadReleases(provider: Provider, wanted: number, all: boolean): Promise<{ groups: GroupView[]; slice: PageSlice; prereleases: number } | null> {
   const db = tryGetDb();
   if (!db) return null;
-  const sources = getProviderMeta(provider).releaseSources;
   try {
-    // Fetch each source's newest rows SEPARATELY rather than taking one flat
-    // recency-ordered window across all of them. A single chatty source starved
-    // the others out of the window: Claude's changelog carries ~370 rows to
-    // npm's ~160, so a flat LIMIT returned changelog entries almost exclusively
-    // and the ladder showed no npm or GitHub rows at all. Per-source fetches
-    // also make the page immune to a bulk re-ingest flattening every timestamp.
-    const perSource = await Promise.all(
-      sources.map((source) =>
-        db
-          .select({
-            id: events.id,
-            source: events.source,
-            title: events.title,
-            url: events.url,
-            externalId: events.externalId,
-            // The start of the notes, and whether they go on: the page shows them as plain text within a budget.
-            bodyMd: sql<string | null>`left(${events.bodyMd}, ${RELEASE_NOTE_CHARS})`,
-            bodyCut: sql<boolean>`coalesce(char_length(${events.bodyMd}) > ${RELEASE_NOTE_CHARS}, false)`,
-            publishedAt: events.publishedAt,
-            detectedAt: events.detectedAt,
-          })
-          .from(events)
-          .where(sql`${events.provider} = ${provider} and ${eq(events.source, source)}`)
-          .orderBy(eventRecencyDesc)
-          .limit(MAX_VERSIONS),
-      ),
-    );
-    return perSource.flat();
+    const known = groupByVersion((await releaseRows(db, provider)).map((row) => ({ ...row, bodyCut: false })));
+    // Codex and Gemini CLI publish a test build most days. They would fill page after page before the first release.
+    const stable = known.filter(({ version }) => !isPrerelease(version)), versions = all || !stable.length ? known : stable;
+    const slice = pageSlice(versions.length, VERSIONS_PER_PAGE, wanted), shown = versions.slice(slice.offset, slice.offset + VERSIONS_PER_PAGE);
+    const ids = shown.flatMap((version) => version.events.map((event) => event.id));
+    const notes = new Map(!ids.length ? [] : (await db
+      .select({ id: events.id, bodyMd: sql<string | null>`left(${events.bodyMd}, ${RELEASE_NOTE_CHARS})`, bodyCut: sql<boolean>`coalesce(char_length(${events.bodyMd}) > ${RELEASE_NOTE_CHARS}, false)` })
+      .from(events)
+      .where(inArray(events.id, ids))).map((row) => [row.id, row]));
+    return { slice, prereleases: known.length - stable.length, groups: ladderView(shown.map((version) => ({ ...version, events: version.events.map((event) => ({ ...event, ...notes.get(event.id) })) }))) };
   } catch {
     return null;
   }
@@ -94,10 +83,9 @@ export default async function ReleasesPage({ params, searchParams }: PageProps) 
   if (!provider) notFound();
 
   const meta = getProviderMeta(provider);
-  const result = await loadReleases(provider);
-  const versions = groupByVersion(result ?? []).slice(0, MAX_VERSIONS);
-  const all = (await searchParams).versions === "all";
-  const groups = ladderView(all ? versions : versions.slice(0, FIRST_VERSIONS)), older = versions.length - groups.length;
+  const { page, pre } = await searchParams, all = [pre].flat().includes("1"), path = `/${provider}/releases`, list = all ? `${path}?pre=1` : path;
+  const result = await loadReleases(provider, parsePage(page), all);
+  if (result && (!isPageAddress(page, result.slice.page) || (pre !== undefined && pre !== "1"))) redirect(pageHref(list, result.slice.page));
 
   return (
     <Container>
@@ -111,7 +99,7 @@ export default async function ReleasesPage({ params, searchParams }: PageProps) 
 
       {result === null ? (
         <DataUnavailable what="The release ladder" />
-      ) : groups.length === 0 ? (
+      ) : result.groups.length === 0 ? (
         <EmptyState
           title="No releases yet"
           description="The release ladder merges npm, CHANGELOG, and GitHub once ingest completes."
@@ -119,8 +107,15 @@ export default async function ReleasesPage({ params, searchParams }: PageProps) 
         />
       ) : (
         <>
-          <ReleaseLadder provider={provider} groups={groups} />
-          {older > 0 && <p className="release-more"><Link href={`/${provider}/releases?versions=all`} prefetch={false} scroll={false} className="load-more">Show older versions <span>{older} more</span></Link></p>}
+          {result.prereleases > 0 && (
+            <nav className="choice-links" aria-label="Which versions">
+              <Link href={path} prefetch={false} aria-current={all ? undefined : "true"}>Releases</Link>
+              <Link href={`${path}?pre=1`} prefetch={false} aria-current={all ? "true" : undefined}>With test versions <span>{result.prereleases}</span></Link>
+            </nav>
+          )}
+          <ReleaseLadder provider={provider} groups={result.groups} />
+          <Pager path={list} slice={result.slice} what="releases" />
+          {result.slice.page === result.slice.pages && <p className="history-ends">These are the oldest versions this tracker has stored. The full history is on {meta.releaseLinks.map((link, i) => <span key={link.href}>{i > 0 && " and "}<a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}</a></span>)}.</p>}
         </>
       )}
     </Container>

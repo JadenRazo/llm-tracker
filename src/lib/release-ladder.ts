@@ -1,4 +1,6 @@
 import type { Event } from "@/lib/db/schema";
+import { extractVersion } from "@/lib/version";
+import { webLink } from "@/lib/web-link";
 
 // The release ladder: which stored rows make a version, and what the page shows of each.
 //
@@ -14,6 +16,7 @@ export type ReleaseRow = Pick<Event, "id" | "source" | "title" | "url" | "extern
 export interface ReleaseGroup {
   version: string;
   events: ReleaseRow[];
+  /** The first day a source states. null when none does: the day we first saw a version is not its release. */
   date: Date | null;
   latest: Date | null;
 }
@@ -42,13 +45,12 @@ export interface GroupView {
   entries: EntryView[];
 }
 
-/** Version groups shown, and rows read from each source. Claude Code ships several releases a week, so 50 versions is
- * roughly the last two months; older releases are one click away on npm and GitHub. */
-export const MAX_VERSIONS = 50;
+/** Version groups on one page. All stored versions have a page; only the notes of the page shown are read. */
+export const VERSIONS_PER_PAGE = 15;
 /** Characters of each note that the page's query reads. */
 export const RELEASE_NOTE_CHARS = 6000;
 /**
- * Bytes that the page's stored text may add to the response, counted by pageCost. With the fixed markup of at most 150
+ * Bytes that the page's stored text may add to the response, counted by pageCost. With the fixed markup of its
  * entries this keeps the whole page near 2 MB at worst: a third of the limit, because the function's adapter may
  * encode the body again on the way out.
  */
@@ -56,7 +58,7 @@ export const PAGE_BUDGET = 1_000_000;
 /** What one line of notes adds beyond its text: its list item, in the HTML (29 bytes) and in the inline copy (about
  * 90 with the reference the framework adds when it sends a long list in parts), with room to spare. */
 const LINE_COST = 160;
-const MAX_LINES = 40, MAX_HEADINGS = 10, MAX_LINE_CHARS = 300, MAX_TITLE_CHARS = 120, MAX_URL_CHARS = 300, MAX_VERSION_CHARS = 80;
+const MAX_LINES = 40, MAX_HEADINGS = 10, MAX_LINE_CHARS = 300, MAX_TITLE_CHARS = 120, MAX_URL_CHARS = 300;
 
 /**
  * An upper bound on the bytes a piece of text adds to the page. Text is sent twice: escaped in the HTML, and again in
@@ -76,15 +78,6 @@ export function pageCost(text: string): number {
 
 // ---- Versions ----------------------------------------------------------------
 
-// Bounded on purpose: a version is shown in two headings and used as a key, and it comes from stored text.
-const VERSION_RE = /(?<!\d)(\d{1,9}\.\d{1,9}\.\d{1,9}(?!\d)(?:-[a-z0-9.]+)?)/i;
-
-/** The version a row is for: from its title, else from its external id. A version too long to be one is none. */
-export function extractVersion(ev: Pick<ReleaseRow, "title" | "externalId">): string | null {
-  const version = ev.title.match(VERSION_RE)?.[1] ?? ev.externalId?.match(VERSION_RE)?.[1];
-  return version && version.length <= MAX_VERSION_CHARS ? version : null;
-}
-
 /** Source display order within a group: npm first, then CHANGELOG, then GitHub. */
 function sourceRank(source: string): number {
   if (source.includes("npm")) return 0;
@@ -100,27 +93,21 @@ export function groupByVersion(rows: ReleaseRow[]): ReleaseGroup[] {
     if (!version) continue;
 
     const existing = groups.get(version);
-    const published = ev.publishedAt ?? ev.detectedAt;
+    const published = ev.publishedAt, seen = published ?? ev.detectedAt;
 
     if (!existing) {
       groups.set(version, {
         version,
         events: [ev],
         date: published,
-        latest: published,
+        latest: seen,
       });
       continue;
     }
 
     existing.events.push(ev);
-    if (published) {
-      if (!existing.date || published.getTime() < existing.date.getTime()) {
-        existing.date = published;
-      }
-      if (!existing.latest || published.getTime() > existing.latest.getTime()) {
-        existing.latest = published;
-      }
-    }
+    if (published && (!existing.date || published.getTime() < existing.date.getTime())) existing.date = published;
+    if (seen && (!existing.latest || seen.getTime() > existing.latest.getTime())) existing.latest = seen;
   }
 
   for (const g of groups.values()) {
@@ -170,8 +157,8 @@ function compareVersionsDesc(a: string, b: string): number {
   for (let i = 0; i < Math.max(fa.length, fb.length); i++) {
     const x = fa[i];
     const y = fb[i];
-    if (x === undefined) return -1; // fewer fields sorts lower → later in desc
-    if (y === undefined) return 1;
+    if (x === undefined) return 1; // fewer fields sorts lower → later in desc
+    if (y === undefined) return -1;
     const nx = /^\d+$/.test(x) ? Number(x) : null;
     const ny = /^\d+$/.test(y) ? Number(y) : null;
     if (nx !== null && ny !== null) {
@@ -190,7 +177,7 @@ function compareVersionsDesc(a: string, b: string): number {
 // ---- Notes as plain text ------------------------------------------------------
 
 /** At most `max` characters of `text`, cut between characters and marked when cut. */
-function clip(text: string, max: number): { text: string; cut: boolean } {
+export function clip(text: string, max: number): { text: string; cut: boolean } {
   if (text.length <= max) return { text, cut: false };
   const chars = Array.from(text.slice(0, max * 2 + 2));
   if (chars.length <= max) return { text, cut: false };
@@ -393,7 +380,7 @@ export function ladderView(groups: ReleaseGroup[], budget: number = PAGE_BUDGET)
     date: g.date,
     sources: Array.from(new Set(g.events.map((e) => e.source))),
     entries: g.events.map((ev): EntryView => {
-      const url = ev.url && ev.url.length <= MAX_URL_CHARS && /^https?:\/\/[\x21-\x7e]+$/.test(ev.url) ? ev.url : null;
+      const link = webLink(ev.url), url = link && link.length <= MAX_URL_CHARS ? link : null;
       const title = clip(ev.title.replace(/[\s\p{Cc}]+/gu, " ").trim(), MAX_TITLE_CHARS).text;
       return {
         id: ev.id,

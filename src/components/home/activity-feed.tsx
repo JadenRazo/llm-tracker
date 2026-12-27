@@ -1,6 +1,7 @@
 "use client";
 
-import { Select } from "@/components/ui/controls";
+import { Input, Select } from "@/components/ui/controls";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { UpdateDays } from "@/components/updates/update-days";
@@ -61,7 +62,7 @@ export function ActivityFeed({ items, today }: { items: ActivityItem[]; today: s
       <div className="feed-tools">
         <div className="search-field">
           <Search size={17} aria-hidden />
-          <input
+          <Input
             aria-label="Search recent updates"
             placeholder="Search recent updates…"
             type="search"
@@ -96,7 +97,7 @@ export function ActivityFeed({ items, today }: { items: ActivityItem[]; today: s
           {filtered.length === 1 ? "update" : "updates"}
         </p>
         <label>
-          <input
+          <Input
             type="checkbox"
             checked={prereleases}
             onChange={(event) => setPrereleases(event.target.checked)}
@@ -128,9 +129,18 @@ export function ActivityFeed({ items, today }: { items: ActivityItem[]; today: s
         </button>
       ) : null}
       <p className="feed-footnote">
-        A recent selection from each provider, newest first. Related CLI
-        releases are grouped. Open a provider’s changelog for more history.
+        The last seven days, and the newest of each provider before that. One
+        release is one entry, with all its sources.
       </p>
+      <nav className="feed-older" aria-label="All updates">
+        <span>All updates:</span>
+        {PROVIDERS.map((p) => (
+          <Link key={p} href={`/${p}/changelog`} prefetch={false} style={getProviderStyle(p)}>
+            <span className="provider-dot" aria-hidden />
+            {getProviderMeta(p).label} changelog
+          </Link>
+        ))}
+      </nav>
     </div>
   );
 }

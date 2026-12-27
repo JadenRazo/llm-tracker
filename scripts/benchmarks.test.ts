@@ -11,6 +11,7 @@ import type { Database } from "@/lib/db";
 import { parseCsv, unzipFiles } from "@/lib/benchmarks/archive";
 import { EFFORT_NOT_STATED, EPOCH_ARCHIVE_FILES, parseArcPrize, parseEpochArchive, splitEpochLabel, wilsonInterval, type BenchmarkRow } from "@/lib/benchmarks/feeds";
 import { canonicalModelKey, modelMatcher } from "@/lib/benchmarks/identity";
+import { historyFor } from "@/lib/model-history";
 import { benchmarkCell, compareBenchmark, comparison, coverage, formatInterval, formatScore, resultsByModel, settingLabel, type ComparedModel } from "@/lib/benchmarks/compare";
 import { BENCHMARKS, DEFAULT_BENCHMARKS, benchmark } from "@/lib/benchmarks/registry";
 import { laneScale } from "@/lib/benchmarks/scale";
@@ -40,8 +41,27 @@ const tracked: ComparedModel[] = [
   { id: "gemini-4-carbon", name: "Gemini 4 Carbon", provider: "gemini" }, { id: "gemini-4-argon", name: "Gemini 4 Argon", provider: "gemini" },
 ];
 const model = (id: string) => tracked.find((m) => m.id === id)!;
-const byModel = resultsByModel(rows, tracked);
+// The index is matched by day too, so these models need the days on record.
+const byModel = resultsByModel(rows, tracked, tracked.map((m) => ({ ...m, on: historyFor(m.id)?.released })));
 const row = (key: Parameters<typeof benchmark>[0], ...ids: string[]) => compareBenchmark(key, ids.map(model), byModel);
+
+/** A ZIP archive written by hand: method 0 stores a file as it is, 8 deflates it. */
+function zip(files: readonly (readonly [name: string, body: string, method: 0 | 8])[]): Uint8Array {
+  const entry = (name: string, body: Buffer, method: 0 | 8) => {
+    const data = method ? deflateRawSync(body) : body, local = Buffer.alloc(30 + name.length);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(method, 8); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(body.length, 22); local.writeUInt16LE(name.length, 26); local.write(name, 30);
+    return { name, method, data, local, body, size: body.length };
+  };
+  const entries = files.map(([name, body, method]) => entry(name, Buffer.from(body), method));
+  const parts: Buffer[] = []; const directory: Buffer[] = []; let offset = 0;
+  for (const e of entries) {
+    const central = Buffer.alloc(46 + e.name.length);
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(e.method, 10); central.writeUInt32LE(crc32(e.body), 16); central.writeUInt32LE(e.data.length, 20); central.writeUInt32LE(e.size, 24); central.writeUInt16LE(e.name.length, 28); central.writeUInt32LE(offset, 42); central.write(e.name, 46);
+    directory.push(central); parts.push(e.local, e.data); offset += e.local.length + e.data.length;
+  }
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(Buffer.concat(directory).length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...parts, ...directory, end]);
+}
 
 test("the archive reader extracts only what is asked for and refuses what it cannot vouch for", () => {
   const files = unzipFiles(archive, ["README.md", "frontierswe_external.csv"]);
@@ -53,21 +73,7 @@ test("the archive reader extracts only what is asked for and refuses what it can
   // One flipped byte in the middle of the compressed data is caught, not parsed.
   const corrupted = new Uint8Array(archive); corrupted[Math.floor(corrupted.length / 2)] ^= 0x55;
   assert.throws(() => unzipFiles(corrupted, EPOCH_ARCHIVE_FILES), /checksum|length|ZIP|invalid|incorrect|unexpected|too far|unknown/i);
-  // A stored (uncompressed) entry and a deflated one, written by hand.
-  const entry = (name: string, body: Buffer, method: 0 | 8) => {
-    const data = method ? deflateRawSync(body) : body, local = Buffer.alloc(30 + name.length);
-    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(method, 8); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(body.length, 22); local.writeUInt16LE(name.length, 26); local.write(name, 30);
-    return { name, method, data, local, body, size: body.length };
-  };
-  const entries = [entry("a.csv", Buffer.from("x,y\n1,2\n"), 0), entry("b.csv", Buffer.from("x,y\n3,4\n".repeat(50)), 8)];
-  const parts: Buffer[] = []; const directory: Buffer[] = []; let offset = 0;
-  for (const e of entries) {
-    const central = Buffer.alloc(46 + e.name.length);
-    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(e.method, 10); central.writeUInt32LE(crc32(e.body), 16); central.writeUInt32LE(e.data.length, 20); central.writeUInt32LE(e.size, 24); central.writeUInt16LE(e.name.length, 28); central.writeUInt32LE(offset, 42); central.write(e.name, 46);
-    directory.push(central); parts.push(e.local, e.data); offset += e.local.length + e.data.length;
-  }
-  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(Buffer.concat(directory).length, 12); end.writeUInt32LE(offset, 16);
-  const made = unzipFiles(Buffer.concat([...parts, ...directory, end]), ["a.csv", "b.csv"]);
+  const made = unzipFiles(zip([["a.csv", "x,y\n1,2\n", 0], ["b.csv", "x,y\n3,4\n".repeat(50), 8]]), ["a.csv", "b.csv"]);
   assert.equal(made.get("a.csv"), "x,y\n1,2\n"); assert.equal(parseCsv(made.get("b.csv")!).length, 99); // one header, then 99 more lines
 });
 
@@ -107,10 +113,24 @@ test("Epoch rows carry the published score, interval and settings", () => {
   assert.deepEqual(splitEpochLabel("gpt-6-astra_promax"), { model: "gpt-6-astra_promax", effort: null, note: null });
 });
 
+test("an index file without its days is refused, and a single missing day costs only itself", () => {
+  const files = unzipFiles(archive, EPOCH_ARCHIVE_FILES), scores = "epoch_capabilities_index/eci_scores.csv";
+  const read = (change: (csv: string) => string) => parseEpochArchive(zip([...files].map(([name, body]) => [name, name === scores ? change(body) : body, 8] as const)));
+  assert.deepEqual(read((csv) => csv), epochRows);
+  const header = files.get(scores)!.split("\n")[0]!;
+  assert.match(header, /(^|,)date(,|\r?$)/);
+  assert.throws(() => read((csv) => csv.replace(header, header.replace(/(^|,)date/, "$1Date"))), /has no "date" column/);
+  assert.throws(() => read((csv) => csv.replace(/\b(20\d\d)-(\d\d)-(\d\d)\b/g, "$2/$3/$1")), /has no day for \d+ of \d+ rows/);
+  assert.throws(() => read((csv) => csv.replace(/\b(20\d\d)-(\d\d)-(\d\d)\b/g, "$1-$3-$2")), /has no day for \d+ of \d+ rows/, "day and month in the wrong order");
+  const one = read((csv) => csv.replace(/^.*Gemini 3\.1 Flash-Lite.*$/m, (line) => line.replace(/\b20\d\d-\d\d-\d\d\b/, "")));
+  assert.deepEqual(one.filter((row) => row.benchmark === "eci" && !row.released).map((row) => row.label), ["Gemini 3.1 Flash-Lite"]);
+  assert.equal(one.length, epochRows.length);
+});
+
 test("a change in what a row says comes with a new parser version", () => {
   // Without it a publisher that answers "304 Not Modified" keeps the rows the older parser stored.
   // When this fails: bump BENCHMARK_PARSER_VERSION in sync.ts, then update all three values.
-  assert.deepEqual([BENCHMARK_PARSER_VERSION, rowsHash(epochRows).slice(0, 12), rowsHash(arcRows).slice(0, 12)], ["2026-12-25.1", "3a2b1b4fa8c0", "c3f20889c6a0"]);
+  assert.deepEqual([BENCHMARK_PARSER_VERSION, rowsHash(epochRows).slice(0, 12), rowsHash(arcRows).slice(0, 12)], ["2026-12-26.1", "3a2b1b4fa8c0", "c3f20889c6a0"]);
 });
 
 test("ARC Prize rows keep harness, effort and coverage notes apart", () => {

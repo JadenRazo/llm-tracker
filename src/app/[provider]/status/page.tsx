@@ -4,18 +4,23 @@
 import { and, eq, ne } from "drizzle-orm";
 import { MDXRemote } from "next-mdx-remote/rsc";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
+import { notFound, redirect } from "next/navigation";
 import { tryGetDb } from "@/lib/db";
 import { events } from "@/lib/db/schema";
 import { eventRecencyDesc } from "@/lib/db/order";
 import type { Event } from "@/lib/db/schema";
 import { sanitizeMdx } from "@/lib/mdx-sanitize";
+import { webLink } from "@/lib/web-link";
 import { Container } from "@/components/ui/container";
 import { PageHeader } from "@/components/ui/page-header";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { EmptyState } from "@/components/ui/empty-state";
 import { DataUnavailable } from "@/components/ui/data-unavailable";
 import { RelativeTime } from "@/components/ui/relative-time";
+import { Pager } from "@/components/ui/pager";
+import { alternates } from "@/lib/alternates";
+import { isPageAddress, pageHref, pageSlice, parsePage, type PageSlice } from "@/lib/paging";
 import { UpdateDays } from "@/components/updates/update-days";
 import { buildActivity } from "@/lib/activity";
 import { PROVIDERS } from "@/lib/providers";
@@ -24,21 +29,23 @@ import { getProviderMeta } from "@/lib/provider-meta";
 
 interface PageProps {
   params: Promise<{ provider: string }>;
+  searchParams: Promise<{ page?: string | string[] }>;
 }
+
+/** Incidents on one page. Older ones are on the pages behind it. */
+const PAGE_INCIDENTS = 50;
 
 export function generateStaticParams() {
   return PROVIDERS.map((provider) => ({ provider }));
 }
 
-export async function generateMetadata({
-  params,
-}: PageProps): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { provider } = await params;
   const p = parseProviderParam(provider);
-  return { title: p ? `${getProviderMeta(p).label} status` : "Not found" };
+  return p ? { title: `${getProviderMeta(p).label} status`, alternates: alternates(pageHref(`/${p}/status`, parsePage((await searchParams).page))) } : { title: "Not found" };
 }
 
-// ISR — the status source is polled every 10 minutes, but a fresh incident
+// ISR — the status source is polled every 10 or 30 minutes, but a fresh incident
 // should surface quickly, so use a 60-second revalidate window. Builds without
 // DATABASE_URL prerender an empty fallback via tryGetDb(); the first runtime
 // revalidation fills it in.
@@ -50,6 +57,9 @@ export async function generateMetadata({
 // origin now always renders live DB data; the CDN owns caching via the explicit,
 // bounded Cache-Control set for this path in next.config.ts.
 export const dynamic = "force-dynamic";
+
+/** The note repeats what the provider's incident feed says: a link in it is as untrusted as a stored address. */
+const NoteLink = ({ href, children }: { href?: string; children?: ReactNode }) => (webLink(href) ? <a href={href}>{children}</a> : <>{children}</>);
 
 type StatusTone = "operational" | "degraded" | "outage" | "neutral";
 
@@ -80,10 +90,13 @@ function classifyStatus(title: string | null | undefined): StatusTone {
 
 async function loadStatus(
   source: string,
-): Promise<{ current: Event | null; incidents: Event[] } | null> {
+  wanted: number,
+): Promise<{ current: Event | null; incidents: Event[]; slice: PageSlice } | null> {
   const db = tryGetDb();
   if (!db) return null;
   try {
+    const past = and(eq(events.source, source), ne(events.externalId, "current"))!;
+    const slice = pageSlice(await db.$count(events, past), PAGE_INCIDENTS, wanted);
     const [currentRows, incidentRows] = await Promise.all([
       db
         .select()
@@ -93,23 +106,25 @@ async function loadStatus(
       db
         .select()
         .from(events)
-        .where(and(eq(events.source, source), ne(events.externalId, "current")))
+        .where(past)
         .orderBy(eventRecencyDesc)
-        .limit(50),
+        .limit(PAGE_INCIDENTS)
+        .offset(slice.offset),
     ]);
-    return { current: currentRows[0] ?? null, incidents: incidentRows };
+    return { current: currentRows[0] ?? null, incidents: incidentRows, slice };
   } catch {
     return null;
   }
 }
 
-export default async function StatusPage({ params }: PageProps) {
+export default async function StatusPage({ params, searchParams }: PageProps) {
   const { provider: raw } = await params;
   const provider = parseProviderParam(raw);
   if (!provider) notFound();
 
   const meta = getProviderMeta(provider);
-  const status = await loadStatus(meta.statusSource);
+  const { page } = await searchParams, status = await loadStatus(meta.statusSource, parsePage(page));
+  if (status && !isPageAddress(page, status.slice.page)) redirect(pageHref(`/${provider}/status`, status.slice.page));
   const current = status?.current ?? null;
   const incidents = status?.incidents ?? [];
   const tone = classifyStatus(current?.title);
@@ -121,7 +136,7 @@ export default async function StatusPage({ params }: PageProps) {
     <Container>
       <PageHeader
         title={`${meta.label} status`}
-        description={`What ${meta.label} says about itself right now, and its latest incidents. Checked every 10 minutes.`}
+        description={`What ${meta.label} says about itself right now, and its latest incidents. Checked every ${meta.statusMinutes} minutes.`}
       />
 
       <div className="space-y-[var(--space-section)]">
@@ -129,7 +144,7 @@ export default async function StatusPage({ params }: PageProps) {
           {current ? (
             <div className="status-now" style={{ ["--tone" as string]: toneMeta.color }}>
               <h2><span className={toneMeta.pulse ? "status-dot animate-pulse-dot" : "status-dot"} aria-hidden />{current.title.replace(/^Status:\s*/i, "")}</h2>
-              {note ? <div className="prose"><MDXRemote source={sanitizeMdx(note)} /></div> : null}
+              {note ? <div className="prose"><MDXRemote source={sanitizeMdx(note)} components={{ a: NoteLink }} /></div> : null}
               <p className="status-seen">First seen <RelativeTime date={current.publishedAt ?? current.detectedAt} className="inline" /></p>
             </div>
           ) : status === null ? (
@@ -138,7 +153,7 @@ export default async function StatusPage({ params }: PageProps) {
             <EmptyState
               title="Status stream warming up"
               description="No status snapshot has landed yet."
-              hint={`The ${meta.label} status source is polled every 10 minutes.`}
+              hint={`The ${meta.label} status source is polled every ${meta.statusMinutes} minutes.`}
             />
           )}
         </section>
@@ -151,10 +166,14 @@ export default async function StatusPage({ params }: PageProps) {
             <EmptyState
               title="All clear"
               description="No incidents recorded yet."
-              hint="Checked every 10 minutes. Anything new shows up here first."
+              hint={`Checked every ${meta.statusMinutes} minutes. Anything new shows up here first.`}
             />
           ) : (
-            <UpdateDays items={buildActivity(incidents)} today={new Date().toISOString().slice(0, 10)} provider={false} />
+            <>
+              <UpdateDays items={buildActivity(incidents)} today={new Date().toISOString().slice(0, 10)} provider={false} />
+              <Pager path={`/${provider}/status`} slice={status.slice} what="incidents" />
+              {status.slice.page === status.slice.pages && <p className="history-ends">This is the oldest incident this tracker has stored.</p>}
+            </>
           )}
         </section>
       </div>

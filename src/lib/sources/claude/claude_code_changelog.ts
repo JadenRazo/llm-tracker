@@ -111,7 +111,8 @@ export async function runClaudeCodeChangelog(): Promise<RunResult> {
   for (const u of toUpdate) {
     await db
       .update(events)
-      .set({ bodyMd: u.body, contentHash: u.hash, detectedAt: new Date() })
+      // The day it was first seen stays: it is the day of a release that nobody dated.
+      .set({ bodyMd: u.body, contentHash: u.hash })
       .where(eq(events.id, u.id));
     updated++;
   }

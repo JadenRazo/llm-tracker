@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { database } from './fixtures/read-database';
 import { resolveDocToken, resolveDocUrl } from '../src/lib/doc-resolver';
 import { getCurrentCliVersion } from '../src/lib/current-cli';
+import './update-lists.test';
 
 const TTL = 5 * 60 * 1000;
 const realNow = Date.now;

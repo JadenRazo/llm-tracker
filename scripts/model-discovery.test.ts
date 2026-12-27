@@ -11,6 +11,7 @@ import { staleSources, type SourceState } from "@/lib/source-health";
 import { requestedIds as requestedModelIds } from "@/lib/benchmarks/selection";
 import { isUnknownPath } from "@/middleware";
 import { resetDatabase, state } from "./fixtures/catalog-database";
+import "./news-ingest.test";
 
 const launch = JSON.parse(readFileSync("scripts/fixtures/model-discovery/openai-2026-11-17.json", "utf8")).documents as { url: string; body: string }[];
 const openaiIndex = launch[0].body;

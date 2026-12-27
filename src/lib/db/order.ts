@@ -15,8 +15,8 @@
 import { sql, type SQL } from "drizzle-orm";
 import { events } from "./schema";
 
-/** Newest-first by the same timestamp the UI displays. */
-export const eventRecencyDesc: SQL = sql`coalesce(${events.publishedAt}, ${events.detectedAt}) desc`;
+/** Newest-first by the same timestamp the UI displays; rows of one moment by id, so that a limit always cuts them alike. */
+export const eventRecencyDesc: SQL = sql`coalesce(${events.publishedAt}, ${events.detectedAt}) desc, ${events.id} desc`;
 
 /**
  * Matches a STABLE release version — no SemVer prerelease segment.

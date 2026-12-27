@@ -5,7 +5,7 @@
 // Documents are untrusted and up to 2 MiB: every scan here is linear (indexOf
 // and line-by-line work, regular expressions only with bounded repetition).
 
-import { lifecycleWord, statedOut } from "../rules";
+import { cachedPrice, lifecycleWord, readable, statedOut } from "../rules";
 import { anchored, cut, taggedForm } from "./rendered-markdown";
 import type { AlsoListed, Confirmation, DetailContext, DiscoveredModel, DiscoveryResult, Evidence, FieldValues, Lifecycle, ModelClass, ProviderAdapter, WatchEntry } from "../types";
 
@@ -682,8 +682,9 @@ function exactRate(raw: string): number {
   need(m, `Unrecognized token rate: ${quote(raw)}`);
   return Number(m[1]);
 }
+interface Scheduled { initial: number; change?: { date: string; value: number } }
 /** "$4.00", or "$2.00 through November 30, 2026. $4.00 starting December 1, 2026." */
-function scheduledRate(raw: string): { initial: number; change?: { date: string; value: number } } {
+function scheduledRate(raw: string): Scheduled {
   const text = clean(raw);
   if (/^\$[\d.]{1,14}$/.test(text)) return { initial: exactRate(text) };
   const m = text.length < 200 ? text.match(/^\$(\d{1,6}(?:\.\d{1,6})?) through ([A-Za-z]{3,9} \d{1,2}, \d{4})\. ?\$(\d{1,6}(?:\.\d{1,6})?) starting ([A-Za-z]{3,9} \d{1,2}, \d{4})\.$/) : null;
@@ -693,11 +694,30 @@ function scheduledRate(raw: string): { initial: number; change?: { date: string;
   return { initial: Number(m[1]), change: { date: start, value: Number(m[3]) } };
 }
 
+const CACHING_ROW = "Context caching price";
+/** What the caching row says beside the price of reading: the price of storing, and who controls the cache. Reviewed, and taken off before the price is read. */
+const STORAGE_PRICE = / \$\d{1,6}(?:\.\d{1,6})? \/ 1,000,000 tokens per hour \(storage price\)(?: (?:through|starting) [A-Za-z]{3,9} \d{1,2}, \d{4}\.)?/g;
+const IMPLICIT_ONLY = / Implicit caching only \((?:(\d{1,2}(?:\.\d{1,2})?)% discount; )?explicit caching is not supported\)\.$/;
+/**
+ * The price of text read again, or nothing: a cell in any other form (a price per kind of input or
+ * per prompt length, storage alone) is not read. Its changes must be those of the input price, and
+ * a discount named beside it must give the stated amounts.
+ */
+function cachedRate(cells: string[], input: Scheduled): Scheduled | undefined {
+  if (cells.length !== 1) return undefined;
+  const remark = cells[0].match(IMPLICIT_ONLY);
+  const cached = readable(() => scheduledRate((remark ? cells[0].slice(0, remark.index) : cells[0]).replace(STORAGE_PRICE, "")));
+  if (!cached || (cached.change && cached.change.date !== input.change?.date)) return undefined;
+  const share = remark?.[1] === undefined ? null : 1 - Number(remark[1]) / 100;
+  const agrees = (price: number, full: number) => share === null || Math.abs(price - full * share) < 1e-9;
+  return agrees(cached.initial, input.initial) && (!cached.change || agrees(cached.change.value, input.change!.value)) ? cached : undefined;
+}
+
 const SEARCH_BILLING = "* A customer-submitted request to Gemini may result in one or more queries to Google Search. You will be charged for each individual search query performed.";
 /** Footnotes of the tiers this code does not read. Neither qualifies a Standard rate. */
 const TIER_FOOTNOTES = [SEARCH_BILLING, "* Discounts and model availability are subject to change."];
 const BILLS_ALL_TOKENS = "Every token the model processes is counted and billed, including thinking tokens and internal tool system instructions and function declarations when using grounding.";
-const PRICE_ROWS = ["Input price", "Output price", "Output price (including thinking tokens)", "Context caching price", "Grounding with Google Search", "Grounding with Google Search*", "Grounding with Google Maps", "Used to improve our products"];
+const PRICE_ROWS = ["Input price", "Output price", "Output price (including thinking tokens)", CACHING_ROW, "Grounding with Google Search", "Grounding with Google Search*", "Grounding with Google Maps", "Used to improve our products"];
 
 interface PriceNotes { noFreeTier: boolean; noProPlan: boolean; billsAllTokens: boolean }
 /** Each sentence of the section's notes must be one of the reviewed statements. */
@@ -775,13 +795,19 @@ function readPrices(scope: string, name: string): FieldValues["pricing"] {
   };
   const input = rate(["Input price"], "Input"), output = rate(["Output price", "Output price (including thinking tokens)"], "Output");
   need(input.change?.date === output.change?.date, "Input and output price schedules differ");
+  const cached = cachedRate(body.filter((cells) => cells[0] === CACHING_ROW).map((cells) => cells[paid]), input);
   const note = [
     `Standard paid API rates${output.label.includes("thinking") ? "; output includes thinking tokens" : ""}. Caching, batch, service tiers and grounding have separate rates.`,
     notes.billsAllTokens ? "Every processed token is billed, including internal tool system instructions and function declarations when grounding." : "",
     footnote.includes(SEARCH_BILLING) ? "Google Search grounding is billed per individual search query." : "",
   ].filter(Boolean).join(" ");
-  return { input: input.initial, output: output.initial, changes: input.change && output.change ? [{ effectiveAt: input.change.date, input: input.change.value, output: output.change.value }] : [], note };
+  // A change without a cached price of its own carries none: today's is never kept for a later input price.
+  const changes = input.change && output.change ? [{ effectiveAt: input.change.date, input: input.change.value, output: output.change.value, ...cachedPrice(cached?.change?.value, input.change.value) }] : [];
+  return { input: input.initial, output: output.initial, ...cachedPrice(cached?.initial, input.initial), changes, note };
 }
+/** The same price without its cached prices: what two pages must agree on for the price to stand. */
+const uncached = (p: FieldValues["pricing"]): FieldValues["pricing"] => ({ input: p.input, output: p.output, changes: p.changes.map((c) => ({ effectiveAt: c.effectiveAt, input: c.input, output: c.output })), note: p.note });
+const cachedPrices = (p: FieldValues["pricing"]) => JSON.stringify([p, ...p.changes].map((v) => v.cachedInput ?? null));
 
 /** Free-tier availability as the section states it, in its notes and its Free Tier column. */
 function readAccess(scope: string, name: string): string {
@@ -919,13 +945,14 @@ export const geminiAdapter: ProviderAdapter = {
       const page = modelPage(ctx), own = pagePrices(page);
       need(own !== null, "Model page has no pricing section");
       rejectDatedPrices(page.body);
-      const value = readPrices(own, ctx.model.name);
+      let value = readPrices(own, ctx.model.name);
       const shared = pricingPageSection(ctx);
       if (shared !== null) {
         rejectDatedPrices(shared);
         const listed = readPrices(shared, ctx.model.name);
-        need(listed.input === value.input && listed.output === value.output && JSON.stringify(listed.changes) === JSON.stringify(value.changes),
+        need(listed.input === value.input && listed.output === value.output && JSON.stringify(uncached(listed).changes) === JSON.stringify(uncached(value).changes),
           `Model page ($${value.input} / $${value.output}) and pricing page ($${listed.input} / $${listed.output}) disagree`);
+        if (cachedPrices(listed) !== cachedPrices(value)) value = uncached(value); // the two pages do not say the same: not stated
       }
       return { value, sourceUrl: page.url, alsoFrom: [PRICING] };
     },

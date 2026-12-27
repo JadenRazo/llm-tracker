@@ -1,19 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Clock, Rss } from "lucide-react";
-import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { tryGetDb } from "@/lib/db";
-import { events, type Event } from "@/lib/db/schema";
-import { eventRecencyDesc } from "@/lib/db/order";
+import { events } from "@/lib/db/schema";
 import { getCurrentCliVersion } from "@/lib/current-cli";
 import { stableCliVersion } from "@/lib/stable-cli";
-import { buildActivity } from "@/lib/activity";
+import { buildActivity, cliVersion, type ActivityRow } from "@/lib/activity";
+import { PREVIEW_CHARS, newestFirst, otherRows, releaseRows, updateTime, withTexts } from "@/lib/updates-read";
+import { isPrerelease } from "@/lib/version";
 import { ActivityFeed } from "@/components/home/activity-feed";
 import { EmptyState } from "@/components/ui/empty-state";
 import { DataUnavailable } from "@/components/ui/data-unavailable";
 import type { LoadResult } from "@/lib/load-result";
 import { PROVIDERS } from "@/lib/providers";
 import { getProviderMeta, getProviderStyle } from "@/lib/provider-meta";
+import { JobBoard } from "@/components/board/job-board";
 import { PriceBoard } from "@/components/board/price-board";
 import { boardLabs } from "@/lib/lineup/board";
 import { LABS } from "@/lib/model-directory";
@@ -21,7 +23,8 @@ import { LineupSourceNote } from "@/components/lineup/source-note";
 import { TaskGuide } from "@/components/lineup/task-guide";
 import { getLineup } from "@/lib/lineup/read";
 import { readSeason } from "@/lib/season-read";
-import { SeasonChart } from "@/components/season/season-chart";
+import { spanFrom, type SpanKey } from "@/lib/season";
+import { SeasonChart, SeasonSpans } from "@/components/season/season-chart";
 import { formatDay, lineupModels, lineupView, taskGuidance } from "@/lib/lineup/view";
 
 export const metadata: Metadata = {
@@ -36,56 +39,33 @@ export const metadata: Metadata = {
 // Live DB reads; bounded caching remains owned by next.config.ts.
 export const dynamic = "force-dynamic";
 
-async function loadCrossProviderFeed(): Promise<LoadResult<Event>> {
+/** The feed holds this many days whole, and never fewer rows of a provider than FEED_ROWS. */
+const FEED_DAYS = 7, FEED_ROWS = 18, FEED_MAX = 150, MODEL_DAYS = 30, DAY_MS = 86_400_000;
+
+async function loadCrossProviderFeed(now: Date): Promise<LoadResult<ActivityRow>> {
   const db = tryGetDb();
   if (!db) return null;
+  const since = (days: number) => new Date(now.getTime() - days * DAY_MS);
+  const isTest = (row: ActivityRow) => row.type === "prerelease" || isPrerelease(cliVersion(row) ?? "");
   try {
+    const all = releaseRows(db);
     const slices = await Promise.all(
       PROVIDERS.map(async (provider) => {
-        // Sample ordinary updates separately so bursts of nightly/alpha builds
-        // cannot evict every stable release before the UI filters are applied.
-        const prerelease = and(
-          inArray(events.source, [...getProviderMeta(provider).releaseSources]),
-          or(
-            eq(events.type, "prerelease"),
-            sql`${events.title} ~ '[0-9]+[.][0-9]+[.][0-9]+-'`,
-          ),
-        )!;
-        const [regular, preview, status] = await Promise.all([
-          db
-            .select()
-            .from(events)
-            .where(
-              and(
-                eq(events.provider, provider),
-                ne(events.source, getProviderMeta(provider).statusSource),
-                sql`not coalesce(${prerelease}, false)`,
-              ),
-            )
-            .orderBy(eventRecencyDesc)
-            .limit(18),
-          db
-            .select()
-            .from(events)
-            .where(and(eq(events.provider, provider), prerelease))
-            .orderBy(eventRecencyDesc)
-            .limit(6),
-          db
-            .select()
-            .from(events)
-            .where(
-              and(
-                eq(events.provider, provider),
-                eq(events.source, getProviderMeta(provider).statusSource),
-              ),
-            )
-            .orderBy(eventRecencyDesc)
-            .limit(3),
+        const meta = getProviderMeta(provider), own = eq(events.provider, provider);
+        const [releases, others, status, models] = await Promise.all([
+          all.then((rows) => rows.filter((row) => row.provider === provider)),
+          otherRows(db, and(own, ne(events.source, meta.statusSource)), FEED_MAX),
+          otherRows(db, and(own, eq(events.source, meta.statusSource)), 3),
+          // A new model stays in the feed when a busy week of tool releases follows it.
+          !meta.modelsSource ? [] : otherRows(db, and(own, eq(events.source, meta.modelsSource), sql`coalesce(${events.publishedAt}, ${events.detectedAt}) >= ${since(MODEL_DAYS).toISOString()}`), 12),
         ]);
-        return [...regular, ...preview, ...status];
+        // Ordinary updates are counted apart from test builds, so that a burst of
+        // those cannot evict every release before the visitor's filters apply.
+        const regular = newestFirst([...releases.filter((row) => !isTest(row)), ...others]).slice(0, FEED_MAX);
+        return [...regular.filter((row, i) => i < FEED_ROWS || updateTime(row) >= since(FEED_DAYS)), ...releases.filter(isTest).slice(0, 6), ...status, ...models];
       }),
     );
-    return slices.flat();
+    return await withTexts(db, [...new Map(slices.flat().map((row) => [row.id, row])).values()], PREVIEW_CHARS);
   } catch {
     return null;
   }
@@ -93,7 +73,8 @@ async function loadCrossProviderFeed(): Promise<LoadResult<Event>> {
 
 // Sent whole, without Suspense or a loading.tsx: a placeholder is swapped by
 // script, so without JavaScript the page would stay empty.
-export default function HomePage() {
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ span?: string | string[] }> }) {
+  const span = spanFrom((await searchParams).span);
   const now = new Date();
   const asOf = now.toISOString().slice(0, 10);
   return (
@@ -101,10 +82,11 @@ export default function HomePage() {
       <section className="season-hero" aria-labelledby="season-heading">
         <div className="season-hero-words">
           <h1 id="season-heading">Watch the frontier grow.</h1>
-          <p>Everything Claude, OpenAI and Gemini ship, read from their own sources. See what changed, then find the model that fits your work.</p>
+          <p>See how Claude, OpenAI and Gemini compare, and how fast that changes. Then find the model that fits your work.</p>
           <div className="season-hero-actions"><Link href="/compare" className="frontier-button">Compare models <ArrowRight size={18} aria-hidden /></Link><a href="#latest-updates" className="frontier-secondary">Latest updates</a></div>
+          <SeasonSpans span={span} />
         </div>
-        <SeasonPanel />
+        <SeasonPanel span={span} />
       </section>
       <FrontierOpening asOf={asOf} />
       <div className="frontier-updates-heading" id="latest-updates"><h2 id="activity-heading">Latest updates</h2><Link href="/subscribe" className="intro-subscribe"><Rss size={16} aria-hidden />Follow the feed <ArrowUpRight size={16} aria-hidden /></Link></div>
@@ -113,9 +95,9 @@ export default function HomePage() {
   );
 }
 
-async function SeasonPanel() {
-  const season = await readSeason(await getLineup());
-  return season ? <SeasonChart season={season} /> : <DataUnavailable what="The release history" />;
+async function SeasonPanel({ span }: { span: SpanKey }) {
+  const read = await readSeason(span, await getLineup());
+  return read ? <SeasonChart {...read} /> : <DataUnavailable what="The performance of the models" />;
 }
 
 async function FrontierOpening({ asOf }: { asOf: string }) {
@@ -123,16 +105,22 @@ async function FrontierOpening({ asOf }: { asOf: string }) {
   const providers = lineupView(await getLineup(), asOf);
   const flagships = (providers ?? []).flatMap((p) => (p.flagship ? [p.flagship] : []));
   const models = lineupModels(providers), days = Object.fromEntries((providers ?? []).map((p) => [p.provider, p.discoveredAt ? formatDay(p.discoveredAt) : ""]));
-  return <><section className="board-section" aria-labelledby="frontier-heading">
-    <div className="board-heading"><h2 id="frontier-heading">{models.length ? `${models.length} models, one price line.` : "The current models."}</h2><p>Every model in the three current lineups, with the price its maker states. The first of each lab is its flagship.</p></div>
-    {providers === null ? <DataUnavailable what="The model lineup" /> : <><PriceBoard labs={boardLabs(providers, asOf)} names={LABS} day={days} />{flagships.length > 0 && <LineupSourceNote models={flagships} />}</>}
+  const labs = boardLabs(providers ?? [], asOf), jobRows = labs.flatMap((lab) => lab.rows).map(({ id, name, provider, rates, limits, price }) => ({ id, name, provider, rates, limits, missing: price.text }));
+  return <><section className="board-section" aria-labelledby="cost-heading">
+    <div className="board-heading"><h2 id="cost-heading">What does it cost?</h2><p>{models.length ? `Pick a job and see what it costs with each of the ${models.length} current models, at the prices their makers publish.` : "What the current models cost, at the prices their makers publish."} These are prices for software that uses a model. The chat apps have their own monthly plans.</p></div>
+    {providers === null ? <DataUnavailable what="The model lineup" /> : <>
+      {jobRows.length > 0 && <JobBoard rows={jobRows} names={LABS} />}
+      <div className="board-heading is-second"><h2 id="price-heading">The list prices</h2></div>
+      <PriceBoard labs={labs} names={LABS} day={days} />
+      {flagships.length > 0 && <LineupSourceNote models={flagships} />}
+    </>}
   </section>{flagships.length > 0 && <TaskGuide tasks={taskGuidance(flagships, asOf)} />}</>;
 }
 
 // Feed reads are independent of the shared frontier snapshot.
 async function LatestUpdates({ asOf }: { asOf: string }) {
   const [feed, versions] = await Promise.all([
-    loadCrossProviderFeed(),
+    loadCrossProviderFeed(new Date()),
     Promise.all(PROVIDERS.map(async (provider) => stableCliVersion(await getCurrentCliVersion(provider)))),
   ]);
   return (

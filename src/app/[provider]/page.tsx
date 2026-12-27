@@ -1,4 +1,4 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { desc, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -6,13 +6,10 @@ import { ArrowRight, Clock } from "lucide-react";
 import { tryGetDb } from "@/lib/db";
 import {
   cliReference,
-  events,
   mcpServers,
   type CliReference,
-  type Event,
   type McpServer,
 } from "@/lib/db/schema";
-import { eventRecencyDesc } from "@/lib/db/order";
 import { listGuides } from "@/lib/content";
 import { getCurrentCliVersion } from "@/lib/current-cli";
 import { stableCliVersion } from "@/lib/stable-cli";
@@ -22,7 +19,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { DataUnavailable } from "@/components/ui/data-unavailable";
 import { UpdateDays } from "@/components/updates/update-days";
 import { ArticleList } from "@/components/ui/article-list";
-import { buildActivity } from "@/lib/activity";
+import { buildActivity, type ActivityRow } from "@/lib/activity";
+import { PREVIEW_CHARS, newestRows } from "@/lib/updates-read";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { DEFAULT_PROVIDER, PROVIDERS, type Provider } from "@/lib/providers";
 import { parseProviderParam } from "@/lib/provider-route";
@@ -51,7 +49,7 @@ export const dynamic = "force-dynamic";
 interface ProviderFeed {
   mcp: McpServer[];
   cliRef: CliReference[];
-  recent: Event[];
+  recent: ActivityRow[];
 }
 async function loadFeed(provider: Provider): Promise<ProviderFeed | null> {
   const db = tryGetDb();
@@ -67,14 +65,9 @@ async function loadFeed(provider: Provider): Promise<ProviderFeed | null> {
         .where(
           sql`${cliReference.provider} = ${provider} and ${cliReference.deprecatedAt} is null`,
         )
-        .orderBy(desc(cliReference.firstSeenAt))
-        .limit(500),
-      db
-        .select()
-        .from(events)
-        .where(eq(events.provider, provider))
-        .orderBy(eventRecencyDesc)
-        .limit(16),
+        // All of them: a limit here dropped the oldest first, which are the ones everybody uses.
+        .orderBy(desc(cliReference.firstSeenAt)),
+      newestRows(db, 16, provider, PREVIEW_CHARS),
     ]);
     return { mcp, cliRef, recent };
   } catch {

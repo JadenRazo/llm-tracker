@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Search, X } from "lucide-react";
+import { Input } from "@/components/ui/controls";
 import { getProviderStyle } from "@/lib/provider-meta";
 import { PROVIDERS } from "@/lib/providers";
 import { MAX_COMPARED, compareHref, matchingOptions, optionNote, type PickerOption } from "@/lib/benchmarks/selection";
@@ -47,7 +48,7 @@ export function ModelPicker({ options, selected, defaultCount }: { options: read
       <div id="picker-options" className="picker-panel" hidden={!shows}>
         <div className="search-field">
           <Search className="size-4 shrink-0" aria-hidden />
-          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, ID or lab" aria-label="Filter models" className="min-w-0 w-full" />
+          <Input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, ID or lab" aria-label="Filter models" className="min-w-0 w-full" />
         </div>
         <p className="sr-only" role="status" aria-live="polite">{shows ? `${shown} models match` : ""}</p>
         {shown === 0 ? <p className="picker-none">No tracked model matches “{query}”.</p> : (

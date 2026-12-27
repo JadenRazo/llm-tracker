@@ -4,9 +4,11 @@
 // sends its etag as If-None-Match and its last_modified as If-Modified-Since,
 // and returns an "unchanged" marker on 304 so callers can skip parsing.
 //
-// Caches the {etag, lastModified} per sourceKey in-process so subsequent runs
-// skip the per-fetch DB round-trip. Filters to status=ok/unchanged so a prior
-// "error" row (etag=null) doesn't clobber valid cache headers.
+// Validators come from a recorded run only: the runner records one after its rows
+// are stored. Nothing is remembered in the process, because a page whose rows
+// could not be stored would then answer 304 and be reported as "unchanged". A
+// page that is one of several of its source has no run under its own key, so it is
+// read whole each time.
 
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray } from "drizzle-orm";
@@ -41,27 +43,15 @@ export interface ConditionalFetchOptions {
    * upstream that has actually gone wrong.
    */
   maxBodyBytes?: number;
-  /** Caller-owned committed validators for a particular page. Providing this
-   * bypasses both automatic DB lookup and the uncommitted in-memory cache. */
+  /** Validators for this page, where the caller knows better than the last
+   * recorded run of `sourceKey`. */
   cacheHeaders?: { etag?: string; lastModified?: string };
 }
 
-/** Read only a successfully recorded run's validators, without memory reuse. */
-export function loadPersistedCacheHeaders(sourceKey: string) {
-  return loadCacheHeaders(sourceKey, false);
-}
-
-const headerCache = new Map<string, { etag?: string; lastModified?: string }>();
-
-async function loadCacheHeaders(sourceKey: string, useMemoryCache = true): Promise<{ etag?: string; lastModified?: string }> {
-  const cached = useMemoryCache ? headerCache.get(sourceKey) : undefined;
-  if (cached) return cached;
-
+/** The validators of the last run that was recorded as successful. */
+export async function loadPersistedCacheHeaders(sourceKey: string): Promise<{ etag?: string; lastModified?: string }> {
   const db = tryGetDb();
-  if (!db) {
-    if (useMemoryCache) headerCache.set(sourceKey, {});
-    return {};
-  }
+  if (!db) return {};
   try {
     const rows = await db
       .select({ etag: pollerRuns.etag, lastModified: pollerRuns.lastModified })
@@ -70,13 +60,8 @@ async function loadCacheHeaders(sourceKey: string, useMemoryCache = true): Promi
       .orderBy(desc(pollerRuns.startedAt))
       .limit(1);
     const row = rows[0];
-    const value: { etag?: string; lastModified?: string } = row
-      ? { etag: row.etag ?? undefined, lastModified: row.lastModified ?? undefined }
-      : {};
-    if (useMemoryCache) headerCache.set(sourceKey, value);
-    return value;
+    return { etag: row?.etag ?? undefined, lastModified: row?.lastModified ?? undefined };
   } catch {
-    if (useMemoryCache) headerCache.set(sourceKey, {});
     return {};
   }
 }
@@ -141,8 +126,7 @@ export async function fetchConditional(
   sourceKey: string,
   options: ConditionalFetchOptions = {},
 ): Promise<ConditionalFetchResult> {
-  const useMemoryCache = options.cacheHeaders === undefined;
-  const { etag, lastModified } = options.cacheHeaders ?? await loadCacheHeaders(sourceKey);
+  const { etag, lastModified } = options.cacheHeaders ?? await loadPersistedCacheHeaders(sourceKey);
   const maxRetries = options.maxRetries ?? 2;
   const timeoutMs = options.timeoutMs ?? 30_000;
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
@@ -171,14 +155,12 @@ export async function fetchConditional(
       }
 
       if (res.status === 304) {
-        const result: ConditionalFetchResult = {
+        return {
           status: 304,
           etag: res.headers.get("etag") ?? etag,
           lastModified: res.headers.get("last-modified") ?? lastModified,
           unchanged: true,
         };
-        if (useMemoryCache) headerCache.set(sourceKey, { etag: result.etag, lastModified: result.lastModified });
-        return result;
       }
 
       // Reject early on an over-cap Content-Length so we never start buffering
@@ -206,7 +188,7 @@ export async function fetchConditional(
       // soft skip by leaving body undefined.
       const text = res.ok ? await readCapped(res, sourceKey, maxBodyBytes) : null;
       const body = text ?? undefined;
-      const result: ConditionalFetchResult = {
+      return {
         status: res.status,
         body,
         etag: res.headers.get("etag") ?? undefined,
@@ -215,10 +197,6 @@ export async function fetchConditional(
         // res.ok with no body can only mean the read hit the cap.
         ...(res.ok && body === undefined ? { oversized: true } : {}),
       };
-      if (useMemoryCache && res.ok && body !== undefined) {
-        headerCache.set(sourceKey, { etag: result.etag, lastModified: result.lastModified });
-      }
-      return result;
     } catch (err) {
       lastError = err;
       if (attempt >= maxRetries) {

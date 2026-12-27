@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ReleaseLadder } from "@/components/release-ladder";
-import { MAX_VERSIONS, PAGE_BUDGET, RELEASE_NOTE_CHARS, extractVersion, groupByVersion, ladderView, noteLines, pageCost, type GroupView, type ReleaseRow } from "@/lib/release-ladder";
+import { extractVersion } from "@/lib/version";
+import { PAGE_BUDGET, RELEASE_NOTE_CHARS, groupByVersion, ladderView, noteLines, pageCost, type GroupView, type ReleaseRow } from "@/lib/release-ladder";
 
 const date = new Date("2026-12-01T12:00:00Z");
 let nextId = 1;
@@ -13,7 +14,9 @@ const row = (values: Partial<ReleaseRow>): ReleaseRow => ({
 });
 const SOURCES = ["npm_claude_code", "claude_code_changelog", "github_releases_claude_code"];
 const html = (groups: GroupView[]) => renderToStaticMarkup(createElement(ReleaseLadder, { provider: "claude", groups }));
-const view = (rows: ReleaseRow[], budget?: number) => ladderView(groupByVersion(rows).slice(0, MAX_VERSIONS), budget);
+/** More than three times a page: the budget holds for far more than one page asks of it. */
+const MANY = 50;
+const view = (rows: ReleaseRow[], budget?: number) => ladderView(groupByVersion(rows).slice(0, MANY), budget);
 /** What the page's query hands over for a note. */
 const fetched = (notes: string) => ({ bodyMd: Array.from(notes).slice(0, RELEASE_NOTE_CHARS).join(""), bodyCut: Array.from(notes).length > RELEASE_NOTE_CHARS });
 
@@ -321,6 +324,12 @@ test("release ladder: a version comes from the title, then the external id, and 
   assert.equal(v("1234567890.1.2"), null);
   assert.equal(v("0.1.2504301751"), null);                                         // a number too long is not cut to a shorter one
   assert.equal(v("0.1.250430175-beta.1"), "0.1.250430175-beta.1");
+  assert.deepEqual([v("1.0.0-rc-"), v("1.0.0--"), v("1.0.0- fixes"), v("1.0.0-rc.")], ["1.0.0-rc-", "1.0.0--", "1.0.0", "1.0.0-rc"]);
+});
+
+test("release ladder: test builds of one version stand in their order, the longer name above the one it begins with", () => {
+  const order = ["1.0.0", "1.0.0-rc.10", "1.0.0-rc.2", "1.0.0-rc", "1.0.0-beta.1.1", "1.0.0-beta.1", "1.0.0-beta", "1.0.0-2", "0.9.9"];
+  assert.deepEqual(groupByVersion([...order].sort().map((version) => row({ title: `v${version}` }))).map((group) => group.version), order);
 });
 
 test("release ladder: stored text is never markup, a link is a plain web address, and hostile notes are read quickly", () => {

@@ -49,7 +49,12 @@ try {
     assert.equal(response.status, 200, route);
     assert.doesNotMatch(await response.text(), /<h1[^>]*>Page not found<\/h1>/, route);
   }
-  for (const route of ["/rss.xml", "/claude/rss.xml", "/icon.svg"]) assert.equal((await request(route)).status, 200, route);
+  assert.equal((await request("/icon.svg")).status, 200);
+  // The feeds have an address, and without a database they say that they cannot be read.
+  for (const route of ["/rss.xml", "/claude/rss.xml"]) {
+    const response = await request(route);
+    assert.deepEqual([response.status, response.headers.get("cache-control")], [503, "no-store"], route);
+  }
   assert.ok(!logs.includes("NoFallbackError"), "Unknown routes attempted a nonexistent SSG fallback");
   console.log(`PASS: ${unknown.length} hard 404s, HEAD, ${articles.length} articles, feeds and metadata; no NoFallbackError. Isolated DB-free server only.`);
 } finally {

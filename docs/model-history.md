@@ -56,6 +56,12 @@ benchmark matcher also reads those IDs; see [benchmarks](benchmarks.md).
   shutdown is another model and gets its own entry.
 - `access`: who can use the model, when that is not everyone with an API account. A
   few words, shown on the model's page and on Compare; `note` may say more.
+- `aliasOf`: the provider's own page says that this ID only leads to another model,
+  which is on record itself ("An alias for …", or the same version behind both
+  IDs). Use it when the provider lists the ID as a row of its own; any other
+  second ID goes in `aliases`. Such an entry keeps its row and its page, is marked
+  "Alias of …", and is not counted as a model anywhere. An ID with a version of
+  its own, such as `chat-latest`, is a model and has no `aliasOf`.
 - `apiId`: the ID the API takes, when the catalog's ID is only the address of the
   provider's page. It is shown and copied in place of the catalog's.
 - `name`: only for a model the catalog does not have. Such an entry needs
@@ -69,18 +75,83 @@ Leave out what cannot be sourced. A catalog model without a recorded release
 shows the day it was first tracked; `UNDATED` in
 `scripts/model-history.test.ts` lists the known ones.
 
-Left out on purpose:
+Left out on purpose. The bold words are the ones `/history` shows: they are
+`LEFT_OUT` in `src/lib/model-timeline.ts`, and a test compares the two lists.
 
-- numbered or dated versions of a model already listed, except those recorded as
-  its aliases, and the Claude 1.x versions between
-  Claude 1 and Claude 2;
-- the smaller GPT-3 models (`ada`, `babbage`, `curie` and their text versions);
-- PaLM, Imagen, Veo and embedding models from before the catalog. DALL·E 2 and 3
-  and Gemini 2.5 Flash Image are included;
-- experimental Gemini IDs, except 2.0 Pro and 2.0 Flash Thinking;
-- Gemini Deep Think, Decision, Robotics, Lyria 3 and the Gemini 2.5 speech and
-  native-audio models;
-- models offered only to selected partners without a public page.
+- **dated copies, most previews and special set-ups of a model already listed**:
+  numbered or dated versions, except those recorded as aliases; previews that
+  became a stable model, which `note` describes, except the three Gemini previews
+  the catalog holds; the `-healthcare` and `-law` versions, `ft-o4-mini` and
+  `gemini-3.1-pro-preview-customtools`;
+- **IDs whose lab gives no release date, such as claude-1.3 and gpt-5-search-api**:
+  also Claude 1.1, 1.2 and Instant 1.1. A catalog model without a date is on
+  record, and `/history` names it below its list;
+- **the smaller sizes of GPT-3, Gemma and OpenAI’s first embedding models, and the
+  special versions of Gemma**: `ada`, `babbage`, `curie` and their text versions;
+  the largest size of each embedding family is included, one entry for a pair of
+  document and query models; CodeGemma, PaliGemma, MedGemma, EmbeddingGemma and
+  the other models built on Gemma;
+- **Google’s other models from before Gemini or outside its API, such as PaLM and
+  Imagen 2**: also `embedding-gecko-001`, Veo 1 and Gemini Deep Think. Imagen, Veo
+  and Lyria are included from the version that opened in the Gemini API;
+- **most experimental Gemini versions**: only 2.0 Pro and 2.0 Flash Thinking are
+  included, because neither became a stable model;
+- **agents, such as Google’s Deep Research**: also Antigravity. `o3-deep-research`
+  and `o4-mini-deep-research` are models of their own and are included;
+- **models made for a lab’s own apps, such as GPT-5.3-Codex-Spark**: also
+  `gpt-5-codex-mini`, which the API changelog never lists;
+- **research projects other than GPT-1 and GPT-2, such as the first DALL·E of
+  2021**: also CLIP and Jukebox. Open weights that OpenAI or Google released for
+  developers are included, with `access` saying so;
+- **models given only to selected partners without a public page**.
+
+A year without a release shows 0 on the page. No year does today: the only model
+of 2021 is Codex, which opened in a private beta that August.
+
+## Where it is drawn
+
+`/history` lists every dated model by day (`src/lib/model-timeline.ts`), with the
+performance score beside each model that has one.
+
+The home chart shows performance, not the number of releases. Its height is the
+Epoch Capabilities Index, the one benchmark that covers every current model and
+reaches back to 2023 (see [benchmarks.md](benchmarks.md)). `indexReleases` in
+`src/lib/benchmarks/identity.ts` finds the release each result is about, for Compare
+and the model pages too, and `src/lib/season.ts` draws it over 90 days
+(`/?span=days`), one year (`/`) and everything since 2023 (`/?span=all`):
+
+- A score belongs to one release. The versions of a model share its name, so the name
+  only says which entries come into question, and the day decides: the index's day is
+  the entry's own, or at most three days from it (the index often has the day of the
+  announcement), or it is the day inside the ID. A name that is itself the ID of an
+  entry means no other entry, also when that one is only planned. Only then does the
+  result get our day and page, and `/history` its score. Every other result stays in
+  the chart under the index's own name and day. `scripts/season.test.ts` holds the rule
+  for every pair in the saved index and names the results left without a page.
+- A model whose day has not come, or that was only announced, is known by its name on
+  any day the index gives it, also with an addition such as "(preview)", and never
+  raises a line.
+- A line is the best released model a lab had by then. It is level until the day a
+  better one comes out, goes straight up on that day and never falls. Every other
+  model is on `/history` only: with all of them the chart took longer to read than
+  its answer is worth.
+- A few names stand in the drawing: the models that took the lead by the largest
+  steps. Today's best of each lab is named beside it, or below it on a phone.
+- The page states scores, not winners, and says that a few points apart is no clear
+  lead: the published intervals overlap there.
+- When the last check of the scores failed or is overdue, the chart and `/history` say
+  when they were last checked (`scoresNote`). Without scores, models or lineups
+  there is no chart, and `/history` explains only the marks it shows.
+
+- A model that was only announced is listed as such and never counted. Neither is
+  an entry with `aliasOf`. `counts()` is the one rule for every total, bar
+  and ring.
+- A date with only a month stands at the end of that month, because only then is
+  the model certain to be out, and the page says that the day was not published.
+- The named rings are the first model of every new number of a lab ("GPT-4",
+  "Claude 3") and today's flagships. A rule finds them in the names; there is no
+  list to maintain.
+- A model without a date is named at the end of `/history`, not placed.
 
 ## Changing it
 
@@ -100,3 +171,16 @@ Left out on purpose:
 Release dates of new lineup models arrive by themselves. A newly announced
 deprecation does not: nothing polls the deprecation pages, so it shows only after
 an edit here.
+
+## Days of old tool versions
+
+`content/release-dates/claude-code.json` holds the publishing day of 396 Claude Code versions from before May 2026, read
+once from npm. The changelog of Claude Code states no dates, and this tracker began in April 2026, so without the list
+those versions would carry the day the tracker first saw them. `withReleaseDates` in `src/lib/release-dates.ts` fills
+the day in when a page or a feed is read. Nothing is written to the database, and a day that a source states always
+comes first. A version without any stated day stands under the first day that any of its rows was seen, and is shown as "date
+not stated". Newer versions need no entry: their npm rows arrive with a date.
+
+The same function gives a release one day everywhere: the first that any of its rows states. The home page, the pages of
+a provider and the feeds all read their rows through `src/lib/updates-read.ts`, which hands it every row of a release,
+also one that the list itself does not reach.

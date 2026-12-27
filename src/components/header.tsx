@@ -30,7 +30,9 @@ export interface HeaderProps {
 
 export function Header({ contentAvailability }: HeaderProps = {}) {
   const pathname = usePathname() ?? "/";
-  const provider = providerFromPathname(pathname);
+  // The page for a wrong address is made once for all of them, without the lab that such an address may name.
+  const [lost] = useState(() => (typeof document !== "undefined" && document.querySelector(".lost") ? pathname : null));
+  const provider = pathname === lost ? undefined : providerFromPathname(pathname);
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -48,7 +50,7 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
     setOpen(false);
   }, [pathname]);
   useEffect(() => {
-    const media = window.matchMedia("(min-width: 1024px)");
+    const media = window.matchMedia("(min-width: 64rem)");
     const closeOnDesktop = () => {
       if (media.matches) setOpen(false);
     };
@@ -140,6 +142,7 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
             Models
           </Link>
           <Link href="/compare" aria-current={pathname === "/compare" ? "page" : undefined} className={clsx("overview-link", pathname === "/compare" && "is-current")}>Compare</Link>
+          <Link href="/history" aria-current={pathname === "/history" ? "page" : undefined} className={clsx("overview-link", pathname === "/history" && "is-current")}>History</Link>
           {providerLinks()}
         </div>
         <Link
@@ -161,6 +164,8 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
         >
           <Menu size={22} aria-hidden />
         </button>
+        {/* Without JavaScript this link stands in for the button: the same menu then opens in the page. */}
+        <a href="#mobile-nav" className="icon-button" aria-label="Open menu"><Menu size={22} aria-hidden /></a>
       </div>
       {provider ? (
         <div className="hidden border-t border-[var(--color-border)] lg:block">
@@ -220,6 +225,7 @@ export function Header({ contentAvailability }: HeaderProps = {}) {
             Models
           </Link>
           <Link href="/compare" onClick={() => setOpen(false)} aria-current={pathname === "/compare" ? "page" : undefined} className="mobile-overview">Compare models</Link>
+          <Link href="/history" onClick={() => setOpen(false)} aria-current={pathname === "/history" ? "page" : undefined} className="mobile-overview">Every model by date</Link>
           {providerLinks(true)}
           <p className="mb-2 mt-6 text-ui-sm text-[var(--color-text-muted)]">
             Explore {getProviderMeta(linkProvider).label}

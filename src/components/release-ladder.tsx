@@ -16,8 +16,8 @@ export function ReleaseLadder({ provider, groups }: { provider: Provider; groups
       {groups.map((group) => (
         <li key={group.version} className="release">
           <div className="release-version">
-            <h2>{group.version}</h2>
-            <RelativeTime date={group.date} withAbsolute />
+            <h2>{group.version.split("-")[0]}{group.version.includes("-") && <small>{group.version.slice(group.version.indexOf("-"))}</small>}</h2>
+            {group.date ? <RelativeTime date={group.date} withAbsolute /> : <span className="release-undated">date not stated</span>}
           </div>
           <div className="release-notes">
             {[...group.entries].sort((a, b) => Number(b.lines.length > 0) - Number(a.lines.length > 0)).map((entry) => (

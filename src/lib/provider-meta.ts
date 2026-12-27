@@ -28,6 +28,8 @@ export interface ProviderMeta {
   releaseSources: readonly string[];
   /** Source key for the status snapshot + incident history. */
   statusSource: string;
+  /** Minutes between two checks of that source, for the status page: its tier in the source registry. */
+  statusMinutes: 10 | 30;
   /** Source key for the recent-news strip on the provider home. */
   newsSource: string;
   /**
@@ -61,6 +63,7 @@ export const PROVIDER_META: Record<Provider, ProviderMeta> = {
       "github_releases_claude_code",
     ],
     statusSource: "anthropic_status",
+    statusMinutes: 10,
     newsSource: "anthropic_news",
     modelsSource: "anthropic_models",
     cliVersionSource: "npm_claude_code",
@@ -84,6 +87,7 @@ export const PROVIDER_META: Record<Provider, ProviderMeta> = {
     markVar: "var(--provider-mark-openai)",
     releaseSources: ["openai_codex_npm", "openai_codex_releases"],
     statusSource: "openai_status",
+    statusMinutes: 10,
     newsSource: "openai_news",
     modelsSource: "openai_models",
     cliVersionSource: "openai_codex_npm",
@@ -108,6 +112,7 @@ export const PROVIDER_META: Record<Provider, ProviderMeta> = {
       "gemini_cli_changelog",
     ],
     statusSource: "gemini_status",
+    statusMinutes: 30,
     newsSource: "gemini_news",
     modelsSource: "gemini_models",
     cliVersionSource: "gemini_cli_npm",

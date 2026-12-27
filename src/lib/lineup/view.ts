@@ -96,10 +96,10 @@ const modalities = (list: FieldValues["inputs"]) => capitalize(list.map((m) => M
 const CONTEXT_KIND: Record<FieldValues["context"]["kind"], string> = { context: "", total: " · total context", input: " · input limit", shared: " · shared by input and output" };
 const STATUS: Record<FieldValues["availability"]["status"], string> = { active: "Available", preview: "Preview", deprecated: "Deprecated" };
 
-/** The rates in effect on `asOf` (YYYY-MM-DD) under the published schedule. */
-export function ratesOn(pricing: FieldValues["pricing"], asOf: string): { input: number; output: number } {
-  const change = pricing.changes.filter((c) => c.effectiveAt <= asOf).at(-1);
-  return change ? { input: change.input, output: change.output } : { input: pricing.input, output: pricing.output };
+/** The rates in effect on `asOf` (YYYY-MM-DD) under the published schedule. A change that states no cached price has none: the earlier one is not carried over. */
+export function ratesOn(pricing: FieldValues["pricing"], asOf: string): { input: number; output: number; cachedInput?: number } {
+  const { input, output, cachedInput } = pricing.changes.filter((c) => c.effectiveAt <= asOf).at(-1) ?? pricing;
+  return { input, output, ...(cachedInput !== undefined && { cachedInput }) };
 }
 /** Long-context pricing as published: dollars stay dollars, multipliers stay multipliers. */
 export function longContextText(lc: NonNullable<FieldValues["pricing"]["longContext"]>): string {
@@ -249,6 +249,10 @@ export function listRow(m: ModelView): ListRow {
 export function lineupModels(view: readonly ProviderView[] | null): ModelView[] {
   return (view ?? []).flatMap((p) => (p.flagship ? [p.flagship, ...p.others] : []));
 }
+
+/** The release days the lineups state, by model ID. They win over the recorded ones. */
+export const statedReleases = (view: readonly ProviderView[] | null): Map<string, string> =>
+  new Map(lineupModels(view).flatMap(({ id, values }) => (values.availability?.releasedOn ? [[id, values.availability.releasedOn] as const] : [])));
 
 /** One model's page, also for a model its provider no longer lists. */
 export function profileView(data: ModelPageData, asOf: string): ProfileView {

@@ -5,6 +5,8 @@ import { getLineup } from "@/lib/lineup/read";
 import { lineupModels, lineupView, type ProviderView } from "@/lib/lineup/view";
 import { LABS, readModelDirectory, type DirectoryEntry } from "@/lib/model-directory";
 import { absentModels, historyFor, lifecycle } from "@/lib/model-history";
+import { releasable } from "@/lib/model-timeline";
+import { knownTimeline } from "@/lib/model-timeline-read";
 import { comparison, coverage, resultsByModel, type ComparedModel } from "./compare";
 import type { BenchmarkRow } from "./feeds";
 import { getBenchmarkData } from "./read";
@@ -37,7 +39,7 @@ export function trackedModels(directory: readonly DirectoryEntry[] | null, lineu
   if (directory) for (const entry of absentModels([...tracked.values()])) tracked.set(entry.id, { id: entry.id, name: entry.name, provider: entry.provider, firstSeenAt: "" });
   const models = [...tracked.values()];
   const ended = (model: DirectoryEntry) => { const entry = historyFor(model.id, model.provider); return !!entry && !lifecycle(entry, asOf).available; };
-  const byModel = resultsByModel(rows, models.map((m) => ({ id: m.id, name: m.name, aliases: otherIds(m) })));
+  const byModel = resultsByModel(rows, models.map((m) => ({ id: m.id, name: m.name, aliases: otherIds(m) })), releasable(knownTimeline(directory ?? [], lineup, asOf)));
   const flagships = listed.filter((m) => m.flagship);
   const picks = new Set(flagships.map((m) => m.id));
   const options: PickerOption[] = distinctNames(models).map((m) => ({ id: m.id, name: m.name, provider: m.provider, lab: LABS[m.provider], aliases: otherIds(m), ...coverage(m.id, byModel), pick: picks.has(m.id), ended: !picks.has(m.id) && ended(m) }));

@@ -13,6 +13,9 @@ try {
     bundle: true,
     platform: 'node',
     format: 'cjs',
+    jsx: 'automatic',
+    loader: { '.css': 'empty' },
+    logLevel: 'error',
     plugins: [{
       name: 'isolated-database',
       setup(context) {

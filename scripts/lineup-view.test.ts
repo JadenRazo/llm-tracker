@@ -188,7 +188,7 @@ test("the view code and the pages name no model, family or ID prefix", () => {
   }
   // Provider names may appear (labels, metadata); their model names, families and ID prefixes may not.
   for (const brand of ["Claude", "Gemini"]) names.delete(brand);
-  const files = ["src/lib/lineup/view.ts", "src/components/lineup/field-text.tsx", "src/lib/lineup/board.ts", "src/components/board/price-board.tsx", "src/components/lineup/model-comparison.tsx", "src/components/lineup/source-note.tsx", "src/components/lineup/task-guide.tsx",
+  const files = ["src/lib/lineup/view.ts", "src/components/lineup/field-text.tsx", "src/lib/lineup/board.ts", "src/components/board/price-board.tsx", "src/components/board/job-board.tsx", "src/lib/task-cost.ts", "src/components/lineup/model-comparison.tsx", "src/components/lineup/source-note.tsx", "src/components/lineup/task-guide.tsx",
     "src/app/page.tsx", "src/app/compare/page.tsx", "src/app/models/[model]/page.tsx", "src/lib/benchmarks/view.ts", "src/components/benchmarks/model-benchmarks.tsx"];
   assert.ok(names.has("Zephyr") && names.has("Nova") && names.has("Xenon") && names.has("Carbon"));
   for (const file of files) {
@@ -352,9 +352,9 @@ function withLowerTier(provider: Provider, docs: Docs) {
   return { docs: { ...docs, ...added }, edit };
 }
 const html = (view: ProviderView[]) => renderToStaticMarkup(createElement(PriceBoard, { labs: boardLabs(view, asOf), names: LABS, day: {} }));
-const rowsOf = (markup: string) => [...markup.matchAll(/<li class="board-row"[^>]* data-model-id="([^"]+)" data-flagship="false">/g)].map((m) => m[1]);
+const rowsOf = (markup: string) => [...markup.matchAll(/<tr class="board-row"[^>]* data-model-id="([^"]+)" data-flagship="false">/g)].map((m) => m[1]);
 /** The one row of a model, to look at it apart from the others. */
-const rowOf = (markup: string, id: string) => { const row = markup.match(new RegExp(`<li class="board-row[^>]* data-model-id="${id.replace(/\./g, "\\.")}".*?</li>`, "s")); assert.ok(row, id); return row[0]; };
+const rowOf = (markup: string, id: string) => { const row = markup.match(new RegExp(`<tr class="board-row[^>]* data-model-id="${id.replace(/\./g, "\\.")}".*?</tr>`, "s")); assert.ok(row, id); return row[0]; };
 
 for (const provider of PROVIDER_LIST) {
   const c = CASES[provider];
@@ -366,9 +366,9 @@ for (const provider of PROVIDER_LIST) {
     const markup = html(view);
     const order = [...lineup.entries].sort((a, b) => a.model.position - b.model.position).map((e) => e.model.id);
     assert.equal(markup.match(/data-flagship="true"/g)!.length, 1);
-    assert.match(markup, new RegExp(`<li class="board-row is-flagship"[^>]* data-model-id="${p.flagship!.id}" data-flagship="true">`));
+    assert.match(markup, new RegExp(`<tr class="board-row is-flagship"[^>]* data-model-id="${p.flagship!.id}" data-flagship="true">`));
     assert.deepEqual([p.flagship!.id, ...rowsOf(markup)], order);
-    assert.match(markup, new RegExp(`<li class="board-lab" style="[^"]*" data-lineup-provider="${provider}" data-lineup-checked-at="${t1}"`));
+    assert.match(markup, new RegExp(`<tbody style="[^"]*" data-lineup-provider="${provider}" data-lineup-checked-at="${t1}"`));
     for (const m of p.others) {
       assert.ok(rowOf(markup, m.id).includes(`<a href="/models/${m.id}">${m.name}</a>`), m.id);
       const row = listRow(m);
@@ -408,9 +408,9 @@ for (const provider of PROVIDER_LIST) {
     const row = listRow(m);
     assert.deepEqual([row.price.parts, row.price.title, row.context.text, row.context.title], [null, PENDING_TEXT, PENDING_TEXT, PENDING_TEXT]);
     const markup = rowOf(html(view), m.id);
-    assert.ok(markup.includes(`<p class="board-price" data-field-state="pending" title="${PENDING_TEXT}"><span class="board-pending">${PENDING_TEXT}</span></p>`), markup);
-    assert.ok(markup.includes(`<p class="board-context" data-field-state="pending" title="${PENDING_TEXT}"><span class="board-label">Context </span>${PENDING_TEXT}</p>`), markup);
-    assert.ok(!markup.includes("board-mark"), "no mark on the price line without a price");
+    assert.ok(markup.includes(`<td class="board-price board-pending" colSpan="2" data-field-state="pending" title="${PENDING_TEXT}">${PENDING_TEXT}</td>`), markup);
+    assert.ok(markup.includes(`<td class="board-context" data-field-state="pending" title="${PENDING_TEXT}">${PENDING_TEXT}</td>`), markup);
+    assert.ok(!markup.includes("tokens at once"), "no size under the name without one");
     assert.ok(!markup.includes("$"), "no price on a pending row");
     assert.ok(!markup.includes("Pricing section missing"));
   });
@@ -436,11 +436,11 @@ test("home list: a provider with only a flagship shows one row; an unavailable p
   const view = lineupView([base, { provider: "openai", entries: [], discoveredAt: t1, error: "Lineup document lists no generally available text model" }], asOf)!;
   assert.equal(view[0].others.length, 0);
   const markup = html(view);
-  assert.deepEqual([rowsOf(markup), markup.match(/class="board-row/g)!.length], [[], 2]); // the row and the list around it
-  assert.match(markup, /data-lineup-provider="openai" data-lineup-checked-at="2026-12-12T01:00:00\.000Z">(?!<h3>)/);
+  assert.deepEqual([rowsOf(markup), markup.match(/class="board-row/g)!.length], [[], 1]);
+  assert.match(markup, /data-lineup-provider="openai" data-lineup-checked-at="2026-12-12T01:00:00\.000Z"><tr class="board-lab"><th scope="rowgroup" colSpan="4">(?!<span class="provider-dot")/);
   assert.ok(markup.includes(`The ${LABS.openai} lineup`));
   // Never discovered: no time is claimed.
-  assert.match(markup, /data-lineup-provider="gemini">(?!<h3>)/);
+  assert.match(markup, /data-lineup-provider="gemini"><tr class="board-lab"><th scope="rowgroup" colSpan="4">(?!<span class="provider-dot")/);
   assert.equal(markup.match(/class="board-lab"/g)!.length, 3);
 });
 
@@ -450,10 +450,10 @@ test("home list: a kept price shows the value with the kept caveat; text from th
   const view = lineupView([{ ...base, entries: [first, second] }], asOf)!;
   const m = view[0].others[0];
   const markup = rowOf(html(view), m.id);
-  assert.ok(markup.includes('<p class="board-price" data-field-state="kept" title="$2 input / $10 output per 1M tokens · verified 3 Dec 2026 · The latest check could not confirm it.">'), markup);
-  assert.ok(markup.includes('<span class="field-caveat">Last verified 3 Dec 2026. The latest check could not confirm it.</span></p>'));
+  assert.ok(markup.includes('<td class="board-price" data-field-state="kept" title="$2 input / $10 output per 1M tokens · verified 3 Dec 2026 · The latest check could not confirm it.">'), markup);
+  assert.ok(markup.includes('<span class="field-caveat">Last verified 3 Dec 2026. The latest check could not confirm it.</span></td>'));
   assert.ok(markup.includes(`>${long}</a>`));
-  assert.ok(markup.includes('<p title="&lt;b&gt;Not markup&lt;/b&gt; &amp; a very long'));
+  assert.ok(markup.includes('<p class="board-tagline" title="&lt;b&gt;Not markup&lt;/b&gt; &amp; a very long'));
   assert.ok(!markup.includes("<b>"));
 });
 

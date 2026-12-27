@@ -107,6 +107,16 @@ The rules are in `src/lib/lineup/rules.ts`.
   last verified value with that value's own date. The error is recorded per
   field. No price is ever computed, converted or inferred. A stored value that
   no longer passes the field's sanity bounds is shown as pending.
+- **Cached price rule.** `pricing.cachedInput` is the price of text the model
+  reads again from the cache, as the page states it: not the price of writing
+  to the cache or of storing. It is the one part of a price that is optional.
+  When the page does not state it, states it in a form the adapter does not
+  read, states it twice, or contradicts itself (two pages, a sentence and a
+  table), the field is absent and the rest of the price stays verified. It is
+  never worked out from a percentage and never kept from an earlier reading.
+  A long-context value stands in `longContext`, in dollars or as a multiplier
+  like the input price beside it. A dated price change carries its own cached
+  price or none. Values stored before 26 December 2026 do not have the field.
 - **Keep-last rule.** A lineup document that cannot be read, or reads as
   empty, never clears the published lineup. The error is recorded and the
   previous lineup stays. Profiles are never deleted, so the page of a model
@@ -219,6 +229,11 @@ workflow from the Actions tab.
    - new wording in a pricing note: add a reviewed template for exactly that
      sentence. Do not loosen a pattern so that unknown wording passes. A note
      the code does not recognize must keep failing the pricing field;
+   - a cached price that went missing: nothing fails and no alert opens,
+     because it is optional. "What does it cost?" then counts text that is
+     read again at a tenth of the input price (`assumesReread` in
+     `src/lib/task-cost.ts` is true). To look for it, compare the stored
+     `pricing.cachedInput` with the page;
    - new lifecycle or access wording: it must resolve to "unknown" (held) or
      to the stated status, never to "generally available".
 5. Run `npm run test:lineup`, open a PR, merge when CI passes. The deploy

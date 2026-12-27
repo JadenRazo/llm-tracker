@@ -1,61 +1,83 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
-import { getProviderMeta, getProviderStyle } from "@/lib/provider-meta";
-import { COMPACT, SEASON_DAYS, WIDE, seasonPlot, type PlotSize, type Season } from "@/lib/season";
+import { ArrowRight } from "lucide-react";
+import { getProviderStyle } from "@/lib/provider-meta";
+import { COMPACT, SEASON_DAYS, SPANS, WIDE, growsAt, seasonDays, seasonPlot, spanHref, type Mark, type PlotSize, type Season, type SpanKey } from "@/lib/season";
 import { SeasonTime } from "./season-time";
+import { SpanName } from "./span-name";
 import "./season.css";
 
-const LEAF = "M0 0C2.5-4.6 9-5.6 14 0 9 2.6 3.4 2.8 0 0Z";
-const at = (t: number) => ({ "--at": t }) as CSSProperties;
+/** Where a mark stands on the ground, and when the growing stems reach it. */
+const at = (t: number) => ({ "--at": t, "--when": growsAt(t) }) as CSSProperties;
+const day = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
-/** One drawing. Its stems and leaves follow --t, the share of the season that has passed. */
-function Drawing({ season, size, name }: { season: Season; size: PlotSize; name: "wide" | "compact" }) {
-  const plot = seasonPlot(season, size), box = `0 0 ${plot.width} ${plot.height}`;
-  const share = (x: number) => `${(x / plot.width) * 100}%`;
+/** The scores begin with GPT-4. */
+const SPAN_NAMES: Record<SpanKey, string> = { days: `${SEASON_DAYS} days`, year: "1 year", all: "Since 2023" };
+
+/** The time span is part of the address, so each choice is a link that works without JavaScript. */
+export function SeasonSpans({ span }: { span: SpanKey }) {
   return (
-    <div className={`season-plot is-${name}`} style={{ "--x0": share(plot.left), "--x1": share(plot.right), aspectRatio: `${plot.width} / ${plot.height}` } as CSSProperties}>
-      <div className="season-stems">
-        <svg viewBox={box} aria-hidden="true">
-          {plot.stems.map((stem) => <path key={stem.provider} d={stem.path} style={getProviderStyle(stem.provider)} />)}
-        </svg>
-      </div>
+    <nav className="season-spans" aria-label="Time span of the chart">
+      {SPANS.map((key) => <Link key={key} href={spanHref(key)} scroll={false} prefetch={false} aria-current={key === span ? "true" : undefined}><SpanName>{SPAN_NAMES[key]}</SpanName></Link>)}
+    </nav>
+  );
+}
+
+/** What a pointer resting on a mark is told. */
+const told = (mark: Mark) => [mark.name, `${Math.round(mark.score)}${mark.low !== null && mark.high !== null ? `, likely ${Math.round(mark.low)} to ${Math.round(mark.high)}` : ""}`, day.format(new Date(`${mark.on}T00:00:00Z`))].join("|");
+
+/** One drawing. --t is the share of the season that has passed: the cover on the stems follows it, and so does every mark once it is set by hand. */
+function Drawing({ season, size, name }: { season: Season; size: PlotSize; name: "wide" | "compact" }) {
+  const plot = seasonPlot(season, size), box = `0 0 ${plot.width} ${plot.height}`, dot = season.span === "all" ? 3 : 4;
+  const share = (x: number) => `${(x / plot.width) * 100}%`, top = (y: number) => `${(y / plot.height) * 100}%`;
+  return (
+    <div className={`season-plot is-${name}`} data-season-plot style={{ "--x0": share(plot.left), "--x1": share(plot.right), aspectRatio: `${plot.width} / ${plot.height}` } as CSSProperties}>
+      <svg viewBox={box} className="season-stems" aria-hidden="true">
+        {plot.stems.map((stem) => <path key={stem.provider} d={stem.path} style={getProviderStyle(stem.provider)} />)}
+      </svg>
+      <div className="season-ahead" aria-hidden="true"><div className="season-cover" /></div>
+      <ol className="season-levels" aria-hidden="true">{plot.levels.map((level) => <li key={level.label} style={{ top: top(level.y) }}><span>{level.label}</span></li>)}</ol>
       <svg viewBox={box} className="season-parts" aria-hidden="true">
         {plot.stems.map((stem) => (
           <g key={stem.provider} style={getProviderStyle(stem.provider)}>
-            {stem.leaves.map((leaf, i) => <g key={i} transform={`translate(${leaf.x} ${leaf.y}) rotate(${leaf.turn})`}><path className="season-leaf" d={LEAF} style={at(leaf.at)} /></g>)}
-            {stem.buds.map((bud) => (
-              <g key={bud.id} transform={`translate(${bud.x} ${bud.y})`}>
-                {bud.label && Math.abs(bud.label.y - bud.y) >= 20 && <path className="season-lead" d={`M0 ${bud.label.above ? -9 : 9}L${bud.label.x - bud.x > 30 ? 12 : bud.label.x - bud.x < -30 ? -12 : 0} ${bud.label.y - bud.y + (bud.label.above ? 9 : -10)}`} style={at(bud.at)} />}
-                <circle className="season-bud" r={bud.flagship ? 6.5 : 4.5} style={at(bud.at)} />
+            {stem.marks.map((mark) => (
+              <g key={mark.key} transform={`translate(${mark.x} ${mark.y})`} data-tip={told(mark)}>
+                <circle className={mark.best ? "season-bud is-best" : "season-bud"} r={mark.best ? 6 : dot} style={at(mark.at)} />
+                <circle className="season-reach" r="11" />
               </g>
             ))}
           </g>
         ))}
-        {plot.stems.flatMap((stem) => stem.buds).map((bud) => bud.label && <text key={bud.id} className={bud.flagship ? "is-flagship" : undefined} x={bud.label.x} y={bud.label.y + 4} style={at(bud.at)}>{bud.name}</text>)}
+        {plot.stems.flatMap((stem) => stem.marks).map((mark) => mark.label && <text key={mark.key} x={mark.label.x} y={mark.label.y + 4} textAnchor={mark.label.anchor} style={at(mark.at)}>{mark.name}</text>)}
       </svg>
-      <ul className="season-ends">
+      {name === "wide" && <ul className="season-ends">
         {plot.stems.map((stem) => (
-          <li key={stem.provider} style={{ ...getProviderStyle(stem.provider), top: `${(stem.labelY / plot.height) * 100}%` }}>
-            <Link href={`/${stem.provider}/releases`}>
-              <span className="season-tool"><span className="provider-dot" aria-hidden />{name === "wide" ? stem.tool : getProviderMeta(stem.provider).label}</span>
-              <span className="season-count"><b data-season-count={stem.provider}>{stem.count}</b>{name === "wide" ? " releases" : ""}</span>
+          <li key={stem.provider} style={{ ...getProviderStyle(stem.provider), top: top(stem.labelY) }}>
+            <Link href={`/history?lab=${stem.provider}`} prefetch={false}>
+              <span className="season-tool"><span className="provider-dot" aria-hidden />{stem.label} <b data-season-score={stem.provider}>{stem.best ? Math.round(stem.best.score) : ""}</b></span>
+              <span className="season-best" data-season-best={stem.provider}>{stem.best?.name}</span>
             </Link>
           </li>
         ))}
-      </ul>
-      <ol className="season-months" aria-hidden="true">{plot.months.map((month) => <li key={month.label} style={{ left: share(month.x) }}>{month.label}</li>)}</ol>
+      </ul>}
+      <p className="season-tip" aria-hidden="true" hidden><b /><span /><span /></p>
+      <ol className="season-months" aria-hidden="true">{plot.ticks.map((tick) => <li key={tick.label} className={tick.x - plot.left < 4 ? "is-first" : undefined} style={{ left: share(tick.x) }}>{tick.label}</li>)}</ol>
     </div>
   );
 }
 
-export function SeasonChart({ season }: { season: Season }) {
-  const releases = season.labs.reduce((sum, lab) => sum + lab.releases.length, 0), launches = season.labs.reduce((sum, lab) => sum + lab.launches.length, 0);
+export function SeasonChart({ season, note }: { season: Season; note: string | null }) {
   return (
-    <figure className="season" data-season>
+    // A new span is a new drawing: it grows again from its own start.
+    <figure key={season.span} className={`season is-${season.span}`} data-season style={{ "--days": season.days } as CSSProperties} aria-label="Performance of the best model of each lab over time">
+      <p className="season-scale">Performance <span>higher is better</span></p>
       <Drawing season={season} size={WIDE} name="wide" />
       <Drawing season={season} size={COMPACT} name="compact" />
-      <SeasonTime season={season} rest={`${releases} stable releases and ${launches} new models in ${SEASON_DAYS} days.`} />
-      <figcaption>Each leaf is a stable release of the lab’s coding tool, each ring a model of its current lineup. A stem rises by one for every release.</figcaption>
+      <SeasonTime season={seasonDays(season)} />
+      <figcaption>
+        <p>The best model each lab has released, by the <a href="https://epoch.ai/eci" target="_blank" rel="noopener noreferrer">Epoch Capabilities Index</a> of Epoch AI (CC BY 4.0). A few points apart is no clear lead.{note && <strong> {note}</strong>}</p>
+        <Link href="/history" prefetch={false}>Every model by date <ArrowRight size={16} aria-hidden /></Link>
+      </figcaption>
     </figure>
   );
 }

@@ -3,12 +3,18 @@
 // last good snapshot stays in place.
 
 import { z } from "zod";
+import { realDay } from "@/lib/real-day";
+import { webLink } from "@/lib/web-link";
 import { parseCsv, unzipFiles } from "./archive";
-import { isBenchmarkKey, type BenchmarkKey } from "./registry";
+import { benchmark as definition, isBenchmarkKey, type BenchmarkKey, type BenchmarkUnit } from "./registry";
 
 /** Reasoning-effort names the tracked labs and evaluators use. A closed list. */
 export const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
+
+/** The scores that can be real, by unit and as stored. A feed with any other fails as a whole; a stored row with one is refused. */
+const RANGE: Record<BenchmarkUnit, readonly [min: number, max: number]> = { percent: [0, 100], index: [0, 1000], usd: [-1e6, 1e7] };
+const inRange = (benchmark: BenchmarkKey, score: number) => { const [min, max] = RANGE[definition(benchmark).unit]; return score >= min && score <= max; };
 
 export const benchmarkRowSchema = z.object({
   benchmark: z.string().refine(isBenchmarkKey),
@@ -30,12 +36,12 @@ export const benchmarkRowSchema = z.object({
    */
   interval: z.enum(["ci90", "ci95", "range", "margin"]).nullable(),
   organization: z.string().max(120),
-  /** Model release date as the feed gives it (YYYY-MM-DD), when it does. */
-  released: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  /** Model release date as the feed gives it (YYYY-MM-DD), when it does. An impossible one is refused, also in a row stored before: the score stands without it. */
+  released: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(realDay).nullable().catch(null),
   note: z.string().max(300).nullable(),
   /** Page where this row can be checked. */
-  url: z.string().url().nullable(),
-}).strict();
+  url: z.string().url().refine(webLink).nullable(),
+}).strict().refine(({ benchmark, score }) => !isBenchmarkKey(benchmark) || inRange(benchmark, score), "score out of range");
 export type BenchmarkRow = z.infer<typeof benchmarkRowSchema> & { benchmark: BenchmarkKey };
 
 const TRACKED_LABS = /\b(?:OpenAI|Anthropic|Google)\b/;
@@ -51,7 +57,7 @@ function number(raw: string | undefined, what: string): number {
   return value;
 }
 const optional = (raw: string | undefined): number | null => (raw === undefined || raw.trim() === "" || !Number.isFinite(Number(raw)) ? null : Number(raw));
-const date = (raw: string | undefined): string | null => (raw && /^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : null);
+const date = (raw = ""): string | null => (/^\d{4}-\d{2}-\d{2}/.test(raw) && realDay(raw.slice(0, 10)) ? raw.slice(0, 10) : null);
 
 /**
  * Epoch writes `<model>_<effort>`, `<model>_unknown`, or `<model>_64K` for a
@@ -70,7 +76,6 @@ interface EpochFile {
   score: string;
   /** Multiply the published score by this to store it (fractions become percent). */
   scale: number;
-  min: number; max: number;
   /** Minimum rows expected; fewer means the file changed shape. */
   floor: number;
   /**
@@ -88,12 +93,12 @@ interface EpochFile {
 }
 const EPOCH_PAGE = "https://epoch.ai/benchmarks";
 export const EPOCH_FILES: Record<string, EpochFile> = {
-  "frontierswe_external.csv": { benchmark: "frontierswe", score: "Score", scale: 100, min: 0, max: 100, floor: 10, range: { low: "Worst@5", high: "Best@5" }, harness: "Harness", url: `${EPOCH_PAGE}/frontierswe` },
-  "apex_agents_external.csv": { benchmark: "apex_agents", score: "Pass@1 score", scale: 100, min: 0, max: 100, floor: 20, margin: { column: "Pass@1 Standard Error", scale: 1 }, url: `${EPOCH_PAGE}/apex-agents` },
-  "critpt_v2_external.csv": { benchmark: "critpt", score: "Accuracy", scale: 100, min: 0, max: 100, floor: 50, url: `${EPOCH_PAGE}/critpt-v2` },
-  "vending_bench_2_external.csv": { benchmark: "vending_bench_2", score: "Score", scale: 1, min: -1e6, max: 1e7, floor: 20, url: `${EPOCH_PAGE}/vending-bench-2` },
-  "gpqa_diamond.csv": { benchmark: "gpqa_diamond", score: "Best score (across scorers)", scale: 100, min: 0, max: 100, floor: 50, proportion: { trials: 198, stderr: "stderr" }, url: `${EPOCH_PAGE}/gpqa-diamond` },
-  "frontiermath_erdos.csv": { benchmark: "frontiermath_erdos", score: "mean_score", scale: 100, min: 0, max: 100, floor: 5, proportion: { trials: 68, stderr: "stderr" }, url: `${EPOCH_PAGE}/frontiermath-erdos` },
+  "frontierswe_external.csv": { benchmark: "frontierswe", score: "Score", scale: 100, floor: 10, range: { low: "Worst@5", high: "Best@5" }, harness: "Harness", url: `${EPOCH_PAGE}/frontierswe` },
+  "apex_agents_external.csv": { benchmark: "apex_agents", score: "Pass@1 score", scale: 100, floor: 20, margin: { column: "Pass@1 Standard Error", scale: 1 }, url: `${EPOCH_PAGE}/apex-agents` },
+  "critpt_v2_external.csv": { benchmark: "critpt", score: "Accuracy", scale: 100, floor: 50, url: `${EPOCH_PAGE}/critpt-v2` },
+  "vending_bench_2_external.csv": { benchmark: "vending_bench_2", score: "Score", scale: 1, floor: 20, url: `${EPOCH_PAGE}/vending-bench-2` },
+  "gpqa_diamond.csv": { benchmark: "gpqa_diamond", score: "Best score (across scorers)", scale: 100, floor: 50, proportion: { trials: 198, stderr: "stderr" }, url: `${EPOCH_PAGE}/gpqa-diamond` },
+  "frontiermath_erdos.csv": { benchmark: "frontiermath_erdos", score: "mean_score", scale: 100, floor: 5, proportion: { trials: 68, stderr: "stderr" }, url: `${EPOCH_PAGE}/frontiermath-erdos` },
 };
 const ECI_FILE = "epoch_capabilities_index/eci_scores.csv";
 /** States the confidence level of the interval columns in the scores file. */
@@ -110,7 +115,7 @@ export function wilsonInterval(fraction: number, trials: number): { low: number;
 
 function need(row: Record<string, string>, column: string, file: string): string {
   if (!(column in row)) throw new Error(`${file} has no "${column}" column`);
-  return row[column];
+  return row[column].trim();
 }
 
 /** Rows for the tracked labs from Epoch AI's benchmark archive. */
@@ -131,10 +136,13 @@ export function parseEpochArchive(archive: Uint8Array): BenchmarkRow[] {
     if (!TRACKED_LABS.test(organization)) continue;
     const label = need(row, "Model", ECI_FILE), score = number(need(row, "eci", ECI_FILE), `${ECI_FILE} eci for ${label}`);
     const low = optional(need(row, "eci_ci_low", ECI_FILE)), high = optional(need(row, "eci_ci_high", ECI_FILE));
-    if (score < 0 || score > 1000) throw new Error(`${ECI_FILE} score out of range for ${label}`);
+    if (!inRange("eci", score)) throw new Error(`${ECI_FILE} score out of range for ${label}`);
     const interval = eciInterval !== null && low !== null && high !== null && low <= score && score <= high;
-    rows.push({ benchmark: "eci", label, model: label, effort: null, harness: null, score: round(score, 2), low: interval ? round(low, 2) : null, high: interval ? round(high, 2) : null, interval: interval ? eciInterval : null, organization, released: date(row.date), note: null, url: "https://epoch.ai/eci" });
+    rows.push({ benchmark: "eci", label, model: label, effort: null, harness: null, score: round(score, 2), low: interval ? round(low, 2) : null, high: interval ? round(high, 2) : null, interval: interval ? eciInterval : null, organization, released: date(need(row, "date", ECI_FILE)), note: null, url: "https://epoch.ai/eci" });
   }
+  // The day says which release a score belongs to. A few may lack one; more mean that the column changed its form.
+  const undated = rows.filter((row) => !row.released).length;
+  if (undated > rows.length / 10) throw new Error(`${ECI_FILE} has no day for ${undated} of ${rows.length} rows`);
 
   for (const [name, spec] of Object.entries(EPOCH_FILES)) {
     const parsed = parseCsv(files.get(name)!);
@@ -146,7 +154,7 @@ export function parseEpochArchive(archive: Uint8Array): BenchmarkRow[] {
       const raw = need(row, spec.score, name);
       if (raw.trim() === "") continue; // listed, not yet scored
       const score = number(raw, `${name} ${spec.score} for ${label}`) * spec.scale;
-      if (score < spec.min || score > spec.max) throw new Error(`${name} score out of range for ${label}`);
+      if (!inRange(spec.benchmark, score)) throw new Error(`${name} score out of range for ${label}`);
       const { model, effort, note } = splitEpochLabel(label);
       let low: number | null = null, high: number | null = null, interval: BenchmarkRow["interval"] = null;
       if (spec.proportion) {

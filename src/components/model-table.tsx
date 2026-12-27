@@ -1,6 +1,6 @@
 "use client";
 
-import { Select } from "@/components/ui/controls";
+import { Input, Select } from "@/components/ui/controls";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, Search } from "lucide-react";
@@ -150,6 +150,10 @@ export function ModelTable({ models }: { models: readonly ListedModel[] }) {
     () => selectModels(models, query, activeCapability, sort, availability),
     [models, query, activeCapability, sort, availability],
   );
+  // An ID that only points at another model has a row, and is not one more model.
+  const own = (list: readonly ListedModel[]) =>
+    list.filter((model) => !model.aliasOf).length;
+  const aliases = visible.length - own(visible);
   const changed =
     query !== "" ||
     activeCapability !== null ||
@@ -172,7 +176,7 @@ export function ModelTable({ models }: { models: readonly ListedModel[] }) {
           </label>
           <div className="search-field">
             <Search className="size-4 shrink-0" aria-hidden="true" />
-            <input
+            <Input
               id={`${id}-search`}
               type="search"
               value={query}
@@ -248,7 +252,8 @@ export function ModelTable({ models }: { models: readonly ListedModel[] }) {
 
       <div className="model-results space-y-1 text-sm text-[var(--color-text-secondary)]">
         <p role="status" aria-live="polite" aria-atomic="true">
-          Showing {visible.length} of {models.length} models
+          Showing {own(visible)} of {own(models)} models
+          {aliases > 0 && ` and ${aliases} ${aliases === 1 ? "alias" : "aliases"}`}
         </p>
       </div>
 

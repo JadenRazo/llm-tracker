@@ -3,10 +3,10 @@ import { test } from "node:test";
 import { isUnknownPath } from "@/middleware";
 
 test("new routes pass middleware while unknown profiles and nested comparison paths hard-404", () => {
-  for (const path of ["/", "/compare", "/models", "/models/claude-fable-5-2", "/models/gpt-6.3-astra", "/models/gemini-4-carbon"]) assert.equal(isUnknownPath(path), false, path);
+  for (const path of ["/", "/compare", "/history", "/models", "/models/claude-fable-5-2", "/models/gpt-6.3-astra", "/models/gemini-4-carbon"]) assert.equal(isUnknownPath(path), false, path);
   // A well-formed ID reaches the app, which decides from the database whether it exists.
   assert.equal(isUnknownPath("/models/unknown"), false);
-  for (const path of ["/models/Not_A-Model!", "/models/gpt-6-astra/nope", "/compare/nope"]) assert.equal(isUnknownPath(path), true, path);
+  for (const path of ["/models/Not_A-Model!", "/models/gpt-6-astra/nope", "/compare/nope", "/history/nope"]) assert.equal(isUnknownPath(path), true, path);
 });
 
 

@@ -22,7 +22,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { tryGetDb, type Database } from "@/lib/db";
 import { events, models } from "@/lib/db/schema";
-import { fetchConditional, loadPersistedCacheHeaders } from "@/lib/poller/conditional-fetch";
+import { fetchConditional } from "@/lib/poller/conditional-fetch";
 import type { RunResult } from "@/lib/poller/runner";
 import type { Provider } from "@/lib/providers";
 import type { SourceDescriptor } from "@/lib/sources/registry";
@@ -191,10 +191,7 @@ async function enrichUnfilled(db: Database, now: Date): Promise<number> {
 }
 
 export async function runOpenaiModels(): Promise<RunResult> {
-  // Validators from a RECORDED successful run only. The in-process cache would
-  // remember the ETag of a page that then failed to parse, and the next warm run
-  // would get a 304 and report "unchanged" over a catalog that never updated.
-  const res = await fetchConditional(INDEX_URL, SOURCE_KEY, { cacheHeaders: await loadPersistedCacheHeaders(SOURCE_KEY) });
+  const res = await fetchConditional(INDEX_URL, SOURCE_KEY);
   const now = new Date();
 
   if (res.unchanged) {

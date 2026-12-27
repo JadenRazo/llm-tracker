@@ -5,7 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { getLineup, getProfile } from "@/lib/lineup/read";
 import { formatDay, lineupModels, lineupView, profileView, usd, type ProfileView } from "@/lib/lineup/view";
-import { boardRow, shortTokens } from "@/lib/lineup/board";
+import { boardRow, jobsAt, shortTokens } from "@/lib/lineup/board";
 import { compareHref } from "@/lib/benchmarks/selection";
 import { getProviderMeta, getProviderStyle } from "@/lib/provider-meta";
 import { FieldText, fieldProps } from "@/components/lineup/field-text";
@@ -101,6 +101,7 @@ function CatalogProfile({ model, entry, pick, listed, storedUrl }: { model: Cata
   const specs: [string, string][] = [
     ...row("Model ID", apiId ?? "No published API ID"),
     ...row("Also called", otherIds.join(", ")),
+    ...row("Alias of", entry?.aliasOf),
     ["Context window", formatContext(context)],
     ["Maximum output", formatContext(longest)],
     ...row("API access", entry?.access),
@@ -157,7 +158,7 @@ export default async function ModelProfile({ params }: Props) {
     notFound();
   }
   const v = withRecordedEnd(profileView(data, today()), today());
-  const lab = LABS[v.provider], price = v.price, row = boardRow(v, today()), { output, availability } = v.values;
+  const lab = LABS[v.provider], price = v.price, row = boardRow(v, today()), jobs = v.archived ? null : jobsAt(row), { output, availability } = v.values;
   const lineup = lineupModels(lineupView(await getLineup(), today()));
   const own = lineup.filter((m) => m.provider === v.provider), family = own.some((m) => m.id === v.id) ? own : [v];
   // The button compares this model with what a reader would weigh it against.
@@ -184,7 +185,7 @@ export default async function ModelProfile({ params }: Props) {
       <div><dt>Released</dt><dd data-field-state={availability?.releasedOn ? v.fields.availability.state : released ? undefined : "pending"}>{released ? formatRelease(released) : "Not stated"}</dd></div>
     </dl>
     <section className="model-part" aria-labelledby="price-heading">
-      <div><h2 id="price-heading">What it costs</h2><p {...fieldProps(price)}>{price.conditions ? `${price.conditions} ` : ""}Chat subscriptions are priced separately.{price.dated ? ` Price ${price.dated}.` : ""}</p>{price.state === "kept" && <p className="field-caveat">{price.note}</p>}</div>
+      <div><h2 id="price-heading">What it costs</h2>{jobs && <p>{jobs} <Link href="/#cost-heading">See every job, and what we assume</Link></p>}<p {...fieldProps(price)}>{price.conditions ? `${price.conditions} ` : ""}Chat subscriptions are priced separately.{price.dated ? ` Price ${price.dated}.` : ""}</p>{price.state === "kept" && <p className="field-caveat">{price.note}</p>}</div>
       <PriceLanes models={family} asOf={today()} current={family.length > 1 ? v.id : undefined} />
     </section>
     <section className="model-part" aria-labelledby="specs-heading">

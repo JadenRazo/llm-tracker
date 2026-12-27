@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import type { CliReference } from "@/lib/db/schema";
 import { Badge } from "@/components/ui/badge";
 import { useDocOverlay } from "@/components/ui/use-anchored-popover";
+import { webLink } from "@/lib/web-link";
 
 interface DocPopoverProps {
   item: CliReference;
@@ -45,6 +46,7 @@ function getAliases(metadata: CliReference["metadata"]): string[] {
 
 /** The shared body — identical content for the anchored panel and the sheet. */
 function PopoverBody({ item, fresh }: { item: CliReference; fresh: boolean }) {
+  const docs = webLink(item.docsUrl);
   const deprecated = Boolean(item.deprecatedAt);
   const kindLabel = KIND_LABEL[item.kind] ?? item.kind;
   const aliases = getAliases(item.metadata);
@@ -112,9 +114,9 @@ function PopoverBody({ item, fresh }: { item: CliReference; fresh: boolean }) {
         </p>
       ) : null}
 
-      {item.docsUrl ? (
+      {docs ? (
         <a
-          href={item.docsUrl}
+          href={docs}
           target="_blank"
           rel="noreferrer noopener"
           className="mt-4 inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-ui-sm font-medium text-[var(--color-highlight)] transition-colors hover:border-[var(--color-ring)]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"

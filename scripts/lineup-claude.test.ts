@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { claudeAdapter as adapter } from "@/lib/lineup/providers/claude";
 import { assertUsableLineup, buildLineup, confirmModels } from "@/lib/lineup/rules";
 import { enrichFields, fieldDisplay } from "@/lib/lineup/merge";
-import { FIELD_NAMES, type DiscoveredModel, type ProfileFields } from "@/lib/lineup/types";
+import { FIELD_NAMES, type DiscoveredModel, type FieldValues, type ProfileFields } from "@/lib/lineup/types";
 
 // Captured 2026-12-12 from platform.claude.com (Markdown twins, complete bodies).
 const fixture = (name: string) => readFileSync(`scripts/fixtures/lineup/claude/${name}`, "utf8");
@@ -43,20 +43,20 @@ const expected: Record<string, ReturnType<typeof values>> = {
   "claude-fable-5-2": {
     inputs: ["text", "image", "pdf"], outputs: ["text"], context: { tokens: 1_000_000, kind: "context" }, output: { tokens: 128_000 },
     reasoning: { levels: LEVELS, mode: "Adaptive (always on)", default: "high" },
-    pricing: { input: 8, output: 40, changes: [], note: STANDARD_NOTE },
+    pricing: { input: 8, output: 40, cachedInput: 0.2, changes: [], note: STANDARD_NOTE },
     access: PLATFORMS.replace("Amazon Bedrock, ", ""),
     availability: { status: "active", releasedOn: "2026-11-09", retiresOn: null },
   },
   "claude-opus-5-5": {
     inputs: ["text", "image", "pdf"], outputs: ["text"], context: { tokens: 1_000_000, kind: "context" }, output: { tokens: 128_000 },
     reasoning: { levels: LEVELS, mode: "Adaptive (always on)", default: "medium" },
-    pricing: { input: 4, output: 20, changes: [], note: STANDARD_NOTE }, access: PLATFORMS,
+    pricing: { input: 4, output: 20, cachedInput: 0.2, changes: [], note: STANDARD_NOTE }, access: PLATFORMS,
     availability: { status: "active", releasedOn: "2026-09-22", retiresOn: null },
   },
   "claude-sonnet-5-5": {
     inputs: ["text", "image", "pdf"], outputs: ["text"], context: { tokens: 1_000_000, kind: "context" }, output: { tokens: 128_000 },
     reasoning: { levels: LEVELS, mode: "Adaptive", default: "high" },
-    pricing: { input: 2, output: 10, changes: [], note: STANDARD_NOTE }, access: PLATFORMS,
+    pricing: { input: 2, output: 10, cachedInput: 0.1, changes: [], note: STANDARD_NOTE }, access: PLATFORMS,
     availability: { status: "active", releasedOn: "2026-09-28", retiresOn: null },
   },
   // The page's "From $0.10 / $0.50" is the lower of two stated tiers: $0.10 / $0.50 per MTok for
@@ -64,7 +64,7 @@ const expected: Record<string, ReturnType<typeof values>> = {
   "claude-haiku-5-5": {
     inputs: ["text", "image", "pdf"], outputs: ["text"], context: { tokens: 1_000_000, kind: "context" }, output: { tokens: 128_000 },
     reasoning: { levels: LEVELS, mode: "Adaptive", default: "medium" },
-    pricing: { input: 0.1, output: 0.5, startingAt: true, changes: [], longContext: { above: 100_000, input: 0.5, output: 2.5 },
+    pricing: { input: 0.1, output: 0.5, cachedInput: 0.01, startingAt: true, changes: [], longContext: { above: 100_000, input: 0.5, output: 2.5, cachedInput: 0.05 },
       note: "Standard Claude API token rates for prompts up to 100,000 tokens; prompts over 100,000 tokens are billed at the higher stated rates. Caching, batch processing, tools and cloud-platform rates are separate." },
     access: PLATFORMS,
     availability: { status: "active", releasedOn: "2026-10-07", retiresOn: null },
@@ -133,7 +133,7 @@ test("an invented model placed first is discovered, is the flagship and is read 
     inputs: ["text", "image", "audio", "pdf"], outputs: ["text"], context: { tokens: 2_000_000, kind: "context" }, output: { tokens: 256_000 },
     // The effort page does not mention this model, so its levels are not stated.
     reasoning: { levels: null, mode: "Adaptive (always on)", default: "xhigh" },
-    pricing: { input: 12, output: 60, changes: [], note: STANDARD_NOTE },
+    pricing: { input: 12, output: 60, cachedInput: 0.3, changes: [], note: STANDARD_NOTE },
     access: PLATFORMS.replace("Amazon Bedrock, ", ""),
     availability: { status: "active", releasedOn: "2026-12-01", retiresOn: null },
   });
@@ -310,6 +310,42 @@ test("lifecycle or access wording in the invented entry's lineup name or descrip
   }
 });
 
+test("a cached price that is gone, unreadable or contradictory is left out, and the rest of the price stands", () => {
+  const link = "[Cache read](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)";
+  /** The expected price with every cached price taken out. */
+  const without = (id: string) => {
+    const price = structuredClone(expected[id].pricing) as FieldValues["pricing"];
+    delete price.cachedInput;
+    delete price.longContext?.cachedInput;
+    return price;
+  };
+  const fable = `| ${link} | $0.20 / MTok |`, haiku = `| ${link} | $0.01 / MTok for prompts up to 100,000 tokens; $0.05 / MTok for prompts over 100,000 tokens |`;
+  const cases: [string, string, string][] = [
+    ["claude-fable-5-2", fable, ""],
+    ["claude-fable-5-2", fable, `| ${link} | |`],
+    ["claude-fable-5-2", fable, `| ${link} | From $0.20 / MTok |`],
+    ["claude-fable-5-2", fable, `| ${link} | 0.025x the input price |`],
+    ["claude-fable-5-2", fable, `| ${link} | $0.20 / MTok until March 1, 2027 |`],
+    ["claude-fable-5-2", fable, `| ${link} | $0.00 / MTok |`],
+    ["claude-fable-5-2", fable, `| ${link} | $8.01 / MTok |`],
+    ["claude-fable-5-2", fable, `${fable}\n| ${link} | $0.40 / MTok |`],
+    ["claude-fable-5-2", fable, `${fable}\n${fable}\n${fable}`],
+    // Tiers that the price of new text does not have, or no tiers where it has them.
+    ["claude-fable-5-2", fable, `| ${link} | $0.20 / MTok for prompts up to 100,000 tokens; $0.40 / MTok for prompts over 100,000 tokens |`],
+    ["claude-haiku-5-5", haiku, `| ${link} | $0.01 / MTok |`],
+    ["claude-haiku-5-5", haiku, `| ${link} | $0.01 / MTok for prompts up to 200,000 tokens; $0.05 / MTok for prompts over 200,000 tokens |`],
+  ];
+  for (const [id, from, to] of cases) {
+    const model = lineupOf(today).entries.find((m) => m.id === id)!, url = pageOf(model);
+    const docs = { ...today, [url]: replaceOnce(today[url], `${from}\n`, to && `${to}\n`) };
+    const fresh = enrich(docs, model);
+    assert.deepEqual([errors(fresh.fields), fresh.fields.pricing?.value], [{}, without(id)], to);
+    // The last reading had one. The page no longer states it, so it goes: it is not kept beside today's price.
+    const next = enrich(docs, model, enrich(today, model).fields, later).fields.pricing;
+    assert.deepEqual([fieldDisplay(next), next?.verifiedAt, next?.value], ["verified", later, without(id)], to);
+  }
+});
+
 test("unreviewed wording fails one field and names the line", () => {
   const fable = flagshipOf(today), url = pageOf(fable), page = today[url];
   // PDF input follows from "all active models", so an unreadable status also leaves inputs pending.
@@ -318,6 +354,7 @@ test("unreviewed wording fails one field and names the line", () => {
     ["summary price", { [url]: replaceOnce(page, "Input pricing: $8 / MTok", "Input pricing: $9 / MTok") }, ["pricing"], /Summary and specification prices differ: \$9 \/ MTok/],
     ["extra price row", { [url]: replaceOnce(page, "| Output | $40 / MTok |", "| Output | $40 / MTok |\n| Long-context pricing | Prompts above 200K tokens incur a surcharge of 2x |") }, ["pricing"], /Unrecognized pricing row: Long-context pricing/],
     ["surcharge in prose", { [url]: replaceOnce(page, "## Good to know\n", "## Good to know\n\n* Prompts above 200K tokens incur a surcharge of 2x.\n") }, ["pricing"], /Unrecognized pricing condition: \* Prompts above 200K tokens incur a surcharge of 2x\./],
+    ["cache write row gone", { [url]: replaceOnce(page, "5m cache write", "Cache write") }, ["pricing"], /Unrecognized pricing row: Cache write/],
     ["price wording", { [url]: replaceOnce(page, "| Input | $8 / MTok |", "| Input | $8 / MTok through March 1, 2027 |") }, ["pricing"], /Unrecognized price for Input: \$8 \/ MTok through March 1, 2027/],
     ["status", { [url]: replaceOnce(page, "| Active (latest) |", "| Available in some regions |") }, ["inputs", "availability"], /Unrecognized status: Available in some regions/],
     ["retirement", { [url]: replaceOnce(page, "| Not sooner than November 9, 2027 |", "| Planned for late 2027 |") }, ["availability"], /Unrecognized retirement: Planned for late 2027/],
