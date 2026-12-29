@@ -19,6 +19,12 @@ Before this existed the pollers had **no deploy path at all**. They were uploade
 Do not remove those steps: a poller change that is not deployed looks exactly like a poller change that does not
 work.
 
+## The account number is a secret
+
+`deploy.yml` reads the AWS account number from the repository secret `AWS_ACCOUNT_ID`. It is part of the image
+address, the assets bucket and the deploy role. Without the secret, the deploy stops at the AWS sign-in, before
+anything ships. GitHub also hides the number in the public logs.
+
 ## AWS resource names
 
 The AWS resource names still contain `claude-tracker`, although this repository was renamed to `llm-tracker` on

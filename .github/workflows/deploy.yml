@@ -17,9 +17,12 @@ concurrency:
 
 env:
   AWS_REGION: us-east-1
-  ECR_IMAGE: 919651863281.dkr.ecr.us-east-1.amazonaws.com/raizcloud/claude-tracker-web
+  # The account number is a repository secret. It is no credential, but GitHub
+  # then hides it in the public logs too.
+  AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+  ECR_IMAGE: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.us-east-1.amazonaws.com/raizcloud/claude-tracker-web
   FUNCTION_NAME: raizcloud-claude-tracker-web
-  ASSETS_BUCKET: raizcloud-claude-tracker-assets-919651863281
+  ASSETS_BUCKET: raizcloud-claude-tracker-assets-${{ secrets.AWS_ACCOUNT_ID }}
   SITE_URL: https://llm.raizhost.com
   CF_DISTRIBUTION_ID: E1CNTRS4U5EXW7
   POLLER_FUNCTIONS: raizcloud-claude-tracker-poller-t1 raizcloud-claude-tracker-poller-t2 raizcloud-claude-tracker-poller-t3
@@ -60,7 +63,7 @@ jobs:
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
         with:
-          role-to-assume: arn:aws:iam::919651863281:role/raizcloud-claude-tracker-deploy
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/raizcloud-claude-tracker-deploy
           aws-region: ${{ env.AWS_REGION }}
 
       # Fail BEFORE anything ships if the role is missing a permission a later
@@ -72,7 +75,7 @@ jobs:
           fail() { echo "::error::$1"; exit 1; }
           aws cloudfront list-invalidations \
             --distribution-id "${CF_DISTRIBUTION_ID}" --max-items 1 >/dev/null 2>&1 \
-            || fail "role raizcloud-claude-tracker-deploy cannot read CloudFront invalidations. Add cloudfront:CreateInvalidation, GetInvalidation and ListInvalidations on arn:aws:cloudfront::919651863281:distribution/${CF_DISTRIBUTION_ID} to its inline policy deploy-perms."
+            || fail "role raizcloud-claude-tracker-deploy cannot read CloudFront invalidations. Add cloudfront:CreateInvalidation, GetInvalidation and ListInvalidations on arn:aws:cloudfront::${AWS_ACCOUNT_ID}:distribution/${CF_DISTRIBUTION_ID} to its inline policy deploy-perms."
           for FN in ${POLLER_FUNCTIONS}; do
             aws lambda get-function-configuration --function-name "${FN}" >/dev/null 2>&1 \
               || fail "role raizcloud-claude-tracker-deploy cannot read poller function ${FN}. Add lambda:UpdateFunctionCode, GetFunctionConfiguration and InvokeFunction on the three raizcloud-claude-tracker-poller-* functions to its inline policy deploy-perms."
@@ -198,7 +201,7 @@ jobs:
       # scheduler actually sends.
       - name: Smoke-invoke each poller tier
         run: |
-          PAYLOAD='{"version":"0","id":"deploy-smoke","detail-type":"Scheduled Event","source":"aws.scheduler","account":"919651863281","time":"1970-01-01T00:00:00Z","region":"us-east-1","resources":[],"detail":"{}"}'
+          PAYLOAD='{"version":"0","id":"deploy-smoke","detail-type":"Scheduled Event","source":"aws.scheduler","account":"123456789012","time":"1970-01-01T00:00:00Z","region":"us-east-1","resources":[],"detail":"{}"}'
           for FN in ${POLLER_FUNCTIONS}; do
             OUT=$(mktemp)
             RESP=$(aws lambda invoke --function-name "${FN}" \
