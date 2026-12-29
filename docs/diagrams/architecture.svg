@@ -317,9 +317,9 @@
 <text x="275" y="645" font-size="14.5" font-weight="700" fill="#c02617" text-anchor="middle">public health page</text>
 </g>
 <g>
-<rect x="1200.0" y="786.0" width="140.6" height="18.0" fill="#ffffff">
+<rect x="1135.2" y="786.0" width="265.5" height="18.0" fill="#ffffff">
 </rect>
-<text x="1270" y="799" font-size="14.5" font-weight="700" fill="#2c7a2c" text-anchor="middle">signs in with OIDC</text>
+<text x="1268" y="799" font-size="14.5" font-weight="700" fill="#2c7a2c" text-anchor="middle">updates Lambda, S3 and CloudFront</text>
 </g>
 <path d="M40 1000H86" stroke="#33475b" stroke-width="2.2" marker-end="url(#m-request)">
 </path>
