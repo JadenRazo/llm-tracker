@@ -26,7 +26,7 @@ provider's own pages. It is live at **[llm.raizhost.com](https://llm.raizhost.co
 
 ## Architecture
 
-[![Architecture: visitors reach a Next.js Lambda function through CloudFront and API Gateway, three scheduled poller functions read public sources, and both sides share one PostgreSQL database](https://cdn.jsdelivr.net/gh/JadenRazo/llm-tracker@d418af4d54114eaaf1bd88f4ecb57e8c39ba43d0/docs/diagrams/architecture.png)](docs/diagrams/architecture.svg)
+[![Architecture: visitors reach a Next.js Lambda function through CloudFront and API Gateway, three scheduled poller functions read public sources, and both sides share one PostgreSQL database](https://cdn.jsdelivr.net/gh/JadenRazo/llm-tracker@1adef3cb60f6163bb2704a92e1da3a73176e62c9/docs/diagrams/architecture.png)](docs/diagrams/architecture.svg)
 
 | Part | What it does |
 | --- | --- |
@@ -38,7 +38,7 @@ provider's own pages. It is live at **[llm.raizhost.com](https://llm.raizhost.co
 
 ## How a new model reaches the site
 
-[![Process: discover a model every 10 minutes, fill in its details every 2 hours, and notice and repair a source that breaks](https://cdn.jsdelivr.net/gh/JadenRazo/llm-tracker@d418af4d54114eaaf1bd88f4ecb57e8c39ba43d0/docs/diagrams/polling.png)](docs/diagrams/polling.svg)
+[![Process: discover a model every 10 minutes, fill in its details every 2 hours, and notice and repair a source that breaks](https://cdn.jsdelivr.net/gh/JadenRazo/llm-tracker@1adef3cb60f6163bb2704a92e1da3a73176e62c9/docs/diagrams/polling.png)](docs/diagrams/polling.svg)
 
 1. **Discover.** A model is published only when the provider lists it and the model's own page says it is
    generally available. If that page is silent, a new model is held until the page is clear or a person decides.
@@ -53,7 +53,7 @@ leader are in [benchmarks](docs/benchmarks.md).
 
 ## Delivery
 
-[![Delivery pipeline: checks without AWS access, a deploy that updates and runs the pollers before the web function, and checks against the live site](https://cdn.jsdelivr.net/gh/JadenRazo/llm-tracker@d418af4d54114eaaf1bd88f4ecb57e8c39ba43d0/docs/diagrams/delivery.png)](docs/diagrams/delivery.svg)
+[![Delivery pipeline: checks without AWS access, a deploy that updates and runs the pollers before the web function, and checks against the live site](https://cdn.jsdelivr.net/gh/JadenRazo/llm-tracker@1adef3cb60f6163bb2704a92e1da3a73176e62c9/docs/diagrams/delivery.png)](docs/diagrams/delivery.svg)
 
 1. **Check.** [`ci.yml`](.github/workflows/ci.yml) runs types, lint, regression tests, a build without a
    database and a poller build.
