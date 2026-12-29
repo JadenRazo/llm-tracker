@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">How a new model reaches the site, and what happens when a page breaks</title>
+<desc id="d">Three lanes. Every 10 minutes the tracker reads each provider lineup page and publishes a model only when its own page says it is generally available; unclear models are held. Every 2 hours each field of each model is read separately, and an unreadable field keeps its last verified value. Failures are recorded, shown in the health report, raised as a GitHub issue, repaired with a test and closed after the next good read.</desc>
+<defs>
+<marker id="m-request" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+<path d="M0 0L10 5L0 10z" fill="#33475b">
+</path>
+</marker>
+<marker id="m-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+<path d="M0 0L10 5L0 10z" fill="#c02617">
+</path>
+</marker>
+</defs>
+<rect width="1600" height="900" fill="#ffffff">
+</rect>
+<text x="40" y="50" font-size="30" font-weight="700" fill="#1b2430" text-anchor="start">How a new model reaches the site, and what happens when a page breaks</text>
+<text x="40" y="78" font-size="17" font-weight="400" fill="#4a5866" text-anchor="start">A new model needs no person and no release. A person is needed when a provider's page is unclear or changes its form.</text>
+<rect x="40" y="112" width="1520" height="216" rx="6" fill="#f2f8fd" stroke="#2f6fbd" stroke-width="2">
+</rect>
+<text x="56" y="137" font-size="16" font-weight="700" fill="#1d5aa3" text-anchor="start">1. Discover</text>
+<text x="56" y="157" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">every 10 minutes, for Claude, OpenAI and Gemini</text>
+<rect x="40" y="348" width="1520" height="216" rx="6" fill="#f0f8f9" stroke="#2f7d8c" stroke-width="2">
+</rect>
+<text x="56" y="373" font-size="16" font-weight="700" fill="#22636f" text-anchor="start">2. Fill in the details</text>
+<text x="56" y="393" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">every 2 hours, and at once for up to two new models</text>
+<rect x="40" y="614" width="1520" height="204" rx="6" fill="#fef7ef" stroke="#c2670f" stroke-width="2">
+</rect>
+<text x="56" y="639" font-size="16" font-weight="700" fill="#a04f06" text-anchor="start">3. Notice and repair</text>
+<text x="56" y="659" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">the site keeps working</text>
+<path d="M310,228L360,228" fill="none" stroke="#33475b" stroke-width="2.2" marker-end="url(#m-request)">
+</path>
+<path d="M610,228L660,228" fill="none" stroke="#33475b" stroke-width="2.2" marker-end="url(#m-request)">
+</path>
+<path d="M910,228L952,228Q960,228 960,220L960,186Q960,178 968,178L1010,178" fill="none" stroke="#33475b" stroke-width="2.2" marker-end="url(#m-request)">
+</path>
+<path d="M910,228L952,228Q960,228 960,236L960,270Q960,278 968,278L1010,278" fill="none" stroke="#33475b" stroke-width="2.2" marker-end="url(#m-request)">
+</path>
+<path d="M310,464L360,464" fill="none" stroke="#33475b" stroke-width="2.2" marker-end="url(#m-request)">
+</path>
+<path d="M610,464L660,464" fill="none" stroke="#33475b" stroke-width="2.2" marker-end="url(#m-request)">
+</path>
+<path d="M910,464L952,464Q960,464 960,456L960,422Q960,414 968,414L1010,414" fill="none" stroke="#33475b" stroke-width="2.2" marker-end="url(#m-request)">
+</path>
+<path d="M910,464L952,464Q960,464 960,472L960,506Q960,514 968,514L1010,514" fill="none" stroke="#33475b" stroke-width="2.2" marker-end="url(#m-request)">
+</path>
+<path d="M1520,278L1532,278Q1540,278 1540,286L1540,581Q1540,589 1532,589L258,589Q250,589 250,597L250,690" fill="none" stroke="#c02617" stroke-width="2.2" marker-end="url(#m-alert)">
+</path>
+<path d="M1520,514L1532,514Q1540,514 1540,522L1540,581Q1540,589 1532,589L258,589Q250,589 250,597L250,690" fill="none" stroke="#c02617" stroke-width="2.2" marker-end="url(#m-alert)">
+</path>
+<path d="M270,742L310,742" fill="none" stroke="#33475b" stroke-width="2.2" marker-end="url(#m-request)">
+</path>
+<path d="M520,742L560,742" fill="none" stroke="#33475b" stroke-width="2.2" marker-end="url(#m-request)">
+</path>
+<path d="M790,742L830,742" fill="none" stroke="#33475b" stroke-width="2.2" marker-end="url(#m-request)">
+</path>
+<path d="M1050,742L1090,742" fill="none" stroke="#33475b" stroke-width="2.2" marker-end="url(#m-request)">
+</path>
+<path d="M1300,742L1340,742" fill="none" stroke="#33475b" stroke-width="2.2" marker-end="url(#m-request)">
+</path>
+<rect x="60" y="178" width="250" height="100" rx="6" fill="#ffffff" stroke="#8a97a5" stroke-width="1.6">
+</rect>
+<text x="75" y="215" font-size="16.5" font-weight="700" fill="#1b2430" text-anchor="start">Read the lineup</text>
+<text x="75" y="236" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">the provider's own page,</text>
+<text x="75" y="255" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">fetched only if it changed</text>
+<rect x="360" y="178" width="250" height="100" rx="6" fill="#ffffff" stroke="#8a97a5" stroke-width="1.6">
+</rect>
+<text x="375" y="215" font-size="16.5" font-weight="700" fill="#1b2430" text-anchor="start">Find each model</text>
+<text x="375" y="236" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">by headings and tables,</text>
+<text x="375" y="255" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">no model names in the code</text>
+<rect x="660" y="178" width="250" height="100" rx="6" fill="#ffffff" stroke="#8a97a5" stroke-width="1.6">
+</rect>
+<text x="675" y="215" font-size="16.5" font-weight="700" fill="#1b2430" text-anchor="start">Ask the model's page</text>
+<text x="675" y="236" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">does it say the model is</text>
+<text x="675" y="255" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">generally available?</text>
+<rect x="1010" y="142" width="510" height="72" rx="6" fill="#e2f2e0" stroke="#2c7a2c" stroke-width="2.2">
+</rect>
+<text x="1025" y="174.5" font-size="16.5" font-weight="700" fill="#22641f" text-anchor="start">Yes: published</text>
+<text x="1025" y="195.5" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">shown in the provider's own order, the first is the flagship</text>
+<rect x="1010" y="242" width="510" height="72" rx="6" fill="#fff9e0" stroke="#a37a00" stroke-width="2.2">
+</rect>
+<text x="1025" y="274.5" font-size="16.5" font-weight="700" fill="#7a5b00" text-anchor="start">Silent or unclear: held</text>
+<text x="1025" y="295.5" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">a new model waits, one that was already shown stays</text>
+<rect x="60" y="414" width="250" height="100" rx="6" fill="#ffffff" stroke="#8a97a5" stroke-width="1.6">
+</rect>
+<text x="75" y="451" font-size="16.5" font-weight="700" fill="#1b2430" text-anchor="start">Read its pages</text>
+<text x="75" y="472" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">only allowed addresses,</text>
+<text x="75" y="491" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">no redirects, 2 MB limit</text>
+<rect x="360" y="414" width="250" height="100" rx="6" fill="#ffffff" stroke="#8a97a5" stroke-width="1.6">
+</rect>
+<text x="375" y="451" font-size="16.5" font-weight="700" fill="#1b2430" text-anchor="start">Take each field alone</text>
+<text x="375" y="472" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">price, context, limits,</text>
+<text x="375" y="491" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">inputs, access</text>
+<rect x="660" y="414" width="250" height="100" rx="6" fill="#ffffff" stroke="#8a97a5" stroke-width="1.6">
+</rect>
+<text x="675" y="451" font-size="16.5" font-weight="700" fill="#1b2430" text-anchor="start">Check the value</text>
+<text x="675" y="472" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">known wording and a</text>
+<text x="675" y="491" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">believable number?</text>
+<rect x="1010" y="378" width="510" height="72" rx="6" fill="#e2f2e0" stroke="#2c7a2c" stroke-width="2.2">
+</rect>
+<text x="1025" y="410.5" font-size="16.5" font-weight="700" fill="#22641f" text-anchor="start">Yes: verified</text>
+<text x="1025" y="431.5" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">stored with its source link and the date it was checked</text>
+<rect x="1010" y="478" width="510" height="72" rx="6" fill="#fdeceb" stroke="#b3261b" stroke-width="2.2">
+</rect>
+<text x="1025" y="510.5" font-size="16.5" font-weight="700" fill="#a01f15" text-anchor="start">No: never guessed</text>
+<text x="1025" y="531.5" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">the last verified value stays, or the page says it is pending</text>
+<rect x="60" y="690" width="210" height="104" rx="6" fill="#fdeceb" stroke="#b3261b" stroke-width="2.2">
+</rect>
+<text x="75" y="729" font-size="16.5" font-weight="700" fill="#a01f15" text-anchor="start">Run fails</text>
+<text x="75" y="750" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">the error names the</text>
+<text x="75" y="769" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">model and the field</text>
+<rect x="310" y="690" width="210" height="104" rx="6" fill="#ffffff" stroke="#8a97a5" stroke-width="1.6">
+</rect>
+<text x="325" y="729" font-size="16.5" font-weight="700" fill="#1b2430" text-anchor="start">Health report</text>
+<text x="325" y="750" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">says "ok": false</text>
+<text x="325" y="769" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">and gives the reason</text>
+<rect x="560" y="690" width="230" height="104" rx="6" fill="#fff9e0" stroke="#a37a00" stroke-width="2.2">
+</rect>
+<image href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjMTgxNzE3IiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+R2l0SHViPC90aXRsZT48cGF0aCBkPSJNMTIgLjI5N2MtNi42MyAwLTEyIDUuMzczLTEyIDEyIDAgNS4zMDMgMy40MzggOS44IDguMjA1IDExLjM4NS42LjExMy44Mi0uMjU4LjgyLS41NzcgMC0uMjg1LS4wMS0xLjA0LS4wMTUtMi4wNC0zLjMzOC43MjQtNC4wNDItMS42MS00LjA0Mi0xLjYxQzQuNDIyIDE4LjA3IDMuNjMzIDE3LjcgMy42MzMgMTcuN2MtMS4wODctLjc0NC4wODQtLjcyOS4wODQtLjcyOSAxLjIwNS4wODQgMS44MzggMS4yMzYgMS44MzggMS4yMzYgMS4wNyAxLjgzNSAyLjgwOSAxLjMwNSAzLjQ5NS45OTguMTA4LS43NzYuNDE3LTEuMzA1Ljc2LTEuNjA1LTIuNjY1LS4zLTUuNDY2LTEuMzMyLTUuNDY2LTUuOTMgMC0xLjMxLjQ2NS0yLjM4IDEuMjM1LTMuMjItLjEzNS0uMzAzLS41NC0xLjUyMy4xMDUtMy4xNzYgMCAwIDEuMDA1LS4zMjIgMy4zIDEuMjMuOTYtLjI2NyAxLjk4LS4zOTkgMy0uNDA1IDEuMDIuMDA2IDIuMDQuMTM4IDMgLjQwNSAyLjI4LTEuNTUyIDMuMjg1LTEuMjMgMy4yODUtMS4yMy42NDUgMS42NTMuMjQgMi44NzMuMTIgMy4xNzYuNzY1Ljg0IDEuMjMgMS45MSAxLjIzIDMuMjIgMCA0LjYxLTIuODA1IDUuNjI1LTUuNDc1IDUuOTIuNDIuMzYuODEgMS4wOTYuODEgMi4yMiAwIDEuNjA2LS4wMTUgMi44OTYtLjAxNSAzLjI4NiAwIC4zMTUuMjEuNjkuODI1LjU3QzIwLjU2NSAyMi4wOTIgMjQgMTcuNTkyIDI0IDEyLjI5N2MwLTYuNjI3LTUuMzczLTEyLTEyLTEyIi8+PC9zdmc+" x="572" y="723" width="38" height="38">
+</image>
+<text x="622" y="729" font-size="16.5" font-weight="700" fill="#7a5b00" text-anchor="start">Issue opens</text>
+<text x="622" y="750" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">after 1 hour, or</text>
+<text x="622" y="769" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">4 for slow sources</text>
+<rect x="830" y="690" width="220" height="104" rx="6" fill="#fff3e4" stroke="#b4530a" stroke-width="2.2">
+</rect>
+<text x="845" y="729" font-size="16.5" font-weight="700" fill="#994505" text-anchor="start">A person repairs it</text>
+<text x="845" y="750" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">the new page becomes</text>
+<text x="845" y="769" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">a test, then the fix</text>
+<rect x="1090" y="690" width="210" height="104" rx="6" fill="#ffffff" stroke="#8a97a5" stroke-width="1.6">
+</rect>
+<image href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjMjA4OEZGIiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+R2l0SHViIEFjdGlvbnM8L3RpdGxlPjxwYXRoIGQ9Ik0xMC45ODQgMTMuODM2YS41LjUgMCAwIDEtLjM1My0uMTQ2bC0uNzQ1LS43NDNhLjUuNSAwIDEgMSAuNzA2LS43MDhsLjM5Mi4zOTEgMS4xODEtMS4xOGEuNS41IDAgMCAxIC43MDguNzA3bC0xLjUzNSAxLjUzM2EuNTA0LjUwNCAwIDAgMS0uMzU0LjE0NnptOS4zNTMtLjE0N2wxLjUzNC0xLjUzMmEuNS41IDAgMCAwLS43MDctLjcwN2wtMS4xODEgMS4xOC0uMzkyLS4zOTFhLjUuNSAwIDEgMC0uNzA2LjcwOGwuNzQ2Ljc0M2EuNDk3LjQ5NyAwIDAgMCAuNzA2LS4wMDF6TTQuNTI3IDcuNDUybDIuNTU3LTEuNTg1QTEgMSAwIDAgMCA3LjA5IDQuMTdMNC41MzMgMi41NkExIDEgMCAwIDAgMyAzLjQwNnYzLjE5NmExLjAwMSAxLjAwMSAwIDAgMCAxLjUyNy44NXptMi4wMy0yLjQzNkw0IDYuNjAyVjMuNDA2bDIuNTU3IDEuNjF6TTI0IDEyLjVjMCAxLjkzLTEuNTcgMy41LTMuNSAzLjVhMy41MDMgMy41MDMgMCAwIDEtMy40Ni0zaC0yLjA4YTMuNTAzIDMuNTAzIDAgMCAxLTMuNDYgMyAzLjUwMiAzLjUwMiAwIDAgMS0zLjQ2LTNoLS41NThjLS45NzIgMC0xLjg1LS4zOTktMi40ODItMS4wNDJWMTdjMCAxLjY1NCAxLjM0NiAzIDMgM2guMDRjLjI0NC0xLjY5MyAxLjctMyAzLjQ2LTMgMS45MyAwIDMuNSAxLjU3IDMuNSAzLjVTMTMuNDMgMjQgMTEuNSAyNGEzLjUwMiAzLjUwMiAwIDAgMS0zLjQ2LTNIOGMtMi4yMDYgMC00LTEuNzk0LTQtNFY5Ljg5OUE1LjAwOCA1LjAwOCAwIDAgMSAwIDVjMC0yLjc1NyAyLjI0My01IDUtNXM1IDIuMjQzIDUgNWE1LjAwNSA1LjAwNSAwIDAgMS00Ljk1MiA0Ljk5OEEyLjQ4MiAyLjQ4MiAwIDAgMCA3LjQ4MiAxMmguNTU4Yy4yNDQtMS42OTMgMS43LTMgMy40Ni0zYTMuNTAyIDMuNTAyIDAgMCAxIDMuNDYgM2gyLjA4YTMuNTAzIDMuNTAzIDAgMCAxIDMuNDYtM2MxLjkzIDAgMy41IDEuNTcgMy41IDMuNXptLTE1IDhjMCAxLjM3OCAxLjEyMiAyLjUgMi41IDIuNXMyLjUtMS4xMjIgMi41LTIuNS0xLjEyMi0yLjUtMi41LTIuNVM5IDE5LjEyMiA5IDIwLjV6TTUgOWMyLjIwNiAwIDQtMS43OTQgNC00UzcuMjA2IDEgNSAxIDEgMi43OTQgMSA1czEuNzk0IDQgNCA0em05IDMuNWMwLTEuMzc4LTEuMTIyLTIuNS0yLjUtMi41UzkgMTEuMTIyIDkgMTIuNXMxLjEyMiAyLjUgMi41IDIuNSAyLjUtMS4xMjIgMi41LTIuNXptOSAwYzAtMS4zNzgtMS4xMjItMi41LTIuNS0yLjVTMTggMTEuMTIyIDE4IDEyLjVzMS4xMjIgMi41IDIuNSAyLjUgMi41LTEuMTIyIDIuNS0yLjV6bS0xMyA4YS41LjUgMCAxIDAgMSAwIC41LjUgMCAwIDAtMSAwem0yIDBhLjUuNSAwIDEgMCAxIDAgLjUuNSAwIDAgMC0xIDB6bTEyIDBjMCAxLjkzLTEuNTcgMy41LTMuNSAzLjVhMy41MDMgMy41MDMgMCAwIDEtMy40Ni0zLjAwMmMtLjAwNy4wMDEtLjAxMy4wMDUtLjAyMS4wMDVsLS41MDYuMDE3aC0uMDE3YS41LjUgMCAwIDEtLjAxNi0uOTk5bC41MDYtLjAxN2MuMDE4LS4wMDIuMDM1LjAwNi4wNTIuMDA3QTMuNTAzIDMuNTAzIDAgMCAxIDIwLjUgMTdjMS45MyAwIDMuNSAxLjU3IDMuNSAzLjV6bS0xIDBjMC0xLjM3OC0xLjEyMi0yLjUtMi41LTIuNVMxOCAxOS4xMjIgMTggMjAuNXMxLjEyMiAyLjUgMi41IDIuNSAyLjUtMS4xMjIgMi41LTIuNXoiLz48L3N2Zz4=" x="1102" y="723" width="38" height="38">
+</image>
+<text x="1152" y="729" font-size="16.5" font-weight="700" fill="#1b2430" text-anchor="start">Deploy</text>
+<text x="1152" y="750" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">runs all three</text>
+<text x="1152" y="769" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">pollers once</text>
+<rect x="1340" y="690" width="200" height="104" rx="6" fill="#e2f2e0" stroke="#2c7a2c" stroke-width="2.2">
+</rect>
+<text x="1355" y="729" font-size="16.5" font-weight="700" fill="#22641f" text-anchor="start">Issue closes</text>
+<text x="1355" y="750" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">when the source</text>
+<text x="1355" y="769" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">reads well again</text>
+<g>
+<rect x="611.4" y="581.0" width="297.3" height="18.0" fill="#ffffff">
+</rect>
+<text x="760" y="594" font-size="14.5" font-weight="700" fill="#c02617" text-anchor="middle">also when a page cannot be fetched at all</text>
+</g>
+<text x="40" y="852" font-size="14.5" font-weight="400" fill="#4a5866" text-anchor="start">Used for real in December 2026: Google changed the form of all its model pages on 15 December, three issues opened that day, and the repair closed them on 18 December (UTC).</text>
+</svg>

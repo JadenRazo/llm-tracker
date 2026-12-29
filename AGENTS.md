@@ -15,7 +15,7 @@ show in sparse checkouts before declaring files missing.
 
 | Work | Read |
 | --- | --- |
-| Pages, navigation, models and feeds | src/app/, src/components/, src/lib/providers.ts, src/lib/provider-meta.ts, src/lib/model-catalog.ts, src/lib/model-directory.ts, src/lib/updates-read.ts |
+| Pages, navigation, models and feeds | docs/mobile-layout.md, src/app/, src/components/, src/lib/providers.ts, src/lib/provider-meta.ts, src/lib/model-catalog.ts, src/lib/model-directory.ts, src/lib/updates-read.ts |
 | Source/ingestion behavior | src/lib/sources/registry.ts, provider adapters, src/lib/poller/ |
 | Model lineups, flagships and profiles | docs/model-discovery-runbook.md, src/lib/lineup/, src/components/lineup/ |
 | Release and retirement dates, models from before the catalog, /history and the home chart | docs/model-history.md, content/model-history/, src/lib/model-history.ts, src/lib/model-timeline.ts, src/lib/season.ts, src/lib/season-read.ts |
@@ -24,7 +24,7 @@ show in sparse checkouts before declaring files missing.
 | Empty, unavailable or stale states | src/lib/load-result.ts, src/lib/staleness.ts, src/lib/source-health.ts, src/app/api/health/route.ts |
 | Curated content | content/tips/README.md, content/guides/README.md, src/lib/content.ts, src/lib/mdx-sanitize.ts |
 | Schema/query changes | src/lib/db/, src/lib/env.ts, drizzle.config.ts, scripts/read-coalescing.test.ts |
-| Runtime and release | src/instrumentation.ts, src/instrumentation-node.ts, next.config.ts, cache-handler.cjs, Dockerfile, .github/workflows/ |
+| Runtime and release | docs/deployment.md, src/instrumentation.ts, src/instrumentation-node.ts, next.config.ts, cache-handler.cjs, Dockerfile, .github/workflows/ |
 
 A UI-only change needs no live polling or unrelated infrastructure inventory.
 Use current official provider documentation/release artifacts for changing
@@ -112,9 +112,9 @@ the guard requires event=push and same-repository identity as well. npm run
 check:deploy-guard fails on the ordinary ways of weakening it; it runs from the
 files of the change under test, so it catches mistakes, not a deliberate edit
 of both. Manual dispatch skips the CI-success condition and runs the chosen
-ref's own deploy.yml; per README.md the deploy role's trust accepts only main.
-Nothing checks that a deployed commit is still on main: re-running an old CI
-run on main deploys that old commit.
+ref's own deploy.yml; per docs/deployment.md the deploy role's trust accepts
+only main. Nothing checks that a deployed commit is still on main: re-running
+an old CI run on main deploys that old commit.
 
 Keep assets available before new HTML and retain old hashed bundles. Preserve
 invoke-result assertions and data smoke checks, without treating them as proof
