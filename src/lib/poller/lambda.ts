@@ -25,6 +25,7 @@ import { lineupHealth } from "@/lib/lineup/health";
 import { benchmarkHealth } from "@/lib/benchmarks/read";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
+import { withMigrationDb } from "@/lib/db/migration-login";
 import { sourcesForTier, type SourceTier } from "@/lib/sources/registry";
 import { isSourceKey, runSource, type SourceKey } from "./runner";
 
@@ -84,10 +85,10 @@ export async function handler(event?: PollerEvent) {
   if (event?.frontierMaintenance) {
     if (event.sourceKey || event.tier) throw new Error("Maintenance cannot be combined with polling");
     // Additive: the benchmark snapshot table. Named after the op, not the table.
-    if (event.frontierMaintenance === "migrate-v2") return migrateBenchmarks();
+    if (event.frontierMaintenance === "migrate-v2") return withMigrationDb(migrateBenchmarks);
     if (event.frontierMaintenance === "benchmark-status") return benchmarkHealth(getDb());
     // Additive: the lineup and per-model profile tables.
-    if (event.frontierMaintenance === "migrate-v3") return migrateLineup();
+    if (event.frontierMaintenance === "migrate-v3") return withMigrationDb(migrateLineup);
     if (event.frontierMaintenance === "lineup-status") return lineupHealth(getDb());
     throw new Error("Unknown maintenance operation");
   }
